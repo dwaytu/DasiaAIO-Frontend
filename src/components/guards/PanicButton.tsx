@@ -120,7 +120,7 @@ const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }
   }
 
   return (
-    <div className="guard-panic-button z-(--z-toast) flex flex-col items-center gap-1">
+    <div className="guard-panic-button pointer-events-none z-(--z-toast) flex flex-col items-center gap-1">
       <span
         className="absolute inset-0 m-auto h-16 w-16 animate-ping rounded-full bg-danger opacity-30"
         aria-hidden="true"
@@ -135,7 +135,7 @@ const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }
         onKeyUp={(event) => { if (event.key === 'Enter' || event.key === ' ') cancelHold() }}
         disabled={state === 'sending'}
         aria-label="Emergency SOS — tap to send distress signal"
-        className="soc-btn soc-btn-emergency relative h-16 w-16 min-h-16 min-w-16 rounded-full p-0 text-lg font-black shadow-lg transition-transform active:scale-95"
+        className="soc-btn soc-btn-emergency pointer-events-auto relative h-16 w-16 min-h-16 min-w-16 rounded-full p-0 text-lg font-black shadow-lg transition-transform active:scale-95"
       >
         {state === 'idle' && 'SOS'}
         {state === 'arming' && 'Hold'}

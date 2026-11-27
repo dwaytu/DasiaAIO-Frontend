@@ -11,6 +11,7 @@ import { getSidebarNav } from '../../config/navigation'
 import { normalizeRole } from '../../types/auth'
 import CommandCenterDashboard from '../dashboard/CommandCenterDashboard'
 import OperationalMapPanel from '../dashboard/OperationalMapPanel'
+import PostCheckOperations from '../dashboard/PostCheckOperations'
 import ResourceManagementPanel from './ResourceManagementPanel'
 import { OperationalEventProvider } from '../../context/OperationalEventContext'
 import AssignmentPicker from '../dashboard/AssignmentPicker'
@@ -269,6 +270,7 @@ const SuperadminOperationsMapSection: FC<SuperadminOperationsMapSectionProps> = 
         <h1 className="text-2xl font-black uppercase tracking-wide text-text-primary">Operations Map</h1>
         <p className="mt-1 text-sm text-text-secondary">Live geospatial view with guard movement intelligence, geofence alerts, and client location management.</p>
       </section>
+      <PostCheckOperations />
       <div className="soc-surface p-0 overflow-hidden rounded" style={{ minHeight: '600px' }}>
         <OperationalEventProvider>
           <OperationalMapPanel

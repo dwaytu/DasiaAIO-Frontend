@@ -27,6 +27,7 @@ import HeaderGlobalActions from '../shared/HeaderGlobalActions'
 import ConfirmationDialog from '../shared/ConfirmationDialog'
 import OffDutyPanel from './OffDutyPanel'
 import PanicButton from './PanicButton'
+import GuardPostChecks from './GuardPostChecks'
 import { buildGuardMapLinks } from './mapLinks'
 import { getGuardGuidePreference, saveGuardGuidePreference } from '../../utils/guardGuide'
 import {
@@ -974,6 +975,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         tabIndex={-1}
         className="guard-sticky-main mx-auto min-h-0 w-full max-w-5xl flex-1 overflow-y-auto px-4 pt-4"
       >
+        <GuardPostChecks key={user.id} online={isNetworkOnline} showWhenIdle={activeSection === 'mission'} />
         {guardGuideOpen ? (
           <aside ref={guidePanelRef} tabIndex={-1} className="mb-4 rounded-lg border border-info-border bg-info-bg/30 p-4 shadow-sm" aria-labelledby="guard-guide-title">
             <div aria-live="polite" aria-atomic="true">

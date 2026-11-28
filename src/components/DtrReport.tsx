@@ -6,6 +6,7 @@ import type { User } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
 import { getSidebarNav } from '../config/navigation'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
+import { shiftStatusLabel } from '../utils/shiftRelief'
 import OperationalPageHeader from './shared/OperationalPageHeader'
 import OperationalSummaryBand from './shared/OperationalSummaryBand'
 import EmptyState from './shared/EmptyState'
@@ -28,6 +29,9 @@ interface DtrRecord {
   scheduledEnd: string
   actualCheckIn?: string | null
   actualCheckOut?: string | null
+  verifiedCheckIn?: string | null
+  verifiedCheckOut?: string | null
+  verifiedHours?: number | null
   lateMinutes?: number | null
   totalHours?: number | null
   status: 'scheduled' | 'checked_in' | 'completed' | 'absent' | 'no_show' | string
@@ -64,7 +68,7 @@ function buildDtrUrl(filters: DtrFilters, page: number): string {
 function formatDateTime(value?: string | null): string {
   if (!value) return '-'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })
 }
 
 function formatHours(value?: number | null): string {
@@ -94,8 +98,14 @@ export function getDtrReportingPeriod(filters: Pick<DtrFilters, 'from' | 'to'>, 
 function statusClass(status: string): string {
   switch (status) {
     case 'completed': return 'border-success-border bg-success-bg text-success-text'
+    case 'authorized_early_release':
+    case 'in_progress':
     case 'checked_in': return 'border-info-border bg-info-bg text-info-text'
     case 'no_show': return 'border-danger-border bg-danger-bg text-danger-text'
+    case 'partial_shift_worked':
+    case 'early_checkout_review':
+    case 'attendance_unverified':
+    case 'missed_check_in':
     case 'absent': return 'border-warning-border bg-warning-bg text-warning-text'
     default: return 'border-border-subtle bg-surface-elevated text-text-secondary'
   }
@@ -107,7 +117,7 @@ function csvCell(value: unknown): string {
 }
 
 function downloadCsv(items: DtrRecord[]): void {
-  const header = ['Guard', 'Guard ID', 'Site', 'Scheduled Start', 'Scheduled End', 'Check In', 'Check Out', 'Late Minutes', 'Total Hours', 'Status']
+  const header = ['Guard', 'Guard ID', 'Site', 'Scheduled Start', 'Scheduled End', 'Recorded Check In', 'Recorded Check Out', 'Verified Check In', 'Verified Check Out', 'Late Minutes', 'Recorded Hours', 'Verified Hours', 'Status']
   const rows = items.map((item) => [
     item.guardName,
     item.guardId,
@@ -116,9 +126,12 @@ function downloadCsv(items: DtrRecord[]): void {
     formatDateTime(item.scheduledEnd),
     formatDateTime(item.actualCheckIn),
     formatDateTime(item.actualCheckOut),
+    formatDateTime(item.verifiedCheckIn),
+    formatDateTime(item.verifiedCheckOut),
     item.lateMinutes ?? '',
     item.totalHours ?? '',
-    item.status,
+    item.verifiedHours ?? '',
+    shiftStatusLabel(item.status),
   ])
   const content = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')
   const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
@@ -275,8 +288,15 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
               <select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className="soc-input w-full">
                 <option value="">All statuses</option>
                 <option value="scheduled">Scheduled</option>
+                <option value="awaiting_check_in">Awaiting check-in</option>
+                <option value="missed_check_in">Missed check-in</option>
+                <option value="attendance_unverified">Attendance unverified</option>
+                <option value="early_checkout_review">Early checkout needs review</option>
                 <option value="checked_in">Checked in</option>
                 <option value="completed">Completed</option>
+                <option value="partial_shift_worked">Partial shift worked</option>
+                <option value="authorized_early_release">Authorized early release</option>
+                <option value="emergency_departure">Emergency departure awaiting review</option>
                 <option value="absent">Absent</option>
                 <option value="no_show">No-show</option>
               </select>
@@ -296,7 +316,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
               <div>
                 <h3 className="text-lg font-bold text-text-primary">DTR Entries</h3>
                 <p className="text-sm text-text-secondary">Reporting period: {reportingPeriod}</p>
-                <p className="mt-1 text-xs text-text-tertiary">Records {rangeLabel}</p>
+                <p className="mt-1 text-xs text-text-tertiary">Records {rangeLabel} ? Philippine time</p>
               </div>
               <div className="flex flex-wrap items-center gap-2 print:hidden">
                 <button type="button" onClick={() => window.print()} className="soc-btn soc-btn-primary inline-flex min-h-10 items-center gap-2 px-3" title="Print official timesheet">
@@ -318,7 +338,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                   <p className="soc-label">DAVAO SECURITY &amp; INVESTIGATION AGENCY (DSIA)</p>
                   <h2 className="soc-page-title">DAILY TIME RECORD &amp; ATTENDANCE VERIFICATION ROSTER</h2>
                   <p className="mt-1 text-sm">Reporting period: {reportingPeriod}</p>
-                  <p className="mt-1 text-sm">Records shown: {rangeLabel}</p>
+                  <p className="mt-1 text-sm">Records shown: {rangeLabel} ? Philippine time</p>
                 </div>
                 <div className="dtr-print-table-wrap overflow-x-auto">
                   <table className="dtr-print-table w-full min-w-[1100px] border-collapse text-left text-sm">
@@ -333,11 +353,17 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary"><div className="font-semibold">{item.guardName}</div><div className="dtr-print-guard-id text-xs text-text-tertiary">{item.guardId}</div></td>
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{item.clientSite}</td>
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary whitespace-nowrap"><div>{formatDateTime(item.scheduledStart)}</div><div className="text-xs text-text-tertiary">to {formatDateTime(item.scheduledEnd)}</div></td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary whitespace-nowrap">{formatDateTime(item.actualCheckIn)}</td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary whitespace-nowrap">{formatDateTime(item.actualCheckOut)}</td>
+                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary whitespace-nowrap"><div>{formatDateTime(item.actualCheckIn)}</div>
+                            {item.verifiedCheckIn && <div className="text-xs text-text-secondary">Verified {formatDateTime(item.verifiedCheckIn)}</div>}
+                          </td>
+                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary whitespace-nowrap"><div>{formatDateTime(item.actualCheckOut)}</div>
+                            {item.verifiedCheckOut && <div className="text-xs text-text-secondary">Verified {formatDateTime(item.verifiedCheckOut)}</div>}
+                          </td>
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{typeof item.lateMinutes === 'number' ? `${item.lateMinutes} min` : '-'}</td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{formatHours(item.totalHours)}</td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary"><span className={`dtr-print-status inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusClass(item.status)}`}>{item.status.replace('_', ' ')}</span></td>
+                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary"><div>{formatHours(item.totalHours)}</div>
+                            {item.verifiedHours != null && <div className="text-xs text-text-secondary">Verified {formatHours(item.verifiedHours)}</div>}
+                          </td>
+                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary"><span className={`dtr-print-status inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusClass(item.status)}`}>{shiftStatusLabel(item.status)}</span></td>
                         </tr>
                       ))}
                     </tbody>

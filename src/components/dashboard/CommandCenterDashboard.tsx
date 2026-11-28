@@ -545,6 +545,9 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
             loading={shiftsState.loading}
             error={shiftsState.error}
             lastUpdated={shiftsState.lastUpdated || staleNote}
+            onAttendanceReviewed={can(user?.role, 'manage_schedules')
+              ? () => { void Promise.allSettled([shiftsState.refresh(), summaryState.refresh()]) }
+              : undefined}
           />
           <GuardAbsencePredictionPanel
             predictions={displayGuardPredictions}

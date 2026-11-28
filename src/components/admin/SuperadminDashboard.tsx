@@ -15,6 +15,7 @@ import PostCheckOperations from '../dashboard/PostCheckOperations'
 import ResourceManagementPanel from './ResourceManagementPanel'
 import { OperationalEventProvider } from '../../context/OperationalEventContext'
 import AssignmentPicker from '../dashboard/AssignmentPicker'
+import AttendanceReviewAction from '../dashboard/AttendanceReviewAction'
 import { TableLoadingState } from '../dashboard/ui/DashboardLoadingState'
 import EmptyState from '../shared/EmptyState'
 import SentinelModal from '../shared/SentinelModal'
@@ -25,7 +26,8 @@ import OperationalShell from '../layout/OperationalShell'
 import { ROUTES, VIEW_TO_ROUTE } from '../../router/routes'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
 import { formatVehicleIdentifier } from '../../utils/vehicleIdentifier'
-import { shiftStatusLabel } from '../../utils/shiftRelief'
+import { shiftStatusLabel, shiftStatusTone } from '../../utils/shiftRelief'
+import { fetchOpsShifts } from '../../hooks/useOpsShifts'
 import { can } from '../../utils/permissions'
 import { isTripInProgress, saveTripStatus } from '../../utils/tripManagement'
 import {
@@ -436,7 +438,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       if (canApproveGuards) fetchPendingApprovals()
     } else if (activeSection === 'schedule') {
       void fetchAssignmentResources(false, controller.signal)
-      fetchShifts()
+      void fetchShifts(true, controller.signal)
       fetchClientSites()
     } else if (activeSection === 'missions') {
       void fetchAssignmentResources(true, controller.signal)
@@ -500,20 +502,18 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     }
   }
 
-  const fetchShifts = async () => {
+  const fetchShifts = async (showLoading = true, signal?: AbortSignal) => {
     try {
-      setShiftsLoading(true)
-      const data = await fetchJsonOrThrow<any>(
-        `${API_BASE_URL}/api/guard-replacement/shifts`,
-        { headers: getAuthHeaders() },
-        'Failed to fetch shifts',
-      )
-      setShifts(data.shifts || [])
+      if (showLoading) setShiftsLoading(true)
+      const roster = await fetchOpsShifts('all', signal)
+      if (signal?.aborted) return
+      setShifts(roster)
       setError('')
     } catch (err) {
+      if (signal?.aborted) return
       setError('Error loading shifts: ' + (err instanceof Error ? err.message : String(err)))
     } finally {
-      setShiftsLoading(false)
+      if (showLoading && !signal?.aborted) setShiftsLoading(false)
     }
   }
 
@@ -1621,21 +1621,20 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                               <div className="text-xs text-text-tertiary">{shift.guard_username}</div>
                             </td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.client_site}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.start_time).toLocaleDateString()}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.start_time).toLocaleDateString([], { timeZone: MANILA_TIME_ZONE })}</td>
+                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE })}</td>
+                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE })}</td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                              <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
-                                shift.status === 'completed' ? 'border-(--color-success-border) bg-(--color-success-bg) text-(--color-success-text)' :
-                                shift.status === 'scheduled' ? 'border-(--color-info-border) bg-(--color-info-bg) text-(--color-info-text)' :
-                                shift.status === 'in_progress' ? 'border-(--color-warning-border) bg-(--color-warning-bg) text-(--color-warning-text)' :
-                                'border-(--color-border-elevated) bg-(--color-surface-elevated) text-text-secondary'
-                              }`}>
+                              <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${shiftStatusTone(shift.status)}`}>
                                 {shiftStatusLabel(shift.status)}
                               </span>
                               {shift.coverage_needed && <p className="mt-1 text-xs font-semibold text-warning-text">Coverage needed</p>}
                             </td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
+                              <div className="flex flex-wrap gap-2">
+                              {shift.reviewable && can(user.role, 'manage_schedules') && (
+                                <AttendanceReviewAction shiftId={shift.id} guardName={shift.guard_name || shift.guard_username || 'guard'} onSaved={() => { void fetchShifts(false) }} />
+                              )}
                               <button
                                 className="soc-btn soc-btn-neutral min-h-10 px-3 text-sm"
                                 onClick={() => setEditingShift(shift)}
@@ -1643,6 +1642,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                               >
                                 Edit schedule
                               </button>
+                              </div>
                             </td>
                           </tr>
                         ))}

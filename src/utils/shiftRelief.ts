@@ -53,8 +53,16 @@ export function reliefLabel(request: ReliefRequest) {
 
 const attendanceLabels: Record<string, string> = {
   scheduled: 'Scheduled',
+  awaiting_check_in: 'Awaiting check-in',
+  missed_check_in: 'Missed check-in',
+  attendance_unverified: 'Attendance unverified',
   in_progress: 'In progress',
   completed: 'Completed',
+  absent: 'Absent',
+  no_show: 'No-show',
+  cancelled: 'Cancelled',
+  canceled: 'Cancelled',
+  partial_shift_worked: 'Partial shift worked',
   authorized_early_release: 'Authorized early release',
   emergency_departure: 'Emergency departure awaiting review',
   early_checkout_review: 'Early checkout needs review',
@@ -62,4 +70,23 @@ const attendanceLabels: Record<string, string> = {
 
 export function shiftStatusLabel(status: string) {
   return attendanceLabels[status] || status.replace(/_/g, ' ')
+}
+
+const shiftStatusTones: Record<string, string> = {
+  scheduled: 'soc-status-info',
+  awaiting_check_in: 'soc-status-info',
+  in_progress: 'soc-status-info',
+  completed: 'soc-status-success',
+  absent: 'soc-status-danger',
+  no_show: 'soc-status-danger',
+  missed_check_in: 'soc-status-warning',
+  attendance_unverified: 'soc-status-warning',
+  early_checkout_review: 'soc-status-warning',
+  emergency_departure: 'soc-status-warning',
+  partial_shift_worked: 'soc-status-info',
+  authorized_early_release: 'soc-status-info',
+}
+
+export function shiftStatusTone(status: string) {
+  return shiftStatusTones[status] || 'soc-status-neutral'
 }

@@ -1,23 +1,14 @@
 import { FC } from 'react'
 import type { OpsShift } from '../../hooks/useOpsShifts'
-import { shiftStatusLabel } from '../../utils/shiftRelief'
+import { shiftStatusLabel, shiftStatusTone } from '../../utils/shiftRelief'
+import AttendanceReviewAction from './AttendanceReviewAction'
 
 interface TodaysShiftOperationsProps {
   shifts: OpsShift[]
   loading?: boolean
   error?: string
   lastUpdated?: string
-}
-
-const statusTone: Record<string, string> = {
-  in_progress: 'soc-status-success',
-  scheduled: 'soc-status-info',
-  completed: 'soc-status-neutral',
-  absent: 'soc-status-danger',
-  no_show: 'soc-status-danger',
-  authorized_early_release: 'soc-status-info',
-  emergency_departure: 'soc-status-warning',
-  early_checkout_review: 'soc-status-warning',
+  onAttendanceReviewed?: () => void
 }
 
 const normalizeStatus = (value: string | undefined): string => (value || 'scheduled').toLowerCase()
@@ -28,6 +19,7 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
   loading = false,
   error = '',
   lastUpdated,
+  onAttendanceReviewed,
 }) => {
   const today = manilaDate.format(new Date())
   const todaysShifts = shifts
@@ -38,7 +30,8 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
       const startDate = manilaDate.format(start)
       return startDate === today || (startDate < today && Number.isFinite(end.getTime()) && manilaDate.format(end) >= today)
     })
-    .sort((left, right) => Number(Boolean(right.missed_check_in)) - Number(Boolean(left.missed_check_in)))
+    .sort((left, right) => Number(Boolean(right.missed_check_in)) - Number(Boolean(left.missed_check_in))
+      || Number(Boolean(right.reviewable)) - Number(Boolean(left.reviewable)))
     .slice(0, 8)
 
   return (
@@ -69,9 +62,11 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
             {todaysShifts.map((shift, index) => {
               const guardName = shift.guard_name || shift.guard_username || 'Unassigned guard'
               const siteName = shift.client_site || shift.site_name || 'Unassigned site'
-              const status = normalizeStatus(shift.status)
-              const statusLabel = shift.missed_check_in ? 'Missed check-in' : shiftStatusLabel(status)
-              const tone = shift.missed_check_in ? 'soc-status-warning' : statusTone[status] || statusTone.scheduled
+              const status = shift.missed_check_in && normalizeStatus(shift.status) === 'scheduled'
+                ? 'missed_check_in'
+                : normalizeStatus(shift.status)
+              const statusLabel = shiftStatusLabel(status)
+              const tone = shiftStatusTone(status)
               const startSource = shift.start_time || shift.startTime
               const timeLabel = startSource
                 ? new Date(startSource).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Manila' })
@@ -92,6 +87,11 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
                       <p className="mt-1 font-mono text-[11px] text-(--color-muted-text)">Start {timeLabel}</p>
                     </div>
                   </div>
+                  {shift.reviewable && onAttendanceReviewed && (
+                    <div className="mt-2">
+                      <AttendanceReviewAction shiftId={shift.id} guardName={guardName} onSaved={onAttendanceReviewed} />
+                    </div>
+                  )}
                 </li>
               )
             })}

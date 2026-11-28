@@ -533,7 +533,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const dutyStatus = useMemo(() => {
     if (!currentShift) return 'Off Duty'
 
-    if (['authorized_early_release', 'emergency_departure', 'early_checkout_review'].includes(currentShift.status)) {
+    if (['authorized_early_release', 'emergency_departure', 'early_checkout_review', 'partial_shift_worked', 'attendance_unverified', 'absent'].includes(currentShift.status)) {
       return shiftStatusLabel(currentShift.status)
     }
     const shiftState = checkInStatus[currentShift.id]

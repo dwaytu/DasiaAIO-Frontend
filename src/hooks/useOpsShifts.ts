@@ -16,6 +16,7 @@ export interface OpsShift {
   status?: string
   missed_check_in?: boolean
   coverage_needed?: boolean
+  reviewable?: boolean
   replacement_eligible?: boolean
   replacement_status?: string | null
   replacement_site_id?: string | null
@@ -26,12 +27,13 @@ interface OpsShiftPage {
   shifts?: OpsShift[]
 }
 
-export async function fetchTodayOpsShifts(signal?: AbortSignal): Promise<OpsShift[]> {
+export async function fetchOpsShifts(scope: 'today' | 'all', signal?: AbortSignal): Promise<OpsShift[]> {
   const shifts: OpsShift[] = []
   const headers = getAuthHeaders()
   let page = 1
   while (!signal?.aborted) {
-    const params = new URLSearchParams({ scope: 'today', page: String(page), page_size: '200' })
+    const params = new URLSearchParams({ page: String(page), page_size: '200' })
+    if (scope === 'today') params.set('scope', scope)
     const response = await fetchJsonOrThrow<OpsShift[] | OpsShiftPage>(
       `${API_BASE_URL}/api/guard-replacement/shifts?${params}`,
       { headers, signal, cache: 'no-store' },
@@ -43,6 +45,10 @@ export async function fetchTodayOpsShifts(signal?: AbortSignal): Promise<OpsShif
     page += 1
   }
   return shifts
+}
+
+export function fetchTodayOpsShifts(signal?: AbortSignal) {
+  return fetchOpsShifts('today', signal)
 }
 
 export function useOpsShifts() {

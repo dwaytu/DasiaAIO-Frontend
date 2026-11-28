@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
+import { shiftStatusLabel } from '../../utils/shiftRelief'
 import SentinelModal from '../shared/SentinelModal'
 
 const historyTitles = {
@@ -27,6 +28,9 @@ interface HistoryRecord {
   status: string | null
   check_in_time: string | null
   check_out_time: string | null
+  verified_check_in?: string | null
+  verified_check_out?: string | null
+  verified_hours?: number | null
   minutes_late: number | null
   rating: number | null
   comment: string | null
@@ -64,7 +68,7 @@ function HistoryEntry({ record }: { record: HistoryRecord }) {
     || (record.rating !== null && record.rating < 3)
   const label = isEvaluation
     ? `Evaluation · ${record.rating?.toFixed(1)} / 5`
-    : statusLabels[record.status ?? ''] || record.status || 'Shift record'
+    : (record.status && (statusLabels[record.status] || shiftStatusLabel(record.status))) || 'Shift record'
 
   return (
     <li className="space-y-2 rounded-lg border border-border-subtle bg-surface px-4 py-3">
@@ -77,6 +81,9 @@ function HistoryEntry({ record }: { record: HistoryRecord }) {
       {record.site ? <p className="break-words text-sm font-semibold text-text-primary">{record.site}</p> : null}
       {record.check_in_time ? <p className="text-sm text-text-secondary">Checked in {recordDate.format(new Date(record.check_in_time))}</p> : null}
       {record.check_out_time ? <p className="text-sm text-text-secondary">Checked out {recordDate.format(new Date(record.check_out_time))}</p> : null}
+      {record.verified_check_in && <p className="text-sm text-text-secondary">Verified check-in {recordDate.format(new Date(record.verified_check_in))}</p>}
+      {record.verified_check_out && <p className="text-sm text-text-secondary">Verified checkout {recordDate.format(new Date(record.verified_check_out))}</p>}
+      {record.verified_hours != null && <p className="text-sm text-text-secondary">{record.verified_hours} verified hours worked</p>}
       {record.status === 'late' && record.minutes_late !== null ? (
         <p className="text-sm text-text-secondary">{record.minutes_late} min late</p>
       ) : null}

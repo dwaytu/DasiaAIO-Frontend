@@ -66,6 +66,10 @@ interface AnalyticsData {
     period_days: number
     total_scheduled_shifts: number
     attended_shifts: number
+    completed_shifts?: number
+    partial_shifts?: number
+    authorized_early_releases?: number
+    unresolved_shifts?: number
     on_time_check_ins: number
     late_check_ins: number
     no_shows: number
@@ -557,12 +561,13 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
     },
   ]
 
+  const assessedAttendanceCount = analytics.attendance_analytics.attended_shifts + analytics.attendance_analytics.no_shows
   const attendanceBreakdownData: BarChartData[] = [
     { label: 'Scheduled', value: analytics.attendance_analytics.total_scheduled_shifts },
     { label: 'Attended', value: analytics.attendance_analytics.attended_shifts },
     { label: 'On Time', value: analytics.attendance_analytics.on_time_check_ins },
     { label: 'Late', value: analytics.attendance_analytics.late_check_ins },
-    { label: 'No Shows', value: analytics.attendance_analytics.no_shows },
+    { label: 'Absences', value: analytics.attendance_analytics.no_shows },
   ]
 
   const attendanceTrendData: LineChartData[] = analytics.attendance_trend
@@ -773,10 +778,15 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
           <DashboardCard title="Guard Attendance Breakdown">
             <SimpleBarChart data={attendanceBreakdownData} height={220} barColor="var(--color-success-text)" />
             <p className="mt-2 text-center text-xs text-text-secondary">
-              {analytics.attendance_analytics.total_scheduled_shifts > 0
-                ? `${analytics.attendance_analytics.attendance_rate.toFixed(1)}% attendance rate over the last ${analytics.attendance_analytics.period_days} days`
-                : 'No scheduled shifts for the selected period.'}
+              {assessedAttendanceCount > 0
+                ? `${analytics.attendance_analytics.attendance_rate.toFixed(1)}% attendance rate across ${assessedAttendanceCount} assessed shifts`
+                : 'No assessed shifts for the selected period.'}
             </p>
+            {analytics.attendance_analytics.unresolved_shifts !== undefined && (
+              <p className="mt-2 text-center text-xs text-text-secondary">
+                {analytics.attendance_analytics.completed_shifts ?? 0} completed · {analytics.attendance_analytics.partial_shifts ?? 0} partial · {analytics.attendance_analytics.authorized_early_releases ?? 0} authorized early releases · {analytics.attendance_analytics.unresolved_shifts} awaiting review
+              </p>
+            )}
           </DashboardCard>
           <DashboardCard title="Guard Attendance Trend">
             {attendanceTrendData.length > 0 ? (

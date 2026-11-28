@@ -35,6 +35,9 @@ interface GuardPerformanceRow {
   attendanceRate: number
   lateCheckIns: number
   completedShifts: number
+  partialShifts?: number
+  authorizedEarlyReleases?: number
+  unresolvedShifts?: number
   noShows: number
   incidentReportsSubmitted: number
   averageClientRating: number
@@ -529,7 +532,7 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                 <div className="border-b border-border-subtle px-4 py-4 md:px-6">
                   <h3 className="text-lg font-bold text-text-primary">Detailed Guard Metrics</h3>
                   <p className="text-sm text-text-secondary">
-                    Attendance uses shifts that have started. No-shows are recorded absences. Incident reports count submissions by the guard.
+                    Attendance uses assessed shifts. Unresolved shifts are excluded from the rate. Incident reports count submissions by the guard.
                   </p>
                   <p className="mt-1 text-sm text-text-secondary">Period merit uses attendance (30%), punctuality (35%), and evaluations (35%). Replacement counts show each guard’s role in accepted Smart Guard Replacement records.</p>
                   <label className="mt-4 block max-w-md text-sm font-semibold text-text-secondary" htmlFor="performance-guard-search">
@@ -565,11 +568,16 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                         <tr key={row.guardId} className="border-b border-border hover:bg-surface-hover">
                           <td className="px-4 py-3 text-sm font-semibold text-text-primary">{row.guardName}</td>
                           <td className="px-4 py-3 text-sm text-text-primary">
-                            {formatPercent(row.attendanceRate)}
-                            <span className="ml-2 text-xs text-text-secondary">({row.attendedShifts}/{row.totalShifts})</span>
+                            {row.attendedShifts + row.noShows > 0 ? formatPercent(row.attendanceRate) : '—'}
+                            <span className="ml-2 text-xs text-text-secondary">({row.attendedShifts}/{row.attendedShifts + row.noShows})</span>
+                            {!!row.unresolvedShifts && <p className="text-xs text-warning-text">{row.unresolvedShifts} awaiting review</p>}
                           </td>
                           <td className="px-4 py-3 text-sm text-warning-text">{row.lateCheckIns}</td>
-                          <td className="px-4 py-3 text-sm text-success-text">{row.completedShifts}</td>
+                          <td className="px-4 py-3 text-sm text-success-text">
+                            {row.completedShifts}
+                            {!!row.partialShifts && <p className="text-xs text-text-secondary">{row.partialShifts} partial</p>}
+                            {!!row.authorizedEarlyReleases && <p className="text-xs text-text-secondary">{row.authorizedEarlyReleases} authorized early</p>}
+                          </td>
                           <td className="px-4 py-3 text-sm text-danger-text">{row.noShows}</td>
                           <td className="px-4 py-3 text-sm text-text-primary">{row.incidentReportsSubmitted}</td>
                           <td className="px-4 py-3 text-sm text-text-primary">

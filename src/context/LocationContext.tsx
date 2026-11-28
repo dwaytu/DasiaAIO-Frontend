@@ -11,19 +11,19 @@ import {
   stopNativeBackgroundLocationTracking,
   getNativeBackgroundLocationStatus,
   addNativeBackgroundLocationListener,
+  type BackgroundLocationStatus,
   type ResolvedLocation,
   resolveDeviceLocation,
   startResolvedLocationWatch,
   setLocationConsentStatus,
 } from '../utils/location'
 import { getRequiredAccuracyMeters, getTrackingAccuracyMode } from '../utils/trackingPolicy'
-import { getAuthToken, parseResponseBody } from '../utils/api'
+import { AUTH_ACCESS_TOKEN_CHANGED_EVENT, getAuthToken, refreshAuthSessionIfNeeded } from '../utils/api'
+import { heartbeatRejectionMessage, sendLocationHeartbeat } from '../utils/locationHeartbeat'
 import { enqueueOfflineAction } from '../utils/offlineQueue'
 import {
   fetchTrackingConsentStatus,
-  getTrackingConsentErrorMessage,
   grantTrackingConsent,
-  isTrackingConsentRequiredResponse,
   revokeTrackingConsent,
 } from '../utils/trackingConsent'
 import { canProduceTrackingHeartbeat } from '../types/auth'
@@ -102,7 +102,13 @@ export function LocationProvider({ children }: LocationProviderProps) {
     }
     return false
   })
-  const sendHeartbeatRef = useRef<(() => Promise<void>) | null>(null)
+  const sendHeartbeatRef = useRef<((force?: boolean) => Promise<void>) | null>(null)
+
+  useEffect(() => {
+    setLastHeartbeatAt(null)
+    setLastResolvedLocation(null)
+    setLastHeartbeatApproximate(false)
+  }, [user?.id, isLoggedIn])
 
   // ---------------------------------------------------------------------------
   // Initialization — sync consent status from API, fallback to local cache
@@ -228,251 +234,269 @@ export function LocationProvider({ children }: LocationProviderProps) {
     }
   }, [hasAcceptedToa, hasLocationConsent, isLoggedIn, user?.id, user?.role])
 
-  // Android uses a foreground service so tracking can continue while the app
-  // is backgrounded. The service posts only consented, precise samples and
-  // exposes its latest state back to the WebView for the guard UI.
+  // Android uses a foreground service so consented tracking can continue in the background.
   useEffect(() => {
-    if (!isLoggedIn || !user || !hasAcceptedToa || !hasLocationConsent) return
-    if (!canProduceTrackingHeartbeat(user.role)) return
-    if (detectRuntimePlatform() !== 'capacitor') return
+    if (!isLoggedIn || !user || !hasAcceptedToa || !hasLocationConsent || !locationConsentChecked) return
+    if (!canProduceTrackingHeartbeat(user.role) || detectRuntimePlatform() !== 'capacitor') return
 
     let disposed = false
-    let removeListeners: Array<() => Promise<void>> = []
+    let starting = false
+    let startedToken: string | null = null
+    let lastAuthRecoveryToken: string | null = null
+    let forceAuthRefresh = false
+    const removeListeners: Array<() => Promise<void>> = []
+    setHeartbeatPaused(true)
 
-    const applyServiceStatus = (status: {
-      lastHeartbeatAt?: string | null
-      lastLatitude?: number | null
-      lastLongitude?: number | null
-      lastAccuracyMeters?: number | null
-      state?: string
-      message?: string | null
-    }) => {
-      if (disposed) return
+    const applyServiceStatus = (status: BackgroundLocationStatus) => {
+      if (disposed || (status.userId && status.userId !== user.id)) return
 
-      if (
-        Number.isFinite(status.lastLatitude) &&
-        Number.isFinite(status.lastLongitude)
-      ) {
+      if (typeof status.lastLatitude === 'number' && typeof status.lastLongitude === 'number') {
         setLastResolvedLocation({
-          latitude: status.lastLatitude as number,
-          longitude: status.lastLongitude as number,
-          accuracyMeters: Number.isFinite(status.lastAccuracyMeters)
-            ? (status.lastAccuracyMeters as number)
-            : null,
+          latitude: status.lastLatitude,
+          longitude: status.lastLongitude,
+          accuracyMeters: status.lastAccuracyMeters ?? null,
           heading: null,
           speedKph: null,
           source: 'capacitor',
         })
       }
-
       if (status.lastHeartbeatAt) {
         setLastHeartbeatAt(status.lastHeartbeatAt)
         setLastHeartbeatApproximate(false)
-        setGeoPermissionState('granted')
-        setHeartbeatPaused(false)
       }
 
-      if (status.state === 'error' || status.state === 'paused') {
-        setHeartbeatPaused(true)
-        if (status.message) setGeoNotice(status.message)
+      const active = navigator.onLine && status.state === 'active' && Boolean(status.lastHeartbeatAt)
+      setHeartbeatPaused(!active)
+      if (active) {
+        setGeoPermissionState('granted')
+        setGeoNotice('Location access active. Live tracking is operational.')
+      } else if (!navigator.onLine) {
+        setGeoNotice('No connection to send location. Tracking will retry when you reconnect.')
+      } else if (status.message) {
+        setGeoNotice(status.message)
+      } else if (status.state === 'running' || status.state === 'waiting') {
+        setGeoNotice('Waiting for a fresh GPS fix. Keep location enabled and move to an open area.')
+      }
+
+      if (status.code === 'tracking_consent_required') {
+        setHasLocationConsent(false)
+        setLocationConsentStatus(false)
+      } else if (status.code === 'permission_required') {
+        setGeoPermissionState('denied')
+      } else if (status.code === 'authentication_required' && !document.hidden) {
+        const token = getAuthToken()
+        if (token && lastAuthRecoveryToken !== token) {
+          lastAuthRecoveryToken = token
+          forceAuthRefresh = true
+          if (!starting) void startService()
+        }
       }
     }
 
-    const startService = async () => {
+    const startService = async (force = false) => {
+      if (disposed || starting) return
+      if (!navigator.onLine) {
+        setHeartbeatPaused(true)
+        setGeoNotice('No connection to send location. Tracking will retry when you reconnect.')
+        return
+      }
+      starting = true
       try {
         const nativePermission = await requestRuntimeLocationPermission('capacitor')
+        if (disposed) return
         if (nativePermission !== 'granted') {
-          if (!disposed) {
-            setGeoPermissionState(nativePermission)
-            setHeartbeatPaused(true)
-            setGeoNotice('Precise location permission is required before background tracking can start.')
-          }
+          setGeoPermissionState(nativePermission)
+          setHeartbeatPaused(true)
+          setGeoNotice('Allow Precise Location in Android app settings to start tracking.')
           return
         }
 
         setGeoPermissionState('granted')
-
-        const existing = await getNativeBackgroundLocationStatus()
-        if (existing) applyServiceStatus(existing)
-
-        const eventNames = ['location', 'heartbeat', 'error', 'state'] as const
-        for (const eventName of eventNames) {
-          if (disposed) return
-          const remove = await addNativeBackgroundLocationListener(eventName, applyServiceStatus)
-          if (remove) {
-            if (disposed) {
-              await remove()
-              return
-            }
-            removeListeners.push(remove)
-          }
+        const forceRefresh = forceAuthRefresh
+        forceAuthRefresh = false
+        const sessionReady = await refreshAuthSessionIfNeeded(forceRefresh)
+        if (disposed) return
+        const token = getAuthToken()
+        if (!sessionReady || !token) {
+          setHeartbeatPaused(true)
+          setGeoNotice('Your tracking session expired. Sign in again to resume location updates.')
+          return
         }
 
-        const token = getAuthToken()
-        if (!token || disposed) return
+        const existing = await getNativeBackgroundLocationStatus()
+        if (disposed) return
+        if (existing) applyServiceStatus(existing)
+        if (!force && existing?.running && token === startedToken) return
 
-        const isMobileClient = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
         const started = await startNativeBackgroundLocationTracking({
           apiBaseUrl: API_BASE_URL,
           token,
           userId: user.id,
           label: user.fullName || user.full_name || user.username,
-          requiredAccuracyMeters: getRequiredAccuracyMeters(isMobileClient, getTrackingAccuracyMode()),
+          requiredAccuracyMeters: getRequiredAccuracyMeters(true, getTrackingAccuracyMode()),
           intervalMs: 20000,
         })
-        if (disposed) {
-          await stopNativeBackgroundLocationTracking()
-          return
-        }
+        if (disposed) return
+        startedToken = token
         applyServiceStatus(started)
       } catch (error) {
         if (!disposed) {
           setHeartbeatPaused(true)
-          setGeoNotice(error instanceof Error ? error.message : 'Background location service could not start.')
+          setGeoNotice(error instanceof Error ? error.message : 'Open SENTINEL and retry location to restart Android tracking.')
         }
+      } finally {
+        starting = false
+        if (forceAuthRefresh && !disposed && !document.hidden && navigator.onLine) void startService()
       }
     }
 
-    void startService()
-
-    return () => {
-      disposed = true
-      for (const remove of removeListeners) void remove()
-      void stopNativeBackgroundLocationTracking()
-    }
-  }, [hasAcceptedToa, hasLocationConsent, isLoggedIn, user?.id, user?.role, user?.username, user?.fullName, user?.full_name])
-
-  // ---------------------------------------------------------------------------
-  // Location heartbeat — periodic position updates while consented and logged in
-  // ---------------------------------------------------------------------------
-
-  useEffect(() => {
-    if (!isLoggedIn || !user || !hasAcceptedToa || !hasLocationConsent) return
-
-    const canSendTrackingHeartbeat = canProduceTrackingHeartbeat(user.role)
-    if (!canSendTrackingHeartbeat) {
-      setGeoNotice('Location heartbeat is enabled only for operational roles.')
-      return
-    }
-
-    setHeartbeatPaused(false)
-
-    let lastSent = 0
-    let disposed = false
-    const platform = detectRuntimePlatform()
-    if (platform === 'capacitor') return
-
-    const isMobileClient = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
-    const trackingMode = getTrackingAccuracyMode()
-    const requiredAccuracyMeters = getRequiredAccuracyMeters(isMobileClient, trackingMode)
-
-    const sendHeartbeat = async () => {
-      const now = Date.now()
-      if (now - lastSent < 12000) return
-      lastSent = now
-
-      const token = getAuthToken()
-      if (!token) return
-
-      try {
-        const location = await resolveDeviceLocation(platform)
+    const connect = async () => {
+      const eventNames = ['location', 'heartbeat', 'error', 'state'] as const
+      for (const eventName of eventNames) {
         if (disposed) return
-
-        setLastResolvedLocation(location)
-
-        if (
-          location.accuracyMeters != null &&
-          location.accuracyMeters > requiredAccuracyMeters
-        ) {
-          setHeartbeatPaused(true)
-          setGeoNotice('Location fix is too broad for precise tracking. Move to an open area and retry location.')
+        const remove = await addNativeBackgroundLocationListener(eventName, applyServiceStatus)
+        if (remove && disposed) {
+          await remove()
           return
         }
-
-        const heartbeatFetch = await fetch(
-          `${API_BASE_URL}/api/tracking/heartbeat`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${token}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              entityType: 'user',
-              entityId: user.id,
-              label: user.fullName || user.full_name || user.username,
-              status: 'active',
-              latitude: location.latitude,
-              longitude: location.longitude,
-              heading: location.heading,
-              speedKph: location.speedKph,
-              accuracyMeters: location.accuracyMeters,
-            }),
-          },
-        )
-
-        const heartbeatPayload = await parseResponseBody(heartbeatFetch)
-        if (!heartbeatFetch.ok) {
-          if (isTrackingConsentRequiredResponse(heartbeatFetch.status, heartbeatPayload)) {
-            setHeartbeatPaused(true)
-            setHasLocationConsent(false)
-            setLocationConsentStatus(false)
-            setLocationConsentChecked(false)
-            setGeoPermissionState('unknown')
-            setGeoNotice(
-              getTrackingConsentErrorMessage(
-                heartbeatPayload,
-                'Server requires location tracking consent before heartbeat can resume.',
-              ),
-            )
-            return
-          }
-
-          throw new Error(getTrackingConsentErrorMessage(heartbeatPayload, 'Unable to update location heartbeat'))
-        }
-
-        const heartbeatResponse = heartbeatPayload as {
-          accepted?: boolean
-          approximate?: boolean
-          message?: string
-        }
-
-        if (!disposed) {
-          if (heartbeatResponse.accepted === false) {
-            setHeartbeatPaused(true)
-            setGeoNotice(
-              heartbeatResponse.message ||
-              'Location sample was rejected due to low precision. Move to an open area and retry location.',
-            )
-            return
-          }
-
-          setHeartbeatPaused(false)
-          setLastHeartbeatAt(new Date().toISOString())
-          setLastHeartbeatApproximate(false)
-          setGeoPermissionState('granted')
-          setGeoNotice('Location access active. Live tracking is operational.')
-        }
-      } catch {
-        if (!disposed) {
-          setHeartbeatPaused(true)
-          setGeoNotice('Device geolocation unavailable — live tracking paused. Enable precise location to resume.')
-        }
+        if (remove) removeListeners.push(remove)
       }
+      await startService()
     }
 
-    sendHeartbeatRef.current = sendHeartbeat
-    void sendHeartbeat()
-    const intervalId = window.setInterval(() => {
-      void sendHeartbeat()
-    }, 20000)
+    const resume = () => {
+      if (!document.hidden) void startService()
+    }
+    const disconnect = () => {
+      setHeartbeatPaused(true)
+      setGeoNotice('No connection to send location. Tracking will retry when you reconnect.')
+    }
+    sendHeartbeatRef.current = startService
+    void connect().catch(() => {
+      if (!disposed) {
+        setHeartbeatPaused(true)
+        setGeoNotice('Could not connect to Android tracking. Reopen SENTINEL and retry location.')
+      }
+    })
+    window.addEventListener('online', resume)
+    window.addEventListener('offline', disconnect)
+    window.addEventListener(AUTH_ACCESS_TOKEN_CHANGED_EVENT, resume)
+    document.addEventListener('visibilitychange', resume)
+    const interval = window.setInterval(resume, 20_000)
 
     return () => {
       disposed = true
       sendHeartbeatRef.current = null
+      window.removeEventListener('online', resume)
+      window.removeEventListener('offline', disconnect)
+      window.removeEventListener(AUTH_ACCESS_TOKEN_CHANGED_EVENT, resume)
+      document.removeEventListener('visibilitychange', resume)
+      window.clearInterval(interval)
+      for (const remove of removeListeners) void remove()
+      void stopNativeBackgroundLocationTracking()
+    }
+  }, [hasAcceptedToa, hasLocationConsent, locationConsentChecked, isLoggedIn, user?.id, user?.role, user?.username, user?.fullName, user?.full_name])
+
+  // Web and desktop report foreground location. The server applies its current accuracy policy.
+  useEffect(() => {
+    if (!isLoggedIn || !user || !hasAcceptedToa || !hasLocationConsent || !locationConsentChecked) return
+    if (!canProduceTrackingHeartbeat(user.role)) return
+
+    const platform = detectRuntimePlatform()
+    if (platform === 'capacitor') return
+
+    let lastAttemptAt = 0
+    let inFlight = false
+    let sendAfterCurrent = false
+    const request = new AbortController()
+
+    const pause = (message: string) => {
+      if (request.signal.aborted) return
+      setHeartbeatPaused(true)
+      setGeoNotice(message)
+    }
+
+    const sendHeartbeat = async (force = false) => {
+      if (request.signal.aborted) return
+      if (inFlight) {
+        sendAfterCurrent ||= force
+        return
+      }
+      if (!navigator.onLine) {
+        pause('No connection to send location. Tracking will retry when you reconnect.')
+        return
+      }
+      if (!force && Date.now() - lastAttemptAt < 12_000) return
+      if (!getAuthToken()) {
+        pause('Sign in to resume location updates.')
+        return
+      }
+      lastAttemptAt = Date.now()
+      inFlight = true
+
+      try {
+        const location = await resolveDeviceLocation(platform)
+        if (request.signal.aborted) return
+        setLastResolvedLocation(location)
+        const receipt = await sendLocationHeartbeat(location, {
+          id: user.id,
+          label: user.fullName || user.full_name || user.username,
+          role: user.role,
+        }, request.signal)
+        if (request.signal.aborted) return
+        if (!navigator.onLine) {
+          pause('No connection to send location. Tracking will retry when you reconnect.')
+          return
+        }
+
+        if (receipt.accepted === false || receipt.approximate) {
+          pause(heartbeatRejectionMessage(receipt))
+          return
+        }
+
+        setHeartbeatPaused(false)
+        setLastHeartbeatAt(receipt.recordedAt || new Date().toISOString())
+        setLastHeartbeatApproximate(false)
+        setGeoPermissionState('granted')
+        setGeoNotice('Location access active. Live tracking is operational.')
+      } catch (error) {
+        if (request.signal.aborted) return
+        const message = error instanceof Error ? error.message : 'Could not send your location. Check your connection and retry.'
+        if (/location tracking consent is required/i.test(message)) {
+          setHasLocationConsent(false)
+          setLocationConsentStatus(false)
+        }
+        pause(message)
+      } finally {
+        inFlight = false
+        if (sendAfterCurrent && !request.signal.aborted && navigator.onLine) {
+          sendAfterCurrent = false
+          void sendHeartbeat(true)
+        }
+      }
+    }
+
+    const resume = () => {
+      if (!document.hidden) void sendHeartbeat(true)
+    }
+    const disconnect = () => pause('No connection to send location. Tracking will retry when you reconnect.')
+    sendHeartbeatRef.current = sendHeartbeat
+    pause('Waiting for a fresh GPS fix. Keep location enabled and move to an open area.')
+    void sendHeartbeat()
+    const intervalId = window.setInterval(() => { if (!document.hidden) void sendHeartbeat() }, 20_000)
+    window.addEventListener('online', resume)
+    window.addEventListener('offline', disconnect)
+    document.addEventListener('visibilitychange', resume)
+
+    return () => {
+      request.abort()
+      sendHeartbeatRef.current = null
+      window.removeEventListener('online', resume)
+      window.removeEventListener('offline', disconnect)
+      document.removeEventListener('visibilitychange', resume)
       window.clearInterval(intervalId)
     }
-  }, [hasAcceptedToa, hasLocationConsent, isLoggedIn, user?.id, user?.username, user?.fullName, user?.full_name])
+  }, [hasAcceptedToa, hasLocationConsent, locationConsentChecked, isLoggedIn, user?.id, user?.role, user?.username, user?.fullName, user?.full_name])
 
   const locationHeartbeatStatus = useMemo<LocationHeartbeatStatus>(() => {
     if (!isLoggedIn || !user) return 'paused'
@@ -619,7 +643,7 @@ export function LocationProvider({ children }: LocationProviderProps) {
       return
     }
 
-    await sendHeartbeat()
+    await sendHeartbeat(true)
   }, [])
 
   // ---------------------------------------------------------------------------

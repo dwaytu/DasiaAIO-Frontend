@@ -213,6 +213,12 @@ async function replayQueue() {
   const items = await getDueActions();
   for (const item of items) {
     try {
+      const path = new URL(item.url, self.location.origin).pathname;
+      // Attendance needs a new, deliberate action and current evidence after reconnecting.
+      if (/^\/api\/guard-replacement\/(?:attendance\/)?check-(?:in|out)$/.test(path)) {
+        await removeActionById(item.id);
+        continue;
+      }
       const response = await fetch(item.url, {
         method: item.method,
         headers: { 'Content-Type': 'application/json', ...item.headers },

@@ -15,6 +15,7 @@ export interface OpsShift {
   updated_at?: string
   status?: string
   missed_check_in?: boolean
+  coverage_needed?: boolean
   replacement_eligible?: boolean
   replacement_status?: string | null
   replacement_site_id?: string | null

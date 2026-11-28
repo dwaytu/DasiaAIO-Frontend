@@ -1,5 +1,6 @@
 import { FC } from 'react'
 import type { OpsShift } from '../../hooks/useOpsShifts'
+import { shiftStatusLabel } from '../../utils/shiftRelief'
 
 interface TodaysShiftOperationsProps {
   shifts: OpsShift[]
@@ -14,6 +15,9 @@ const statusTone: Record<string, string> = {
   completed: 'soc-status-neutral',
   absent: 'soc-status-danger',
   no_show: 'soc-status-danger',
+  authorized_early_release: 'soc-status-info',
+  emergency_departure: 'soc-status-warning',
+  early_checkout_review: 'soc-status-warning',
 }
 
 const normalizeStatus = (value: string | undefined): string => (value || 'scheduled').toLowerCase()
@@ -66,7 +70,7 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
               const guardName = shift.guard_name || shift.guard_username || 'Unassigned guard'
               const siteName = shift.client_site || shift.site_name || 'Unassigned site'
               const status = normalizeStatus(shift.status)
-              const statusLabel = shift.missed_check_in ? 'Missed check-in' : status.replace('_', ' ')
+              const statusLabel = shift.missed_check_in ? 'Missed check-in' : shiftStatusLabel(status)
               const tone = shift.missed_check_in ? 'soc-status-warning' : statusTone[status] || statusTone.scheduled
               const startSource = shift.start_time || shift.startTime
               const timeLabel = startSource
@@ -84,6 +88,7 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
                       <span className={`inline-flex rounded-full border px-2 py-0.5 font-mono text-[11px] uppercase ${tone}`}>
                         {statusLabel}
                       </span>
+                      {shift.coverage_needed && <p className="mt-1 text-xs font-semibold text-warning-text">Coverage needed</p>}
                       <p className="mt-1 font-mono text-[11px] text-(--color-muted-text)">Start {timeLabel}</p>
                     </div>
                   </div>

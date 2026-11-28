@@ -19,6 +19,7 @@ export interface ResolvedLocation {
 export type StopLocationWatch = () => void | Promise<void>
 
 type BrowserPosition = {
+  timestamp?: number
   coords: {
     latitude: number
     longitude: number
@@ -46,13 +47,15 @@ type CapacitorGeolocationPlugin = {
   clearWatch?: (options: { id: string | number }) => Promise<void>
 }
 
-type BackgroundLocationStatus = {
+export type BackgroundLocationStatus = {
   running?: boolean
+  userId?: string | null
   lastHeartbeatAt?: string | null
   lastLatitude?: number | null
   lastLongitude?: number | null
   lastAccuracyMeters?: number | null
   state?: string
+  code?: string | null
   message?: string | null
 }
 
@@ -124,8 +127,14 @@ function getBrowserPosition(timeoutMs = 20000): Promise<BrowserPosition> {
       (position) => {
         resolve(position as unknown as BrowserPosition)
       },
-      () => {
-        reject(new Error('Location permission denied or unavailable.'))
+      (error) => {
+        if (error.code === 1) {
+          reject(new Error('Allow Precise Location in your browser and device settings.'))
+        } else if (error.code === 3) {
+          reject(new Error('Waiting for a fresh GPS fix. Move to an open area and retry.'))
+        } else {
+          reject(new Error('Device location is unavailable. Turn on location services and try again.'))
+        }
       },
       {
         enableHighAccuracy: true,
@@ -156,7 +165,14 @@ async function getCapacitorPosition(timeoutMs = 20000): Promise<ResolvedLocation
     timeout: timeoutMs,
   })
 
-  return toResolvedLocation(position, 'capacitor')
+  return toFreshResolvedLocation(position, 'capacitor')
+}
+
+function toFreshResolvedLocation(position: BrowserPosition, source: 'gps' | 'capacitor'): ResolvedLocation {
+  if (typeof position.timestamp === 'number' && Date.now() - position.timestamp > 45_000) {
+    throw new Error('The GPS reading is stale. Move to an open area and retry location.')
+  }
+  return toResolvedLocation(position, source)
 }
 
 async function fetchIpLocation(timeoutMs = 8000): Promise<ResolvedLocation> {
@@ -380,7 +396,7 @@ export async function resolveDeviceLocation(platform: RuntimePlatform): Promise<
 
   if (typeof window !== 'undefined' && window.isSecureContext) {
     const browserPosition = await getBrowserPosition()
-    return toResolvedLocation(browserPosition, 'gps')
+    return toFreshResolvedLocation(browserPosition, 'gps')
   }
 
   throw new Error('Device geolocation is not available on this platform.')

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { API_BASE_URL } from '../config'
-import { fetchJsonOrThrow, getAuthHeaders, getAuthToken } from '../utils/api'
+import { API_BASE_URL, ENABLE_TRACKING_WS } from '../config'
+import { AUTH_ACCESS_TOKEN_CHANGED_EVENT, fetchJsonOrThrow, getAuthHeaders, getAuthToken, refreshAuthSessionIfNeeded } from '../utils/api'
 import { withoutSampleCheckpoints } from '../utils/trackingTimeline'
 import {
   canProduceTrackingHeartbeat,
@@ -138,14 +138,6 @@ type WsConnectionState = 'disabled' | 'connecting' | 'open' | 'backoff' | 'close
 
 const WS_AUTH_CLOSE_CODES = new Set([1008, 4001, 4401, 4403])
 
-function emitAuthExpired(message: string): void {
-  try {
-    window.dispatchEvent(new CustomEvent('auth:token-expired', { detail: { message } }))
-  } catch {
-    // Ignore runtimes where window events are unavailable.
-  }
-}
-
 export interface ClientSiteInput {
   name: string
   address?: string
@@ -240,8 +232,18 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
   const wsRef = useRef<WebSocket | null>(null)
   const wsReconnectTimerRef = useRef<number | null>(null)
   const wsReconnectAttemptsRef = useRef<number>(0)
-  const enableTrackingWs = import.meta.env.VITE_ENABLE_TRACKING_WS === 'true'
-  const currentToken = getAuthToken().trim()
+  const [currentToken, setCurrentToken] = useState(() => getAuthToken().trim())
+  const pendingMapRequest = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const updateToken = () => setCurrentToken(getAuthToken().trim())
+    window.addEventListener(AUTH_ACCESS_TOKEN_CHANGED_EVENT, updateToken)
+    window.addEventListener('storage', updateToken)
+    return () => {
+      window.removeEventListener(AUTH_ACCESS_TOKEN_CHANGED_EVENT, updateToken)
+      window.removeEventListener('storage', updateToken)
+    }
+  }, [])
 
   useEffect(() => {
     const storedUser = localStorage.getItem('user')
@@ -273,6 +275,7 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
   }, [])
 
   const load = useCallback(async () => {
+    pendingMapRequest.current?.abort()
     if (!hasTrackingAccess) {
       setClientSites([])
       setTrackingPoints([])
@@ -290,31 +293,43 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
       return
     }
 
+    const request = new AbortController()
+    pendingMapRequest.current = request
     try {
       const headers = getAuthHeaders()
       const mapDataPromise = fetchJsonOrThrow<MapDataResponse>(
         `${API_BASE_URL}/api/tracking/map-data`,
-        { headers },
+        { headers, signal: request.signal },
         'Failed to load operational map data',
-      )
+      ).then((data) => {
+        if (!request.signal.aborted) {
+          applySnapshot(data)
+          setLoading(false)
+        }
+      })
       const geofenceZonesPromise = isElevatedUser
         ? fetchJsonOrThrow<GeofenceZonesResponse>(
             `${API_BASE_URL}/api/tracking/geofences`,
-            { headers },
+            { headers, signal: request.signal },
             'Failed to load geofence zones',
           )
         : Promise.resolve<GeofenceZonesResponse>({ zones: [] })
 
-      const [data, zoneResponse] = await Promise.all([mapDataPromise, geofenceZonesPromise])
-      applySnapshot(data)
-      setGeofenceZones(
-        Array.isArray(zoneResponse.zones) ? zoneResponse.zones.map(normalizeGeofenceZone) : [],
-      )
-      setError('')
+      const [mapResult, zoneResult] = await Promise.allSettled([mapDataPromise, geofenceZonesPromise])
+      if (request.signal.aborted) return
+      if (zoneResult.status === 'fulfilled') {
+        const zones = zoneResult.value.zones
+        setGeofenceZones(Array.isArray(zones) ? zones.map(normalizeGeofenceZone) : [])
+      }
+      if (mapResult.status === 'rejected') throw mapResult.reason
+      setError(zoneResult.status === 'rejected' ? 'Geofence zones could not refresh. Guard locations are still updating.' : '')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load operational map data')
+      if (!request.signal.aborted) {
+        setError(err instanceof Error ? err.message : 'Failed to load operational map data')
+      }
     } finally {
-      setLoading(false)
+      if (!request.signal.aborted) setLoading(false)
+      if (pendingMapRequest.current === request) pendingMapRequest.current = null
     }
   }, [applySnapshot, hasTrackingAccess, isElevatedUser])
 
@@ -492,9 +507,20 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
   useEffect(() => {
     void load()
 
+    const refreshVisibleMap = () => {
+      if (!document.hidden && navigator.onLine) void load()
+    }
+    window.addEventListener('online', refreshVisibleMap)
+    document.addEventListener('visibilitychange', refreshVisibleMap)
     const fallbackInterval = window.setInterval(() => {
-      void load()
+      refreshVisibleMap()
     }, 30000)
+    const cleanupRefresh = () => {
+      pendingMapRequest.current?.abort()
+      window.clearInterval(fallbackInterval)
+      window.removeEventListener('online', refreshVisibleMap)
+      document.removeEventListener('visibilitychange', refreshVisibleMap)
+    }
 
     const clearReconnectTimer = () => {
       if (wsReconnectTimerRef.current !== null) {
@@ -517,11 +543,11 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
     let disposed = false
 
     const token = currentToken
-    if (!token || !enableTrackingWs || !hasTrackingAccess) {
+    if (!token || !ENABLE_TRACKING_WS || !hasTrackingAccess) {
       setWsConnectionState('disabled')
       return () => {
         disposed = true
-        window.clearInterval(fallbackInterval)
+        cleanupRefresh()
         clearReconnectTimer()
         closeSocket()
       }
@@ -529,7 +555,7 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
 
     const wsBase = API_BASE_URL.replace(/^http/, 'ws')
     const wsUrl = `${wsBase}/api/tracking/ws`
-    const wsProtocols = ['sentinel-tracking-v1', `bearer.${token}`]
+    wsReconnectAttemptsRef.current = 0
 
     const scheduleReconnect = (reason: string) => {
       if (disposed) return
@@ -558,13 +584,15 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
 
     const connectWebSocket = () => {
       if (disposed) return
+      const socketToken = getAuthToken().trim()
+      if (!socketToken) return
       closeSocket()
 
       let socket: WebSocket
 
       try {
         setWsConnectionState('connecting')
-        socket = new WebSocket(wsUrl, wsProtocols)
+        socket = new WebSocket(wsUrl, ['sentinel-tracking-v1', `bearer.${socketToken}`])
       } catch {
         scheduleReconnect('Live map socket initialization failed.')
         return
@@ -607,9 +635,11 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
         wsRef.current = null
 
         if (WS_AUTH_CLOSE_CODES.has(event.code)) {
-          setWsConnectionState('closed')
-          setError('Session expired. Please log in again.')
-          emitAuthExpired('Session expired. Please log in again.')
+          // Socket rejection alone cannot establish whether the HTTP session is expired.
+          // The shared refresh path and periodic map requests continue to authenticate.
+          void refreshAuthSessionIfNeeded().finally(() => {
+            if (!disposed) scheduleReconnect('Live map authentication was interrupted.')
+          })
           return
         }
 
@@ -630,12 +660,12 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
 
     return () => {
       disposed = true
-      window.clearInterval(fallbackInterval)
+      cleanupRefresh()
       clearReconnectTimer()
       closeSocket()
       setWsConnectionState('disabled')
     }
-  }, [applySnapshot, currentToken, enableTrackingWs, hasTrackingAccess, load])
+  }, [applySnapshot, currentToken, hasTrackingAccess, load])
 
   return useMemo(
     () => ({

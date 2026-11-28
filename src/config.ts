@@ -91,6 +91,7 @@ function resolveApiBaseUrl(): string {
 }
 
 export const API_BASE_URL = resolveApiBaseUrl()
+export const ENABLE_TRACKING_WS = import.meta.env.VITE_ENABLE_TRACKING_WS === 'true'
 
 export function isAllocationPresentationEnabled(location: Pick<Location, 'hostname' | 'protocol'>): boolean {
   return (location.protocol === 'https:' && location.hostname === 'dasiasentinel.xyz')

@@ -69,6 +69,20 @@ describe('resolveDeviceLocation', () => {
     await expect(resolveDeviceLocation('web')).rejects.toThrow()
   })
 
+  it('rejects an old device reading instead of turning it into a new heartbeat', async () => {
+    Object.defineProperty(globalThis.navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (onSuccess: PositionCallback) => onSuccess({
+          coords: { latitude: 7.4478, longitude: 125.8078, accuracy: 10 },
+          timestamp: Date.now() - 60_000,
+        } as GeolocationPosition),
+      },
+    })
+    Object.defineProperty(globalThis.window, 'isSecureContext', { configurable: true, value: true })
+    await expect(resolveDeviceLocation('web')).rejects.toThrow('GPS reading is stale')
+  })
+
   it('throws on non-secure context — never falls back to IP', async () => {
     Object.defineProperty(globalThis.window, 'isSecureContext', {
       configurable: true,

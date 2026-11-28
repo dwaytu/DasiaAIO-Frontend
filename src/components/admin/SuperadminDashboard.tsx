@@ -25,6 +25,7 @@ import OperationalShell from '../layout/OperationalShell'
 import { ROUTES, VIEW_TO_ROUTE } from '../../router/routes'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
 import { formatVehicleIdentifier } from '../../utils/vehicleIdentifier'
+import { shiftStatusLabel } from '../../utils/shiftRelief'
 import { can } from '../../utils/permissions'
 import { isTripInProgress, saveTripStatus } from '../../utils/tripManagement'
 import {
@@ -1630,8 +1631,9 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                                 shift.status === 'in_progress' ? 'border-(--color-warning-border) bg-(--color-warning-bg) text-(--color-warning-text)' :
                                 'border-(--color-border-elevated) bg-(--color-surface-elevated) text-text-secondary'
                               }`}>
-                                {shift.status}
+                                {shiftStatusLabel(shift.status)}
                               </span>
+                              {shift.coverage_needed && <p className="mt-1 text-xs font-semibold text-warning-text">Coverage needed</p>}
                             </td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
                               <button

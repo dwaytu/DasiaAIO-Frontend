@@ -7,6 +7,9 @@ import { logError } from '../../utils/logger'
 import { getGuardDemoFirearmAllocations } from '../../utils/demoFirearmAllocations'
 import { sanitizeErrorMessage } from '../../utils/sanitize'
 import { fetchJsonOrThrow, getAuthToken, isOfflineRequestError } from '../../utils/api'
+import { resolveDeviceLocation } from '../../utils/location'
+import { heartbeatRejectionMessage, sendLocationHeartbeat } from '../../utils/locationHeartbeat'
+import { reliefTime, shiftStatusLabel } from '../../utils/shiftRelief'
 import {
   enqueueOfflineAction,
   getQueueHealth,
@@ -24,10 +27,10 @@ import SectionHeader from '../dashboard/ui/SectionHeader'
 import { GuardInboxPanel } from '../inbox/GuardInboxPanel'
 import ProfileModalContent from '../profile/ProfileModalContent'
 import HeaderGlobalActions from '../shared/HeaderGlobalActions'
-import ConfirmationDialog from '../shared/ConfirmationDialog'
 import OffDutyPanel from './OffDutyPanel'
 import PanicButton from './PanicButton'
 import GuardPostChecks from './GuardPostChecks'
+import GuardShiftRelief from './GuardShiftRelief'
 import { buildGuardMapLinks } from './mapLinks'
 import { getGuardGuidePreference, saveGuardGuidePreference } from '../../utils/guardGuide'
 import {
@@ -183,7 +186,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const [checkInTimes, setCheckInTimes] = useState<Record<string, Date>>({})
   const [elapsedTime, setElapsedTime] = useState<Record<string, string>>({})
   const [checkInSubmitting, setCheckInSubmitting] = useState<Record<string, boolean>>({})
-  const [earlyCheckoutShift, setEarlyCheckoutShift] = useState<ShiftItem | null>(null)
+  const [reliefShift, setReliefShift] = useState<ShiftItem | null>(null)
 
   const [dismissedTrackingNoticeKey, setDismissedTrackingNoticeKey] = useState<string | null>(null)
 
@@ -530,16 +533,20 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const dutyStatus = useMemo(() => {
     if (!currentShift) return 'Off Duty'
 
+    if (['authorized_early_release', 'emergency_departure', 'early_checkout_review'].includes(currentShift.status)) {
+      return shiftStatusLabel(currentShift.status)
+    }
     const shiftState = checkInStatus[currentShift.id]
     if (shiftState === 'checked_in') return 'On Post'
-    if (attendance.some((record) => record.shift_id === currentShift.id && record.check_out_time)) return 'Completed'
+    const closed = attendance.find((record) => record.shift_id === currentShift.id && record.check_out_time)
+    if (closed) return shiftStatusLabel(closed.status === 'checked_out' ? 'completed' : closed.status)
 
     const now = Date.now()
     const start = new Date(currentShift.start_time).getTime()
     const end = new Date(currentShift.end_time).getTime()
 
     if (now < start) return 'Standby'
-    if (now > end) return 'Completed'
+    if (now > end) return 'Shift ended'
 
     return 'Awaiting Check In'
   }, [attendance, checkInStatus, currentShift])
@@ -554,6 +561,13 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         return { bannerClass: 'bg-warning-bg border-warning-border', textClass: 'text-warning-text', label: 'AWAITING CHECK IN' }
       case 'Completed':
         return { bannerClass: 'bg-surface-elevated border-border', textClass: 'text-text-secondary', label: 'SHIFT COMPLETED' }
+      case 'Authorized early release':
+        return { bannerClass: 'bg-info-bg border-info-border', textClass: 'text-info-text', label: dutyStatus }
+      case 'Emergency departure awaiting review':
+      case 'Early checkout needs review':
+        return { bannerClass: 'bg-warning-bg border-warning-border', textClass: 'text-warning-text', label: dutyStatus }
+      case 'Shift ended':
+        return { bannerClass: 'bg-surface-elevated border-border', textClass: 'text-text-secondary', label: dutyStatus }
       default:
         return { bannerClass: 'bg-surface border-border', textClass: 'text-text-tertiary', label: 'OFF DUTY' }
     }
@@ -571,10 +585,27 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       return
     }
 
-    setActionStatus('')
+    if (!isNetworkOnline) {
+      setActionStatus('Reconnect at your assigned post to verify your location and check in.')
+      return
+    }
+    if (!hasLocationConsent) {
+      setActionStatus('Allow location tracking to verify your arrival at the assigned post.')
+      return
+    }
+    setActionStatus('Checking your location…')
     setCheckInSubmitting((previous) => ({ ...previous, [shift.id]: true }))
 
     try {
+      const location = await resolveDeviceLocation(runtimePlatform)
+      const receipt = await sendLocationHeartbeat(location, {
+        id: user.id,
+        label: user.full_name || user.username || user.id,
+        role: user.role,
+      })
+      if (receipt.accepted === false || receipt.approximate) {
+        throw new Error(heartbeatRejectionMessage(receipt))
+      }
       const result = await fetchJsonOrThrow<{ message: string }>(
         `${API_BASE_URL}/api/guard-replacement/attendance/check-in`,
         {
@@ -589,13 +620,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       await refreshAttendance()
     } catch (error) {
       if (isOfflineRequestError(error)) {
-        await enqueueOfflineAction({
-          url: `${API_BASE_URL}/api/guard-replacement/attendance/check-in`,
-          method: 'POST',
-          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: { guardId: user.id, shiftId: shift.id },
-        })
-        setActionStatus('Check-in saved — will send when you\'re back online.')
+        setActionStatus('Reconnect at your assigned post to verify your location and check in.')
       } else {
         const message = sanitizeErrorMessage(error instanceof Error ? error.message : 'Check-in failed')
         setActionStatus(message)
@@ -606,12 +631,16 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
     }
   }
 
-  const handleCheckOut = async (shift: ShiftItem, allowEarlyCheckout = false) => {
+  const handleCheckOut = async (shift: ShiftItem) => {
     if (!user?.id) return
 
     const shiftEnd = new Date(shift.end_time).getTime()
-    if (!allowEarlyCheckout && Number.isFinite(shiftEnd) && Date.now() < shiftEnd) {
-      setEarlyCheckoutShift(shift)
+    if (Number.isFinite(shiftEnd) && Date.now() < shiftEnd) {
+      setReliefShift(shift)
+      return
+    }
+    if (!isNetworkOnline) {
+      setActionStatus('Reconnect and check out again to record the end of the shift.')
       return
     }
 
@@ -626,8 +655,8 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
     setCheckInSubmitting((previous) => ({ ...previous, [shift.id]: true }))
 
     try {
-      await fetchJsonOrThrow<any>(
-        `${API_BASE_URL}/api/guard-replacement/attendance/check-out`,
+      const { checkoutIntent } = await fetchJsonOrThrow<{ checkoutIntent: string | null }>(
+        `${API_BASE_URL}/api/guard-replacement/attendance/check-out-intent`,
         {
           method: 'POST',
           headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -635,6 +664,17 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         },
         'Check-out failed',
       )
+      if (checkoutIntent) {
+        await fetchJsonOrThrow(
+          `${API_BASE_URL}/api/guard-replacement/attendance/check-out`,
+          {
+            method: 'POST',
+            headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ attendanceId: recentAttendance.id, checkoutIntent }),
+          },
+          'Check-out failed',
+        )
+      }
 
       setCheckInStatus((previous) => ({ ...previous, [shift.id]: 'idle' }))
       setCheckInTimes((previous) => {
@@ -652,13 +692,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       await refreshData(false)
     } catch (error) {
       if (isOfflineRequestError(error)) {
-        await enqueueOfflineAction({
-          url: `${API_BASE_URL}/api/guard-replacement/attendance/check-out`,
-          method: 'POST',
-          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: { attendanceId: recentAttendance.id },
-        })
-        setActionStatus('Check-out saved — will send when you\'re back online.')
+        setActionStatus('Reconnect and check out again to confirm the end of the shift.')
       } else {
         const message = sanitizeErrorMessage(error instanceof Error ? error.message : 'Check-out failed')
         setActionStatus(message)
@@ -798,6 +832,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const missionShiftTime = currentShift ? formatTimeWindow(currentShift.start_time, currentShift.end_time) : 'No shift today'
   const missionElapsed = currentShift ? elapsedTime[currentShift.id] || '0h 0m' : '0h 0m'
   const currentShiftCheckedIn = currentShift ? checkInStatus[currentShift.id] === 'checked_in' : false
+  const currentShiftEarly = Boolean(currentShiftCheckedIn && currentShift && Date.now() < Date.parse(currentShift.end_time))
   const currentShiftCanCheckIn = currentShift ? canCheckIn(currentShift) : false
   const dutyProgress = currentShift ? Math.max(0, Math.min(100, ((Date.now() - new Date(currentShift.start_time).getTime()) / Math.max(new Date(currentShift.end_time).getTime() - new Date(currentShift.start_time).getTime(), 1)) * 100)) : 0
   const dutyDurationHours = currentShift ? Math.max(1, Math.round((new Date(currentShift.end_time).getTime() - new Date(currentShift.start_time).getTime()) / 3600000)) : 0
@@ -867,7 +902,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       return {
         key: 'paused',
         title: 'Location heartbeat paused',
-        message: 'A recent location update failed. Retry now to resume heartbeat updates.',
+        message: geoNotice || 'Retry location to resume heartbeat updates.',
         action: 'retry-location' as const,
         actionLabel: 'Retry Location',
       }
@@ -880,7 +915,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       action: 'retry-location' as const,
       actionLabel: '',
     }
-  }, [geoPermissionState, hasLocationConsent, lastHeartbeatAt, locationHeartbeatStatus])
+  }, [geoNotice, geoPermissionState, hasLocationConsent, lastHeartbeatAt, locationHeartbeatStatus])
 
   useEffect(() => {
     if (!locationBlockingNotice) {
@@ -976,6 +1011,14 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         className="guard-sticky-main mx-auto min-h-0 w-full max-w-5xl flex-1 overflow-y-auto px-4 pt-4"
       >
         <GuardPostChecks key={user.id} online={isNetworkOnline} showWhenIdle={activeSection === 'mission'} />
+        <GuardShiftRelief
+          key={`relief-${user.id}`}
+          guardId={user.id}
+          online={isNetworkOnline}
+          shift={reliefShift}
+          onClose={() => setReliefShift(null)}
+          onAttendanceChanged={() => { void refreshData(false) }}
+        />
         {guardGuideOpen ? (
           <aside ref={guidePanelRef} tabIndex={-1} className="mb-4 rounded-lg border border-info-border bg-info-bg/30 p-4 shadow-sm" aria-labelledby="guard-guide-title">
             <div aria-live="polite" aria-atomic="true">
@@ -1192,6 +1235,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                   </section>
                 )}
                 {currentShift && (currentShiftCheckedIn || currentShiftCanCheckIn) ? (
+                  <>
                   <button
                     type="button"
                     onClick={() => { void handlePrimaryCheckAction() }}
@@ -1203,9 +1247,13 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                     }`}
                   >
                     {checkInStatus[currentShift.id] === 'checked_in'
-                      ? '✓ Check Out – End Shift'
+                      ? currentShiftEarly ? 'Request reliever' : '✓ Check Out – End Shift'
                       : 'Check In – Start Shift'}
                   </button>
+                  {currentShiftEarly && <p className="mt-2 text-sm text-text-secondary">
+                    Check-out opens at {reliefTime.format(new Date(currentShift.end_time))} Philippine time.
+                  </p>}
+                  </>
                 ) : null}
                 {locationBlockingNoticePanel}
                 <button
@@ -1285,7 +1333,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                                   {checkInSubmitting[shift.id]
                                     ? 'Processing...'
                                     : checkedIn
-                                      ? 'Check Out'
+                                      ? Date.now() < Date.parse(shift.end_time) ? 'Request reliever' : 'Check Out'
                                       : 'Check In'}
                                 </button>
                               ) : (
@@ -1513,16 +1561,6 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
           </section>
         </div>
       ) : null}
-      <ConfirmationDialog
-        open={Boolean(earlyCheckoutShift)}
-        onClose={() => setEarlyCheckoutShift(null)}
-        onConfirm={() => earlyCheckoutShift ? handleCheckOut(earlyCheckoutShift, true) : undefined}
-        title="Check out before shift ends?"
-        description={earlyCheckoutShift ? `This shift ends at ${new Date(earlyCheckoutShift.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Confirm only after formal handoff or authorized early release.` : ''}
-        confirmLabel="Check out early"
-        confirmingLabel="Checking out..."
-        tone="primary"
-      />
     </div>
   )
 }

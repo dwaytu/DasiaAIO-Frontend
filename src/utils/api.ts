@@ -4,6 +4,7 @@ import { sanitizeErrorMessage } from './sanitize'
 let authExpiryNotified = false
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
 const TOKEN_STORAGE_KEY = 'token'
+export const AUTH_ACCESS_TOKEN_CHANGED_EVENT = 'auth:access-token-changed'
 const REFRESH_TOKEN_STORAGE_KEY = 'refreshToken'
 const PUBLIC_API_PATHS = new Set([
   '/api/login',
@@ -546,11 +547,11 @@ export async function hydrateAuthSession(): Promise<void> {
   refreshTokenCache = secureRefreshToken
 }
 
-export async function refreshAuthSessionIfNeeded(): Promise<boolean> {
+export async function refreshAuthSessionIfNeeded(forceRefresh = false): Promise<boolean> {
   const token = getAuthToken().trim()
   if (!token) return false
 
-  if (!isAuthTokenExpired(token)) {
+  if (!forceRefresh && !isAuthTokenExpired(token)) {
     return true
   }
 
@@ -559,6 +560,7 @@ export async function refreshAuthSessionIfNeeded(): Promise<boolean> {
 }
 
 export function storeAuthSession(token: string, refreshToken?: string): void {
+  const previousToken = readLocalStorage(TOKEN_STORAGE_KEY)
   writeLocalStorage(TOKEN_STORAGE_KEY, token)
   if (refreshToken && refreshToken.trim() !== '') {
     refreshTokenCache = refreshToken.trim()
@@ -566,14 +568,21 @@ export function storeAuthSession(token: string, refreshToken?: string): void {
       writeLocalStorage(REFRESH_TOKEN_STORAGE_KEY, refreshTokenCache)
     })
   }
+  if (typeof window !== 'undefined' && token !== previousToken) {
+    window.dispatchEvent(new Event(AUTH_ACCESS_TOKEN_CHANGED_EVENT))
+  }
 }
 
 export function clearAuthSession(): void {
+  const previousToken = readLocalStorage(TOKEN_STORAGE_KEY)
   removeLocalStorage(TOKEN_STORAGE_KEY)
   refreshTokenCache = ''
   void removeRefreshTokenSecurely().catch(() => {
     removeLocalStorage(REFRESH_TOKEN_STORAGE_KEY)
   })
+  if (typeof window !== 'undefined' && previousToken) {
+    window.dispatchEvent(new Event(AUTH_ACCESS_TOKEN_CHANGED_EVENT))
+  }
 }
 
 export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {

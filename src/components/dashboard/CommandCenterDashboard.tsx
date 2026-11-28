@@ -12,6 +12,7 @@ import SosAlertDialog from './SosAlertDialog'
 import PredictiveAlertsPanel from './PredictiveAlertsPanel'
 import GuardAbsencePredictionPanel from './GuardAbsencePredictionPanel'
 import ReplacementSuggestionPanel from './ReplacementSuggestionPanel'
+import ShiftReliefQueue from './ShiftReliefQueue'
 import VehicleMaintenancePredictionPanel from './VehicleMaintenancePredictionPanel'
 import IncidentSeverityMonitoringPanel from './IncidentSeverityMonitoringPanel'
 import TodaysShiftOperations from './TodaysShiftOperations'
@@ -559,6 +560,9 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
             onAssigned={async () => { await Promise.allSettled([shiftsState.refresh(), summaryState.refresh()]) }}
           />
         </div>
+        {can(user?.role, 'manage_schedules') && (
+          <ShiftReliefQueue onAssigned={() => { void Promise.allSettled([shiftsState.refresh(), summaryState.refresh()]) }} />
+        )}
       </SectionPanel>
 
       <SectionPanel

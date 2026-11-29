@@ -4,6 +4,7 @@ import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { formatLicenseExpiry } from '../utils/formatLicenseExpiry'
 import DocumentReportLayout from './shared/DocumentReportLayout'
+import CompactRecord from './shared/CompactRecord'
 import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 
@@ -178,8 +179,20 @@ export default function GuardLicenseComplianceReport() {
       onPageChange={setPage}
     >
       {report?.items.length ? (
-        <div className="overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label="Guard license records table">
-        <table className="w-full min-w-[37rem] print:min-w-0 border-collapse text-sm">
+        <>
+        <ul className="space-y-2 lg:hidden print:hidden" aria-label="Guard license records">
+          {report.items.map((item) => (
+            <CompactRecord key={item.guardId} title={item.guardName}
+              status={<span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusClass(item.complianceStatus)}`}>{item.complianceStatus.replace('_', ' ')}</span>}
+              fields={[
+                { label: 'Guard number', value: item.guardNumber ? `Guard #${item.guardNumber}` : 'Not provided' },
+                { label: 'License number', value: item.licenseNumber || 'Not provided' },
+                { label: 'Expiry', value: formatLicenseExpiry(item.licenseExpiryDate, today) ?? 'Not provided' },
+              ]} />
+          ))}
+        </ul>
+        <div className="hidden lg:block print:block" role="region" aria-label="Guard license records table">
+        <table className="w-full border-collapse text-sm [&_td]:wrap-anywhere">
           <thead className="sticky top-0 z-10 h-11 border-b border-border-subtle bg-surface-elevated/60 text-xs font-semibold uppercase tracking-wider text-text-tertiary backdrop-blur-xs"><tr>{['Guard', 'License number', 'Expiry', 'Compliance'].map((heading) => <th key={heading} scope="col" className="px-4 py-3.5 text-left">{heading}</th>)}</tr></thead>
           <tbody>{report.items.map((item) => <tr key={item.guardId} className="border-b border-border-subtle/80 transition-colors hover:bg-surface-hover/50">
             <td className="px-4 py-3.5 align-middle text-sm text-text-primary"><p className="font-semibold text-text-primary">{item.guardName}</p><p className="text-xs text-text-secondary">{item.guardNumber ? `Guard #${item.guardNumber}` : 'Guard number not provided'}</p></td>
@@ -189,7 +202,8 @@ export default function GuardLicenseComplianceReport() {
           </tr>)}</tbody>
         </table>
         </div>
-      ) : <EmptyState icon={ShieldCheck} title="No guard license records" subtitle="No guards match the selected compliance filters." />}
+        </>
+      ) : !error && <EmptyState icon={ShieldCheck} title="No guard license records" subtitle="No guards match the selected compliance filters." />}
     </DocumentReportLayout>
   )
 }

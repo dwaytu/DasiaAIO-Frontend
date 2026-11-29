@@ -337,6 +337,7 @@ const MAX_POLL_INTERVAL_MS = 300000
 const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onViewChange, activeView }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null)
+  const [displayedDateRange, setDisplayedDateRange] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [failCount, setFailCount] = useState(0)
@@ -353,18 +354,18 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
     const lowerMessage = message.toLowerCase()
 
     if (lowerMessage.includes('session expired') || lowerMessage.includes('log in again')) {
-      return 'Session expired -- please re-authenticate'
+      return 'Your session expired. Log in again.'
     }
 
     if (lowerMessage.includes('timed out')) {
-      return 'Analytics service timed out -- showing last known data'
+      return 'The analytics request timed out.'
     }
 
     if (lowerMessage.includes('offline')) {
       return 'You appear to be offline'
     }
 
-    return 'Unable to refresh analytics -- showing last known data'
+    return 'Analytics could not be refreshed.'
   }, [])
 
   const fetchAnalytics = useCallback(async (signal?: AbortSignal) => {
@@ -374,17 +375,19 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
         signal,
       }, 'Failed to fetch analytics')
 
+      if (signal?.aborted) return
       setAnalytics(data)
+      setDisplayedDateRange(dateRange)
       setLastRefreshAt(Date.now())
       setError('')
       setFailCount(0)
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       const rawMessage = sanitizeErrorMessage(err instanceof Error ? err.message : 'Failed to load analytics')
       setError(toUserFacingError(rawMessage))
       setFailCount((previousCount) => previousCount + 1)
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }, [dateRange, toUserFacingError])
 
@@ -469,12 +472,11 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
         onLogoClick={() => onViewChange(homeView)}
       >
         <div className="space-y-4">
-          <div className="soc-alert-error">
+          <div className="soc-alert-error" role="alert">
             <p className="font-semibold">Failed to load analytics data</p>
             <p className="text-xs mt-1">{error}</p>
-            <p className="text-xs mt-2">The analytics service may be restarting. Try again in a moment.</p>
           </div>
-          <button type="button" onClick={handleRetry} className="soc-btn soc-btn-danger">
+          <button type="button" onClick={handleRetry} className="soc-btn-primary">
             Retry
           </button>
         </div>
@@ -671,11 +673,11 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
       onMenuClose={() => setMobileMenuOpen(false)}
       onLogoClick={() => onViewChange(homeView)}
     >
-    <div className="analytics-print-report space-y-6">
+    <div className="analytics-print-report space-y-4 sm:space-y-6">
       <div className="hidden analytics-print-heading">
         <p className="soc-label">SENTINEL Operational Analytics</p>
         <h2 className="soc-page-title">Analytics Report</h2>
-        <p className="mt-1 text-sm">Period: last {dateRange} days | Report created {new Date(lastRefreshAt).toLocaleString()}</p>
+        <p className="mt-1 text-sm">Period: last {displayedDateRange} days | Report created {new Date(lastRefreshAt).toLocaleString()}</p>
       </div>
       {/* ── Hero Zone ──────────────────────────────────── */}
       <div className="analytics-screen-hero">
@@ -693,8 +695,9 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
           actions={
             <button
               type="button"
+              disabled={dateRange !== displayedDateRange}
               onClick={() => window.print()}
-              className="soc-btn soc-btn-neutral min-h-11 analytics-print-control"
+              className="soc-btn-secondary analytics-print-control"
               aria-label="Print analytics report"
             >
               <Printer className="h-4 w-4" aria-hidden="true" />
@@ -706,15 +709,15 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
 
       {error && analytics && (
         <div
-          className="rounded border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text"
+          className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text"
           role="status"
           aria-live="polite"
         >
-          <span className="font-semibold">Stale data</span> -- {error}. Showing last known data from {formatTime(lastRefreshAt)}.
+          <p>{error} Showing the last {displayedDateRange}-day report, loaded at {formatTime(lastRefreshAt)}.</p>
           <button
             type="button"
             onClick={handleRetry}
-            className="analytics-print-control ml-2 font-semibold underline"
+            className="analytics-print-control soc-btn-secondary"
           >
             Retry now
           </button>
@@ -722,7 +725,6 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
       )}
 
       {/* ── KPI Row ────────────────────────────────────── */}
-      <OperationalSummaryBand items={operationalSummary} />
 
       {/* ── Filter Bar ─────────────────────────────────── */}
       <section className="analytics-print-control flex flex-col gap-3 border-y border-border-subtle py-4 sm:flex-row sm:items-end sm:justify-between" aria-label="Reporting controls">
@@ -739,8 +741,8 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
           <select
             id="analytics-date-range"
             value={dateRange}
-            onChange={e => setDateRange(e.target.value)}
-            className="min-h-11 w-full rounded border border-border bg-surface px-3 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-info-border sm:w-44"
+            onChange={e => { setError(''); setDateRange(e.target.value) }}
+            className="soc-form-control min-h-11 w-full sm:w-44"
           >
             {DATE_RANGE_OPTIONS.map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -750,6 +752,10 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
       </section>
 
       {/* ── Charts Row ─────────────────────────────────── */}
+      {!error && dateRange !== displayedDateRange && <p className="text-sm text-text-secondary" role="status">
+        Loading the last {dateRange} days. The report below covers the last {displayedDateRange} days.
+      </p>}
+      <OperationalSummaryBand items={operationalSummary} />
       <section aria-label="Analytics charts">
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
           <DashboardCard title="Resource Availability">
@@ -766,7 +772,7 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
                 suffix="/5"
               />
             ) : (
-              <p className="py-20 text-center text-sm text-text-secondary">No guard evaluations for the selected period.</p>
+              <p className="py-5 text-sm text-text-secondary">No guard evaluations for this period.</p>
             )}
             {evaluationTrendData.length > 0 ? <p className="mt-2 text-center text-xs text-text-secondary">Daily average on dates with recorded evaluations</p> : null}
           </DashboardCard>
@@ -792,9 +798,9 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
             {attendanceTrendData.length > 0 ? (
               <SimpleLineChart data={attendanceTrendData} height={220} lineColor="var(--color-success-text)" suffix=" attended" showValueAxis />
             ) : (
-              <p className="py-20 text-center text-sm text-text-secondary">No attendance records for the selected period.</p>
+              <p className="py-5 text-sm text-text-secondary">No attendance records for this period.</p>
             )}
-            <p className="mt-2 text-center text-xs text-text-secondary">Attended shifts per day</p>
+            {attendanceTrendData.length > 0 && <p className="mt-2 text-center text-xs text-text-secondary">Attended shifts per day</p>}
           </DashboardCard>
         </div>
       </section>

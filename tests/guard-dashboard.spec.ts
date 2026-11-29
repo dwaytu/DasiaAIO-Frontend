@@ -172,8 +172,11 @@ test('keeps an earlier open shift available for checkout and hides check-in on c
   let previousCheckedOut = false
   await bootstrapGuard(page, async (route) => {
     const path = new URL(route.request().url()).pathname
-    if (path === '/api/guard-replacement/attendance/check-out') {
+    if (path === '/api/guard-replacement/attendance/check-out-intent') {
       expect(route.request().postDataJSON()).toEqual({ attendanceId: 'previous-attendance' })
+      await route.fulfill({ json: { checkoutIntent: 'checkout-fixture-intent' } })
+    } else if (path === '/api/guard-replacement/attendance/check-out') {
+      expect(route.request().postDataJSON()).toEqual({ attendanceId: 'previous-attendance', checkoutIntent: 'checkout-fixture-intent' })
       previousCheckedOut = true
       await route.fulfill({ json: { message: 'Check-out recorded successfully' } })
     } else if (path === '/api/attendance/guard-001') {
@@ -207,18 +210,41 @@ test('keeps an earlier open shift available for checkout and hides check-in on c
   await expect(page.getByRole('button', { name: /Check In.*Start Shift/i })).toHaveCount(0)
 })
 
-test('uses the server attendance record after check-in', async ({ page }) => {
-  const now = new Date(2026, 10, 20, 11)
+test('uses the server attendance record after check-in', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 7.45, longitude: 125.81, accuracy: 15 })
+  const now = new Date('2026-11-20T03:00:00Z')
+  const start = new Date('2026-11-20T02:00:00Z').toISOString()
+  const end = new Date('2026-11-20T10:00:00Z').toISOString()
   await page.clock.setFixedTime(now)
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (success) => success({
+      timestamp: Date.now(),
+      coords: {
+        latitude: 7.45, longitude: 125.81, accuracy: 15,
+        altitude: null, altitudeAccuracy: null, heading: null, speed: null,
+      },
+    } as GeolocationPosition)
+  })
   let checkedIn = false
   await bootstrapGuard(page, async (route) => {
     const path = new URL(route.request().url()).pathname
-    if (path === '/api/guard-replacement/attendance/check-in') {
+    if (path === '/api/tracking/consent') {
+      await route.fulfill({ json: { legalConsentAccepted: true, locationTrackingConsent: true } })
+    } else if (path === '/api/tracking/heartbeat') {
+      await route.fulfill({ json: { accepted: true, approximate: false } })
+    } else if (path === '/api/guard-replacement/attendance/check-in') {
       expect(route.request().postDataJSON()).toEqual({ guardId: guardUser.id, shiftId: 'shift-1' })
       checkedIn = true
       await route.fulfill({ status: 201, json: { message: 'Check-in recorded successfully', attendanceId: 'att-1' } })
-    } else if (path === '/api/attendance/guard-001' && !checkedIn) {
-      await route.fulfill({ json: { attendance: [] } })
+    } else if (path === '/api/attendance/guard-001') {
+      await route.fulfill({ json: { attendance: checkedIn ? [{
+        id: 'att-1', shift_id: 'shift-1', check_in_time: now.toISOString(), check_out_time: null, status: 'checked_in',
+      }] : [] } })
+    } else if (path === '/api/guard-replacement/guard/guard-001/shifts') {
+      await route.fulfill({ json: { shifts: [{
+        id: 'shift-1', client_site: 'Tower One Lobby', start_time: start, end_time: end, status: 'scheduled',
+      }] } })
     } else {
       await mockGuardDashboardApi(route)
     }
@@ -226,7 +252,34 @@ test('uses the server attendance record after check-in', async ({ page }) => {
 
   await page.getByRole('button', { name: /Check In.*Start Shift/i }).click()
   await expect(page.getByText('Check-in recorded successfully')).toBeVisible()
-  await expect(page.getByRole('button', { name: /Check Out.*End Shift/i })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Current duty status' })).toContainText('On post', { ignoreCase: true })
+  await expect(page.getByRole('region', { name: 'Current duty status' }).getByRole('button', { name: 'Request reliever' })).toBeVisible()
+})
+
+test('keeps the current post and pending post check actionable together on a short phone', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 720 })
+  const check = {
+    id: 'post-check-fixture',
+    guardId: guardUser.id,
+    shiftId: 'shift-1',
+    siteName: 'Tower One Lobby',
+    sentAt: buildIsoOffset(-0.05),
+    dueAt: buildIsoOffset(0.2),
+    respondedAt: null,
+  }
+  await bootstrapGuard(page, async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/post-checks/mine') return route.fulfill({ json: { checks: [check] } })
+    return mockGuardDashboardApi(route)
+  })
+
+  const duty = page.getByRole('region', { name: 'Current duty status' })
+  const reply = page.getByRole('button', { name: 'Respond to post check' })
+  const sos = page.getByRole('button', { name: /Emergency SOS/i })
+  await expect(duty.getByText(check.siteName, { exact: true }).first()).toBeInViewport()
+  await expect(reply).toBeInViewport({ ratio: 1 })
+  await sos.click({ trial: true })
+  await page.screenshot({ path: testInfo.outputPath('guard-post-check-short.png') })
 })
 
 test.describe('Guard Dashboard UX Regression', () => {
@@ -244,7 +297,7 @@ test.describe('Guard Dashboard UX Regression', () => {
     await expect(page.getByRole('button', { name: /Report Incident/i })).toBeVisible()
 
     await expect(page.getByRole('heading', { name: 'Mission' })).toBeInViewport()
-    const missionAction = page.getByRole('button', { name: /Check Out.*End Shift/i })
+    const missionAction = missionWorkspace.getByRole('region', { name: 'Current duty status' }).getByRole('button', { name: 'Request reliever' })
     await expect(missionAction).toBeInViewport()
     await expect(missionAction).toHaveCount(1)
     await expect(page.getByRole('button', { name: /Emergency SOS/i })).toBeInViewport()
@@ -316,7 +369,7 @@ test.describe('Guard Dashboard UX Regression', () => {
     await page.getByRole('button', { name: 'My Profile' }).click()
     const profileDialog = page.getByRole('dialog', { name: /guard profile settings/i })
     await expect(profileDialog).toBeVisible()
-    await expect(profileDialog.getByRole('heading', { name: 'Account Settings' })).toBeVisible()
+    await expect(profileDialog.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible()
     await profileDialog.getByRole('button', { name: /back to mission shell/i }).click()
     await expect(profileDialog).not.toBeVisible()
 

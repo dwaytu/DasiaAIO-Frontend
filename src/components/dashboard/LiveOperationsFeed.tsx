@@ -96,33 +96,20 @@ const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onU
             return (
               <article
                 key={item.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => selectEvent({ id: item.id, type: eventType, title: item.description })}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    selectEvent({ id: item.id, type: eventType, title: item.description })
-                  }
-                }}
-                className={`soc-timeline-item soc-animated-entry cursor-pointer rounded border p-3 transition-all duration-200 ${categoryStyles[item.category]} ${selectedEventId === item.id ? 'ring-2 ring-info' : ''}`}
+                className={`soc-timeline-item soc-animated-entry min-w-0 rounded border p-3 ${categoryStyles[item.category]} ${selectedEventId === item.id ? 'ring-2 ring-info' : ''}`}
                 style={{ animationDelay: `${index * 70}ms` }}
-                aria-pressed={selectedEventId === item.id}
               >
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                   <div className="flex items-center gap-2">
                     <span className="mt-0.5">{categoryIcon[item.category]}</span>
                     <p className="text-[11px] font-semibold uppercase tracking-[0.16em]">{categoryLabel[item.category]}</p>
                   </div>
-                  <div className="ml-auto flex items-center gap-2">
+                  <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
                     <EventTimestamp timestamp={item.timestamp} />
                     {!isIncidentItem && onDismiss && (
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onDismiss(item.id)
-                        }}
+                        onClick={() => onDismiss(item.id)}
                         className="soc-btn soc-btn-neutral soc-btn-icon min-h-11 min-w-11 shrink-0 p-0"
                         aria-label={`Dismiss ${item.description}`}
                         title="Dismiss event"
@@ -132,17 +119,20 @@ const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onU
                     )}
                   </div>
                 </div>
-                <p className="mt-1.5 text-sm font-semibold text-text-primary">{item.description}</p>
+                <button type="button" aria-pressed={selectedEventId === item.id}
+                  className="mt-1 min-h-11 w-full text-left text-sm font-semibold wrap-anywhere text-text-primary"
+                  onClick={() => selectEvent({ id: item.id, type: eventType, title: item.description })}>
+                  {item.description}
+                </button>
 
                 {isIncidentItem && incidentId && onUpdateIncidentStatus && (
-                  <div className="mt-2 flex gap-2" onClick={(e) => e.stopPropagation()}>
+                  <div className="mt-2 flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
+                      onClick={() => {
                         void onUpdateIncidentStatus(incidentId, 'investigating')
                       }}
-                      className="soc-btn soc-btn-neutral min-h-11 px-3 text-[10px]"
+                      className="soc-btn-primary min-h-11 px-3 text-xs"
                       aria-label={`Acknowledge ${item.description}`}
                     >
                       <Check className="h-4 w-4" aria-hidden="true" />
@@ -150,11 +140,10 @@ const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onU
                     </button>
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
+                      onClick={() => {
                         void onUpdateIncidentStatus(incidentId, 'resolved')
                       }}
-                      className="soc-btn soc-btn-success min-h-11 px-3 text-[10px]"
+                      className="soc-btn-secondary min-h-11 px-3 text-xs"
                       aria-label={`Resolve ${item.description}`}
                     >
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -163,7 +152,6 @@ const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onU
                   </div>
                 )}
 
-                <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.16em] opacity-85">Operational event stream</p>
               </article>
             )
           })

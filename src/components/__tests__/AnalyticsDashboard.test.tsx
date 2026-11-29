@@ -128,7 +128,7 @@ describe('AnalyticsDashboard printing', () => {
     expect(screen.getByText('Missions this month')).toBeInTheDocument()
     expect(screen.getByText('Active custody')).toBeInTheDocument()
     expect(screen.getByLabelText('Reporting period')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Print analytics report' })).toHaveClass('min-h-11')
+    expect(screen.getByRole('button', { name: 'Print analytics report' })).toBeEnabled()
     expect(screen.getByText('Resource Availability')).toBeInTheDocument()
     expect(document.querySelector('.analytics-print-heading')).toHaveTextContent('SENTINEL Operational Analytics')
 
@@ -151,7 +151,8 @@ describe('AnalyticsDashboard printing', () => {
     )
 
     expect(await screen.findByText('Failed to load analytics data')).toBeInTheDocument()
-    expect(screen.getByText('The analytics service may be restarting. Try again in a moment.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Analytics could not be refreshed.')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
     expect(screen.queryByText(/running on port 5000/i)).not.toBeInTheDocument()
   })
 })

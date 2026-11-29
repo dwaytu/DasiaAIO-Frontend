@@ -1,4 +1,5 @@
 import { FC } from 'react'
+import { shiftStatusLabel, shiftStatusTone } from '../../utils/shiftRelief'
 
 interface GuardDeploymentOverviewProps {
   shifts: any[]
@@ -16,24 +17,24 @@ const GuardDeploymentOverview: FC<GuardDeploymentOverviewProps> = ({ shifts }) =
         <p className="text-xs uppercase tracking-[0.16em] text-text-tertiary">Current shift assignments and callout availability</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <div className="rounded border border-success-border bg-success-bg p-3">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Deployed</p>
-          <p className="mt-1 text-2xl font-black text-text-primary">{deployed.length}</p>
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+        <div className="rounded border border-success-border bg-success-bg p-2 sm:p-3">
+          <p className="text-xs font-semibold text-success-text">Deployed</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-text-primary">{deployed.length}</p>
         </div>
-        <div className="rounded border border-info-border bg-info-bg p-3">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Scheduled</p>
-          <p className="mt-1 text-2xl font-black text-text-primary">{scheduled.length}</p>
+        <div className="rounded border border-info-border bg-info-bg p-2 sm:p-3">
+          <p className="text-xs font-semibold text-info-text">Scheduled</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-text-primary">{scheduled.length}</p>
         </div>
-        <div className="rounded border border-danger-border bg-danger-bg p-3">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Absent</p>
-          <p className="mt-1 text-2xl font-black text-text-primary">{absent.length}</p>
+        <div className="rounded border border-danger-border bg-danger-bg p-2 sm:p-3">
+          <p className="text-xs font-semibold text-danger-text">Absent</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-text-primary">{absent.length}</p>
         </div>
       </div>
 
-      <div className="mt-3 max-h-44 overflow-y-auto rounded border border-border-subtle">
-        <table className="w-full min-w-[620px]">
-          <thead className="thead-glass">
+      <div className="mt-3 max-h-64 overflow-y-auto rounded border border-border-subtle md:max-h-44" role="region" aria-label="Deployment records" tabIndex={shifts.length > 0 ? 0 : undefined}>
+        <table role="table" className="block w-full md:table">
+          <thead role="rowgroup" className="sr-only md:not-sr-only md:sticky md:top-0 md:z-10 md:bg-surface-elevated">
             <tr>
               <th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Guard</th>
               <th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Site</th>
@@ -41,21 +42,24 @@ const GuardDeploymentOverview: FC<GuardDeploymentOverviewProps> = ({ shifts }) =
               <th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Callout</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="block md:table-row-group">
             {shifts.slice(0, 8).map((shift, index) => (
-              <tr key={shift.id || index} className="border-t border-border-subtle hover:bg-surface-hover/60">
-                <td className="px-3 py-2 text-sm font-medium text-text-primary">{shift.guard_name || shift.guard_username || 'Unknown guard'}</td>
-                <td className="px-3 py-2 text-sm text-text-primary">{shift.client_site || 'Unassigned site'}</td>
-                <td className="px-3 py-2 text-sm text-text-primary uppercase">{shift.status || 'scheduled'}</td>
-                <td className="px-3 py-2 text-sm text-text-primary">
+              <tr key={shift.id || index} role="row" className="grid grid-cols-2 gap-x-2 gap-y-1 border-b border-border-subtle p-2.5 last:border-0 md:table-row md:hover:bg-surface-hover/60">
+                <td role="cell" className="col-span-2 text-sm font-semibold wrap-anywhere text-text-primary md:px-3 md:py-2">{shift.guard_name || shift.guard_username || 'Unknown guard'}</td>
+                <td role="cell" className="col-span-2 text-sm wrap-anywhere text-text-secondary md:px-3 md:py-2">{shift.client_site || 'Unassigned site'}</td>
+                <td role="cell" className="min-w-0 md:px-3 md:py-2">
+                  <span className={`max-w-full whitespace-normal wrap-anywhere ${shiftStatusTone(shift.status)}`}>{shift.status ? shiftStatusLabel(shift.status) : 'Status unavailable'}</span>
+                </td>
+                <td role="cell" className="text-xs text-text-secondary md:px-3 md:py-2 md:text-sm">
+                  <span aria-hidden="true" className="block text-xs font-medium md:hidden">Callout</span>
                   {shift.availability_available === undefined ? 'Not reported'
                     : shift.availability_available === false ? 'Unavailable' : 'Available'}
                 </td>
               </tr>
             ))}
             {shifts.length === 0 && (
-              <tr>
-                <td className="px-3 py-4 text-sm text-text-secondary" colSpan={4}>No deployment records available.</td>
+              <tr role="row">
+                <td role="cell" className="px-3 py-4 text-sm text-text-secondary" colSpan={4}>No deployment records available.</td>
               </tr>
             )}
           </tbody>

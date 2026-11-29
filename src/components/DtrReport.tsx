@@ -104,6 +104,7 @@ function statusClass(status: string): string {
     case 'no_show': return 'border-danger-border bg-danger-bg text-danger-text'
     case 'partial_shift_worked':
     case 'early_checkout_review':
+    case 'emergency_departure':
     case 'attendance_unverified':
     case 'missed_check_in':
     case 'absent': return 'border-warning-border bg-warning-bg text-warning-text'
@@ -316,10 +317,10 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
               <div>
                 <h3 className="text-lg font-bold text-text-primary">DTR Entries</h3>
                 <p className="text-sm text-text-secondary">Reporting period: {reportingPeriod}</p>
-                <p className="mt-1 text-xs text-text-tertiary">Records {rangeLabel} ? Philippine time</p>
+                <p className="mt-1 text-xs text-text-secondary">Records {rangeLabel} (Philippine time)</p>
               </div>
               <div className="flex flex-wrap items-center gap-2 print:hidden">
-                <button type="button" onClick={() => window.print()} className="soc-btn soc-btn-primary inline-flex min-h-10 items-center gap-2 px-3" title="Print official timesheet">
+                <button type="button" disabled={report.items.length === 0 || Boolean(error)} onClick={() => window.print()} className="soc-btn-primary" title="Print official timesheet">
                   <Printer className="h-4 w-4" aria-hidden="true" /> Print Official Timesheet
                 </button>
                 <button type="button" onClick={() => setAppliedFilters({ ...appliedFilters })} className="soc-btn inline-flex min-h-10 items-center gap-2 px-3" title="Refresh DTR report">
@@ -338,7 +339,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                   <p className="soc-label">DAVAO SECURITY &amp; INVESTIGATION AGENCY (DSIA)</p>
                   <h2 className="soc-page-title">DAILY TIME RECORD &amp; ATTENDANCE VERIFICATION ROSTER</h2>
                   <p className="mt-1 text-sm">Reporting period: {reportingPeriod}</p>
-                  <p className="mt-1 text-sm">Records shown: {rangeLabel} ? Philippine time</p>
+                  <p className="mt-1 text-sm">Records shown: {rangeLabel} (Philippine time)</p>
                 </div>
                 <ul className="space-y-3 lg:hidden print:hidden" aria-label="Daily time records">
                   {report.items.map((item) => (
@@ -368,7 +369,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                   ))}
                 </ul>
                 <div className="dtr-print-table-wrap hidden overflow-x-auto lg:block print:block">
-                  <table className="dtr-print-table w-full min-w-[1100px] border-collapse text-left text-sm">
+                  <table className="dtr-print-table w-full border-collapse text-left text-sm [&_td]:px-2.5 [&_th]:px-2.5">
                     <thead className="sticky top-0 z-10 h-11 border-b border-border-subtle bg-surface-elevated/60 text-xs font-semibold uppercase tracking-wider text-text-tertiary backdrop-blur-xs">
                       <tr>
                         <th scope="col" className="px-4 py-3.5">Guard</th><th scope="col" className="px-4 py-3.5">Site</th><th scope="col" className="px-4 py-3.5">Scheduled</th><th scope="col" className="px-4 py-3.5">Check in</th><th scope="col" className="px-4 py-3.5">Check out</th><th scope="col" className="px-4 py-3.5">Late</th><th scope="col" className="px-4 py-3.5">Hours</th><th scope="col" className="px-4 py-3.5">Status</th>
@@ -377,13 +378,13 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                     <tbody>
                       {report.items.map((item) => (
                         <tr key={item.shiftId} className="border-b border-border-subtle/80 text-text-primary transition-colors hover:bg-surface-hover/50 last:border-0">
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary"><div className="font-semibold">{item.guardName}</div><div className="dtr-print-guard-id text-xs text-text-tertiary">{item.guardId}</div></td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{item.clientSite}</td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary whitespace-nowrap"><div>{formatDateTime(item.scheduledStart)}</div><div className="text-xs text-text-tertiary">to {formatDateTime(item.scheduledEnd)}</div></td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary whitespace-nowrap"><div>{formatDateTime(item.actualCheckIn)}</div>
+                          <td className="py-3.5 align-middle text-sm wrap-anywhere text-text-primary"><div className="font-semibold">{item.guardName}</div><div className="dtr-print-guard-id text-xs text-text-tertiary">{item.guardId}</div></td>
+                          <td className="py-3.5 align-middle text-sm wrap-anywhere text-text-primary">{item.clientSite}</td>
+                          <td className="py-3.5 align-middle text-sm tabular-nums text-text-primary"><div>{formatDateTime(item.scheduledStart)}</div><div className="text-xs text-text-tertiary">to {formatDateTime(item.scheduledEnd)}</div></td>
+                          <td className="py-3.5 align-middle text-sm tabular-nums text-text-primary"><div>{formatDateTime(item.actualCheckIn)}</div>
                             {item.verifiedCheckIn && <div className="text-xs text-text-secondary">Verified {formatDateTime(item.verifiedCheckIn)}</div>}
                           </td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary whitespace-nowrap"><div>{formatDateTime(item.actualCheckOut)}</div>
+                          <td className="py-3.5 align-middle text-sm tabular-nums text-text-primary"><div>{formatDateTime(item.actualCheckOut)}</div>
                             {item.verifiedCheckOut && <div className="text-xs text-text-secondary">Verified {formatDateTime(item.verifiedCheckOut)}</div>}
                           </td>
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{typeof item.lateMinutes === 'number' ? `${item.lateMinutes} min` : '-'}</td>
@@ -404,11 +405,11 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
               </div>
             )}
 
-            <div className="mt-4 flex items-center justify-end gap-2 print:hidden">
+            {totalPages > 1 && <div className="mt-4 flex flex-wrap items-center justify-end gap-2 print:hidden">
               <button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={page <= 1 || loading} className="soc-btn inline-flex min-h-10 items-center gap-1 px-3 disabled:opacity-50"><ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous</button>
               <span className="px-2 text-sm text-text-secondary">Page {page} of {totalPages}</span>
               <button type="button" onClick={() => setPage((value) => Math.min(totalPages, value + 1))} disabled={page >= totalPages || loading} className="soc-btn inline-flex min-h-10 items-center gap-1 px-3 disabled:opacity-50">Next <ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
-            </div>
+            </div>}
           </section>
         )}
       </div>

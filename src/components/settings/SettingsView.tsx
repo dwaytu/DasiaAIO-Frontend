@@ -1,4 +1,4 @@
-import { FC } from 'react'
+import { FC, useState } from 'react'
 import type { User } from '../../context/AuthContext'
 import { getSidebarNav } from '../../config/navigation'
 import OperationalShell from '../layout/OperationalShell'
@@ -12,6 +12,7 @@ type SettingsViewProps = {
 }
 
 export const SettingsView: FC<SettingsViewProps> = ({ user, onLogout, onViewChange }) => {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const role = useRoleSettingsRole(user.role)
   const homeView = role === 'guard' ? 'overview' : 'dashboard'
   const navItems = getSidebarNav(user.role, { homeView })
@@ -25,9 +26,9 @@ export const SettingsView: FC<SettingsViewProps> = ({ user, onLogout, onViewChan
       activeView="settings"
       onNavigate={onViewChange}
       onLogout={onLogout}
-      mobileMenuOpen={false}
-      onMenuOpen={() => undefined}
-      onMenuClose={() => undefined}
+      mobileMenuOpen={mobileMenuOpen}
+      onMenuOpen={() => setMobileMenuOpen(true)}
+      onMenuClose={() => setMobileMenuOpen(false)}
       onLogoClick={() => onViewChange(homeView)}
     >
       <RoleSettingsContent user={user} onViewChange={onViewChange} />

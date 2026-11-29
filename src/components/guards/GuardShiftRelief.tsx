@@ -162,10 +162,21 @@ export default function GuardShiftRelief({ guardId, online, shift, initialImmedi
   const canSubmit = !sending && (!pending || (pending.shiftId === shift?.id && immediate && !pending.immediateDeparture))
   const recent = requests.slice(0, 2)
   if (!shift && !pending && !recent.length) return null
+  const active = recent.filter((item) => item.status === 'pending' || item.status === 'assigned')
+  const history = recent.filter((item) => item.status === 'completed' || item.status === 'expired')
+  const renderRecord = (item: ReliefRequest) => (
+    <div key={item.id} className="space-y-1 rounded border border-border-subtle p-3 text-sm text-text-secondary">
+      <p className="font-semibold text-text-primary">{reliefLabel(item)} · {item.siteName}</p>
+      {item.relieverName && <p>Reliever {item.relieverName}</p>}
+      {item.receivedDepartureAt && <p>Sent to leadership at {reliefTime.format(new Date(item.receivedDepartureAt))} Philippine time.</p>}
+      {item.reportedDepartureAt && <p>Departure reported at {reliefTime.format(new Date(item.reportedDepartureAt))} Philippine time.</p>}
+      {item.handedOffAt && <p>Handoff recorded at {reliefTime.format(new Date(item.handedOffAt))} Philippine time.</p>}
+    </div>
+  )
 
   return (
-    <section className="mb-4 space-y-3 rounded-lg border border-border-subtle bg-surface p-4" aria-label="Shift relief">
-      <h2 className="font-bold text-text-primary">Shift relief</h2>
+    <section className="command-panel space-y-3 p-3" aria-label="Shift relief">
+      {(pending || shift || active.length > 0) && <h2 className="text-sm font-bold text-text-primary">Shift relief</h2>}
       {pending && (
         <div className="space-y-2 text-sm text-warning-text" role="status">
           <p>{sending && online ? 'Sending to leadership…' : 'Waiting to send. Saved on this device until delivery is confirmed.'}</p>
@@ -174,15 +185,7 @@ export default function GuardShiftRelief({ guardId, online, shift, initialImmedi
           {retryBlocked && <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => { setDeliveryError(''); setRetryBlocked(false) }}>Retry relief request</button>}
         </div>
       )}
-      {recent.map((item) => (
-        <div key={item.id} className="space-y-1 rounded border border-border-subtle p-3 text-sm text-text-secondary" role="status">
-          <p className="font-semibold text-text-primary">{reliefLabel(item)} · {item.siteName}</p>
-          {item.relieverName && <p>Reliever {item.relieverName}</p>}
-          {item.receivedDepartureAt && <p>Sent to leadership at {reliefTime.format(new Date(item.receivedDepartureAt))} Philippine time.</p>}
-          {item.reportedDepartureAt && <p>Departure reported at {reliefTime.format(new Date(item.reportedDepartureAt))} Philippine time.</p>}
-          {item.handedOffAt && <p>Handoff recorded at {reliefTime.format(new Date(item.handedOffAt))} Philippine time.</p>}
-        </div>
-      ))}
+      {active.length > 0 && <div className="space-y-2" role="status">{active.map(renderRecord)}</div>}
       {shift && (
         <form ref={formRef} className="space-y-3" onSubmit={submit}>
           <h3 className="font-semibold text-text-primary">{immediate ? 'Report emergency departure' : 'Request reliever'} for {shift.client_site}</h3>
@@ -204,6 +207,12 @@ export default function GuardShiftRelief({ guardId, online, shift, initialImmedi
             <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={onClose}>Close</button>
           </div>
         </form>
+      )}
+      {history.length > 0 && (
+        <details>
+          <summary className="cursor-pointer py-2 text-sm font-semibold text-text-secondary">Recent relief history</summary>
+          <div className="mt-2 space-y-2">{history.map(renderRecord)}</div>
+        </details>
       )}
     </section>
   )

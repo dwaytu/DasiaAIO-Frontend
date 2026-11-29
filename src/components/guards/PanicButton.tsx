@@ -12,6 +12,8 @@ interface PanicButtonProps {
 
 type ButtonState = 'idle' | 'arming' | 'sending' | 'sent' | 'queued' | 'failed'
 
+const SOS_LOCATION_DEADLINE_MS = 4_000
+
 const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }) => {
   const [state, setState] = useState<ButtonState>('idle')
   const [failureMessage, setFailureMessage] = useState('')
@@ -38,13 +40,21 @@ const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }
     }
 
     let location = 'Location unavailable'
+    let locationDeadline: ReturnType<typeof setTimeout> | undefined
     try {
       const platform = detectRuntimePlatform()
-      const resolvedLocation = await resolveLocationWithFallback(platform)
-      const coordinates = `${resolvedLocation.latitude.toFixed(6)}, ${resolvedLocation.longitude.toFixed(6)}`
-      location = resolvedLocation.source === 'ip' ? `${coordinates} (approximate)` : coordinates
+      const resolvedLocation = await Promise.race([
+        resolveLocationWithFallback(platform),
+        new Promise<undefined>((resolve) => { locationDeadline = setTimeout(() => resolve(undefined), SOS_LOCATION_DEADLINE_MS) }),
+      ])
+      if (resolvedLocation) {
+        const coordinates = `${resolvedLocation.latitude.toFixed(6)}, ${resolvedLocation.longitude.toFixed(6)}`
+        location = resolvedLocation.source === 'ip' ? `${coordinates} (approximate)` : coordinates
+      }
     } catch {
       // GPS unavailable or timed out — proceed without location
+    } finally {
+      clearTimeout(locationDeadline)
     }
 
     const payload = {
@@ -57,6 +67,7 @@ const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }
 
     const token = getAuthToken()
     try {
+      if (!navigator.onLine) throw new Error('Offline')
       await fetchJsonOrThrow(
         `${API_BASE_URL}/api/incidents`,
         {

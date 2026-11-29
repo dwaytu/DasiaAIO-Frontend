@@ -1,12 +1,10 @@
-import { useState, useEffect, useMemo, useCallback, FC } from 'react'
-import { Calendar, CarFront, Shield, Target, Wrench } from 'lucide-react'
+import { useState, useEffect, useMemo, useCallback, useRef, FC } from 'react'
+import { Calendar } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { parseResponseBody, getAuthHeaders } from '../utils/api'
 import OperationalShell from './layout/OperationalShell'
 import type { User } from '../context/AuthContext'
-import SecurityBentoGrid from './SecurityBentoGrid'
 import { BentoCard } from './BentoGrid'
-import Timeline from './dashboard/ui/Timeline'
 import StatusBadge from './dashboard/ui/StatusBadge'
 import LiveFreshnessPill from './dashboard/ui/LiveFreshnessPill'
 import { isElevatedRole } from '../types/auth'
@@ -14,9 +12,9 @@ import { getSidebarNav } from '../config/navigation'
 import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 import OperationalPageHeader from './shared/OperationalPageHeader'
-import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import SentinelModal from './shared/SentinelModal'
 import { logError } from '../utils/logger'
-import { toLocalDateInputValue } from '../utils/scheduleDateTime'
+import { toManilaDateInputValue, MANILA_TIME_ZONE } from '../utils/scheduleDateTime'
 
 interface CalendarDashboardProps {
   user: User
@@ -136,7 +134,7 @@ function getEventAction(event: CalendarEvent, state: OperationalState): string {
 
 function safeIsoToDateKey(value: unknown): string | null {
   if (typeof value !== 'string' || value.trim().length === 0) return null
-  const dateKey = toLocalDateInputValue(value)
+  const dateKey = toManilaDateInputValue(value)
   return dateKey || null
 }
 
@@ -144,7 +142,7 @@ export function isOvernightShift(shift: Pick<ShiftEvent, 'startTime' | 'endTime'
   const start = new Date(shift.startTime)
   const end = new Date(shift.endTime)
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end.getTime() <= start.getTime()) return false
-  return toLocalDateInputValue(shift.startTime) !== toLocalDateInputValue(shift.endTime)
+  return toManilaDateInputValue(shift.startTime) !== toManilaDateInputValue(shift.endTime)
 }
 
 export function getOverlappingShiftIds(shifts: ShiftEvent[]): Set<string> {
@@ -186,7 +184,7 @@ export function formatShiftTimeRange(shift: Pick<ShiftEvent, 'startTime' | 'endT
 function formatTime(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return 'Invalid time'
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: MANILA_TIME_ZONE })
 }
 
 function formatDate(dateStr: string): string {
@@ -214,13 +212,29 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
   const isAdmin = isElevatedRole(user.role)
 
   const today = new Date()
-  const [currentYear, setCurrentYear] = useState(today.getFullYear())
-  const [currentMonth, setCurrentMonth] = useState(today.getMonth())
-  const [selectedDate, setSelectedDate] = useState<string>(() => toLocalDateInputValue(today.toISOString()))
+  const todayKey = toManilaDateInputValue(today.toISOString())
+  const [todayYear, todayMonth] = todayKey.split('-').map(Number)
+  const [currentYear, setCurrentYear] = useState(todayYear)
+  const [currentMonth, setCurrentMonth] = useState(todayMonth - 1)
+  const [selectedDate, setSelectedDate] = useState(todayKey)
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null)
+  const eventTriggerRef = useRef<HTMLElement | null>(null)
+  const eventDetailsRef = useRef<HTMLElement | null>(null)
+
+  const openEventDetails = (event: CalendarEvent, trigger: HTMLElement) => {
+    eventTriggerRef.current = trigger
+    setSelectedEvent(event)
+  }
+  const closeEventDetails = () => {
+    setSelectedEvent(null)
+    if (!isAdmin && eventTriggerRef.current?.isConnected) eventTriggerRef.current.focus()
+  }
+  useEffect(() => {
+    if (selectedEvent && !isAdmin) eventDetailsRef.current?.focus()
+  }, [selectedEvent, isAdmin])
   const [filterType, setFilterType] = useState<string>('all')
   const [agendaStateFilter, setAgendaStateFilter] = useState<'all' | OperationalState>('all')
   const [agendaPage, setAgendaPage] = useState(1)
@@ -249,7 +263,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
           headers: getAuthHeaders(),
           signal,
         })
-        if (!res.ok) return []
+        if (!res.ok) throw new Error('Shifts feed unavailable.')
 
         const data = await parseResponseBody(res)
         const pageShifts: any[] = data.shifts || (Array.isArray(data) ? data : [])
@@ -281,7 +295,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
       if (!isAbortError(err)) {
         logError('Failed to fetch shifts:', err)
       }
-      return []
+      throw err
     }
   }, [isAdmin, user.id])
 
@@ -291,7 +305,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
         headers: getAuthHeaders(),
         signal,
       })
-      if (!res.ok) return []
+      if (!res.ok) throw new Error('Vehicle trips feed unavailable.')
       const data = await parseResponseBody(res)
       const trips: any[] = Array.isArray(data) ? data : (data.trips || [])
       return trips.flatMap((t: any): TripEvent[] => {
@@ -314,7 +328,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
       if (!isAbortError(err)) {
         logError('Failed to fetch trips:', err)
       }
-      return []
+      throw err
     }
   }, [])
 
@@ -324,7 +338,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
         headers: getAuthHeaders(),
         signal,
       })
-      if (!res.ok) return []
+      if (!res.ok) throw new Error('Missions feed unavailable.')
       const data = await parseResponseBody(res)
       const missions: any[] = data.missions || (Array.isArray(data) ? data : [])
       return missions.flatMap((m: any): MissionEvent[] => {
@@ -346,7 +360,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
       if (!isAbortError(err)) {
         logError('Failed to fetch missions:', err)
       }
-      return []
+      throw err
     }
   }, [])
 
@@ -356,7 +370,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
         headers: getAuthHeaders(),
         signal,
       })
-      if (!res.ok) return []
+      if (!res.ok) throw new Error('Maintenance feed unavailable.')
       const data = await parseResponseBody(res)
       const items: any[] = Array.isArray(data) ? data : []
       return items.flatMap((m: any): MaintenanceEvent[] => {
@@ -377,7 +391,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
       if (!isAbortError(err)) {
         logError('Failed to fetch maintenance events:', err)
       }
-      return []
+      throw err
     }
   }, [])
 
@@ -396,19 +410,17 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
       if (signal?.aborted) {
         return
       }
-      const all: CalendarEvent[] = []
-      results.forEach(r => {
-        if (r.status === 'fulfilled' && Array.isArray(r.value)) {
-          all.push(...r.value)
-        }
-      })
-      all.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
-      setEvents(all)
-      setLastRefreshAt(Date.now())
+      const types = ['shift', 'trip', 'mission', 'maintenance'] as const
+      const failedTypes = types.filter((_, index) => results[index].status === 'rejected')
+      setEvents((previous) => results.flatMap((result, index) =>
+        result.status === 'fulfilled' ? result.value : previous.filter((event) => event.type === types[index]),
+      ).sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime)))
 
-      const failedCount = results.filter(r => r.status === 'rejected').length
-      if (failedCount > 0) {
-        setError(`Loaded with ${failedCount} source${failedCount === 1 ? '' : 's'} unavailable`)
+      if (failedTypes.length > 0) {
+        const names = failedTypes.map((type) => TYPE_LABELS[type]).join(', ')
+        setError(`Calendar could not refresh: ${names}. Check the last refresh and retry.`)
+      } else {
+        setLastRefreshAt(Date.now())
       }
     } catch (e) {
       if (!signal?.aborted && !isAbortError(e)) {
@@ -496,56 +508,11 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
     setViewMode('list')
   }
 
-  const timelineItems = useMemo(() => {
-    return events.slice(0, 8).map((ev) => ({
-      id: ev.id,
-      title: ev.title,
-      startLabel: formatTime(ev.startTime),
-      endLabel: 'endTime' in ev && ev.endTime ? formatTime(ev.endTime) : undefined,
-      type: ev.type,
-      intensity: ev.type === 'mission' ? 88 : ev.type === 'maintenance' ? 76 : 62,
-    }))
-  }, [events])
-
-  const bentoMetrics = useMemo(() => {
-    const shifts = events.filter((event): event is ShiftEvent => event.type === 'shift')
-    const maintenance = events.filter((event): event is MaintenanceEvent => event.type === 'maintenance')
-
-    const activeGuardsCount = shifts.filter((shift) => (shift.status || '').toLowerCase() === 'in_progress').length
-    const activeGuardsTotal = shifts.length
-
-    const pendingAlertsCount = events.filter((event) => {
-      const status = (event.status || '').toLowerCase()
-      return status.includes('pending') || status.includes('no_show') || status.includes('failed') || status.includes('critical')
-    }).length
-
-    const pendingAlertsLevel: 'info' | 'warning' | 'danger' =
-      pendingAlertsCount >= 5 ? 'danger' : pendingAlertsCount > 0 ? 'warning' : 'info'
-
-    const pendingMaintenanceCount = maintenance.filter((item) => {
-      const status = (item.status || '').toLowerCase()
-      return status === 'pending' || status === 'scheduled'
-    }).length
-
-    const equipmentHealthPercentage = Math.max(0, Math.min(100, 100 - (pendingMaintenanceCount * 5)))
-    const equipmentHealthStatus: 'operational' | 'degraded' | 'critical' =
-      equipmentHealthPercentage >= 95 ? 'operational' : equipmentHealthPercentage >= 85 ? 'degraded' : 'critical'
-
-    return {
-      activeGuardsCount,
-      activeGuardsTotal,
-      pendingAlertsCount,
-      pendingAlertsLevel,
-      equipmentHealthPercentage,
-      equipmentHealthStatus,
-    }
-  }, [events])
-
   const changeMonth = (offset: number) => {
     const next = new Date(currentYear, currentMonth + offset, 1)
     setCurrentYear(next.getFullYear())
     setCurrentMonth(next.getMonth())
-    setSelectedDate(toLocalDateInputValue(next.toISOString()))
+    setSelectedDate(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`)
   }
   const prevMonth = () => changeMonth(-1)
   const nextMonth = () => changeMonth(1)
@@ -559,7 +526,6 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
   // Pad to complete last row
   while (calendarCells.length % 7 !== 0) calendarCells.push(null)
 
-  const todayKey = toLocalDateInputValue(today.toISOString())
   const agendaEvents = useMemo(() => {
     const order: Record<OperationalState, number> = { attention: 0, active: 1, scheduled: 2, completed: 3 }
     return selectedDateEvents
@@ -584,6 +550,48 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
     onViewChange?.(view)
   }
 
+  const eventTitle = selectedEvent ? `${TYPE_LABELS[selectedEvent.type]} details` : 'Event details'
+  const eventDetails = selectedEvent && (
+    <div className="space-y-2 text-sm">
+      <Row label="Date" value={formatDate(selectedEvent.date)} />
+      <Row label="Time" value={formatTime(selectedEvent.startTime)} />
+      <Row label="Status" value={selectedEvent.status} capitalize />
+
+      {selectedEvent.type === 'shift' && (() => {
+        const s = selectedEvent as ShiftEvent
+        return <>
+          <Row label="Client Site" value={s.clientSite} />
+          {s.endTime && <Row label="End Time" value={formatTime(s.endTime)} />}
+          {isAdmin && s.guardName && <Row label="Guard" value={s.guardName} />}
+        </>
+      })()}
+
+      {selectedEvent.type === 'trip' && (() => {
+        const t = selectedEvent as TripEvent
+        return <>
+          {t.destination && <Row label="Destination" value={t.destination} />}
+          {t.carModel && <Row label="Vehicle" value={t.carModel} />}
+          {t.carPlate && <Row label="Plate" value={t.carPlate} />}
+        </>
+      })()}
+
+      {selectedEvent.type === 'mission' && (() => {
+        const m = selectedEvent as MissionEvent
+        return <>
+          {m.location && <Row label="Location" value={m.location} />}
+          {m.clientName && <Row label="Client" value={m.clientName} />}
+        </>
+      })()}
+
+      {selectedEvent.type === 'maintenance' && (() => {
+        const m = selectedEvent as MaintenanceEvent
+        return <>
+          {m.firearmId && <Row label="Firearm ID" value={m.firearmId.slice(0, 8) + '...'} />}
+        </>
+      })()}
+    </div>
+  )
+
   return (
     <OperationalShell
       user={user}
@@ -598,13 +606,13 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
       onLogoClick={() => onViewChange?.('dashboard')}
       error={error || undefined}
     >
-          <section className="soc-surface mb-6 p-4 md:p-5">
+          <section className="command-panel soc-panel-pad mb-4">
             <OperationalPageHeader
               eyebrow={isAdmin ? 'Operations control' : 'Field schedule'}
               title={isAdmin ? 'Operations Calendar' : 'My Schedule Calendar'}
-              description={isAdmin ? 'View shifts, trips, missions, and maintenance windows in one operational timeline.' : 'Track upcoming shifts and assignments in a single schedule view.'}
+              description={isAdmin ? 'Shifts, trips, missions and maintenance. All times are Philippine time.' : 'Upcoming shifts and assignments in Philippine time.'}
               icon={Calendar}
-              status={<StatusBadge label={`${selectedDateAttentionCount} need attention`} tone={selectedDateAttentionCount > 0 ? 'danger' : 'success'} />}
+              status={!loading && !error ? <StatusBadge label={`${selectedDateAttentionCount} need attention`} tone={selectedDateAttentionCount > 0 ? 'danger' : 'default'} /> : undefined}
               actions={
                 <>
                   <LiveFreshnessPill updatedAt={lastRefreshAt} label="Calendar feed" />
@@ -612,23 +620,14 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                     onClick={() => {
                       void fetchAllEvents()
                     }}
-                    className="soc-btn self-start sm:self-auto"
+                    className="soc-btn-secondary self-start sm:self-auto"
+                    disabled={loading}
                   >
                     Refresh
                   </button>
                 </>
               }
             />
-            <div className="mt-4">
-              <OperationalSummaryBand
-                items={[
-                  { label: 'Guard shifts', value: eventStats.shift, tone: 'neutral', icon: Shield },
-                  { label: 'Vehicle trips', value: eventStats.trip, tone: 'neutral', icon: CarFront },
-                  { label: 'Missions', value: eventStats.mission, tone: 'neutral', icon: Target },
-                  { label: 'Maintenance', value: eventStats.maintenance, tone: 'neutral', icon: Wrench },
-                ]}
-              />
-            </div>
             {shiftEvents.length > 0 ? (
               <div className="mt-4 flex flex-wrap gap-2" aria-label="Schedule attention filters">
                 <button type="button" onClick={() => openScheduleSummary('unassigned')} className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm">
@@ -643,25 +642,22 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
             ) : null}
           </section>
 
-          {/* Security Bento Grid - Mission-Critical Dashboard */}
-          <div className="mb-8">
-            <SecurityBentoGrid
-              loading={loading}
-              data={bentoMetrics}
-              activityMapContent={
-                <div className="h-64 overflow-y-auto rounded border border-border-subtle bg-surface p-3">
-                  <Timeline title="Activity Timeline" items={timelineItems} />
+          {!isAdmin && selectedEvent && (
+            <section ref={eventDetailsRef} tabIndex={-1} aria-labelledby="calendar-event-details" className="command-panel soc-panel-pad mb-4" onKeyDown={(event) => { if (event.key === 'Escape') closeEventDetails() }}>
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 id="calendar-event-details" className="soc-section-title">{eventTitle}</h3>
+                  <p className="text-sm text-text-secondary">{selectedEvent.title}</p>
                 </div>
-              }
-              onActiveGuardsClick={() => onViewChange?.('users')}
-              onPendingAlertsClick={() => onViewChange?.('alerts')}
-              onEquipmentStatusClick={() => onViewChange?.('equipment')}
-            />
-          </div>
+                <button type="button" className="soc-btn-secondary" onClick={closeEventDetails}>Close details</button>
+              </div>
+              {eventDetails}
+            </section>
+          )}
 
           {/* Legend */}
           <div className="mb-5 space-y-3">
-            <div className="inline-flex rounded border border-border-subtle bg-surface p-1" role="group" aria-label="Calendar view">
+            <div className="inline-flex gap-1 rounded-md border border-border bg-surface p-1" role="group" aria-label="Calendar view">
               <button type="button" aria-pressed={viewMode === 'calendar'} onClick={() => setViewMode('calendar')} className={viewMode === 'calendar' ? 'soc-btn soc-btn-primary min-h-10 px-3 text-xs' : 'soc-btn soc-btn-neutral min-h-10 px-3 text-xs'}>Calendar</button>
               <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} className={viewMode === 'list' ? 'soc-btn soc-btn-primary min-h-10 px-3 text-xs' : 'soc-btn soc-btn-neutral min-h-10 px-3 text-xs'}>List</button>
             </div>
@@ -753,7 +749,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                                 {isOverlapping ? <StatusBadge label="Overlapping shifts" tone="warning" /> : null}
                                 {shift && !shift.guardId && !shift.guardName ? <StatusBadge label="Unassigned" tone="danger" /> : null}
                                 <StatusBadge label={TYPE_LABELS[event.type]} tone="analytics" />
-                                <button type="button" className="soc-btn soc-btn-neutral min-h-10 px-3 text-xs" onClick={() => { setSelectedDate(event.date); setSelectedEvent(event); setViewMode('calendar') }}>View shift</button>
+                                <button type="button" className="soc-btn soc-btn-neutral min-h-10 px-3 text-xs" onClick={(click) => { setSelectedDate(event.date); openEventDetails(event, click.currentTarget) }}>View shift</button>
                                 {shift && !shift.guardId && !shift.guardName && isAdmin ? <button type="button" className="soc-btn soc-btn-primary min-h-10 px-3 text-xs" onClick={() => onViewChange?.('schedule')}>Assign guard</button> : null}
                               </div>
                             </div>
@@ -823,11 +819,11 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                       >
                         <div className="flex items-center justify-between mb-1.5">
                           <span className={`text-sm sm:text-base font-bold w-7 h-7 flex items-center justify-center rounded-full
-                            ${isToday ? 'bg-(--color-info-border) text-white' : isSelected ? 'bg-(--color-info-bg) text-(--color-info-text)' : 'text-text-primary'}`}>
+                            ${isToday ? 'bg-info-bg text-info-text' : isSelected ? 'bg-(--color-info-bg) text-(--color-info-text)' : 'text-text-primary'}`}>
                             {day}
                           </span>
                           {dayEvents.length > 0 && (
-                            <span className="text-xs font-semibold bg-white/10 px-1.5 py-0.5 rounded-full text-text-secondary">
+                            <span className="text-xs font-semibold bg-surface-elevated px-1.5 py-0.5 rounded-full text-text-secondary">
                               {dayEvents.length}
                             </span>
                           )}
@@ -905,9 +901,8 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                       return (
                         <button
                           key={ev.id}
-                          onClick={() => setSelectedEvent(ev)}
-                          className={`w-full text-left p-4 rounded border-2 transition-all hover:scale-[1.02] active:scale-95 
-                            ${c.bg} ${c.border} hover:shadow-lg hover:shadow-current/20`}
+                          onClick={(event) => openEventDetails(ev, event.currentTarget)}
+                          className={`w-full rounded-lg border p-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${c.bg} ${c.border}`}
                         >
                           <div className="flex items-start gap-3">
                             <span className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${c.dot}`} />
@@ -962,79 +957,19 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
 
           </div>}
 
-          {/* Event detail modal */}
-      {selectedEvent && (
-        <div
-          className="soc-modal-backdrop"
-          onClick={() => setSelectedEvent(null)}
-        >
-          <div
-            className="soc-modal-panel w-full max-w-sm rounded border border-border bg-surface p-5 shadow-2xl"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Shift details"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <span className={`w-3 h-3 rounded-full ${EVENT_COLORS[selectedEvent.type].dot}`} />
-                <span className={`text-xs font-medium ${EVENT_COLORS[selectedEvent.type].text}`}>
-                  {TYPE_LABELS[selectedEvent.type]}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedEvent(null)}
-                className="rounded-md text-text-tertiary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
+      {!loading && !error && (
+        <dl className="command-panel mt-4 flex flex-wrap gap-x-4 gap-y-2 px-3 py-2 text-sm text-text-secondary" aria-label="Calendar record totals">
+          {(isAdmin ? ['shift', 'trip', 'mission', 'maintenance'] as const : ['shift'] as const).map((type) => (
+            <div key={type} className="flex items-baseline gap-1.5">
+              <dt>{TYPE_LABELS[type]}</dt><dd className="font-semibold tabular-nums text-text-primary">{eventStats[type]}</dd>
             </div>
-
-            <h3 className="text-text-primary font-bold text-base mb-3">{selectedEvent.title}</h3>
-
-            <div className="space-y-2 text-sm">
-              <Row label="Date" value={formatDate(selectedEvent.date)} />
-              <Row label="Time" value={formatTime(selectedEvent.startTime)} />
-              <Row label="Status" value={selectedEvent.status} capitalize />
-
-              {selectedEvent.type === 'shift' && (() => {
-                const s = selectedEvent as ShiftEvent
-                return <>
-                  <Row label="Client Site" value={s.clientSite} />
-                  {s.endTime && <Row label="End Time" value={formatTime(s.endTime)} />}
-                  {isAdmin && s.guardName && <Row label="Guard" value={s.guardName} />}
-                </>
-              })()}
-
-              {selectedEvent.type === 'trip' && (() => {
-                const t = selectedEvent as TripEvent
-                return <>
-                  {t.destination && <Row label="Destination" value={t.destination} />}
-                  {t.carModel && <Row label="Vehicle" value={t.carModel} />}
-                  {t.carPlate && <Row label="Plate" value={t.carPlate} />}
-                </>
-              })()}
-
-              {selectedEvent.type === 'mission' && (() => {
-                const m = selectedEvent as MissionEvent
-                return <>
-                  {m.location && <Row label="Location" value={m.location} />}
-                  {m.clientName && <Row label="Client" value={m.clientName} />}
-                </>
-              })()}
-
-              {selectedEvent.type === 'maintenance' && (() => {
-                const m = selectedEvent as MaintenanceEvent
-                return <>
-                  {m.firearmId && <Row label="Firearm ID" value={m.firearmId.slice(0, 8) + '...'} />}
-                </>
-              })()}
-            </div>
-          </div>
-        </div>
+          ))}
+        </dl>
+      )}
+      {isAdmin && (
+        <SentinelModal open={selectedEvent !== null} onClose={closeEventDetails} title={eventTitle} subtitle={selectedEvent?.title} size="sm">
+          {eventDetails}
+        </SentinelModal>
       )}
     </OperationalShell>
   )

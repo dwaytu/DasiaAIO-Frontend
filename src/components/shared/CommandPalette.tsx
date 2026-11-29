@@ -1,5 +1,6 @@
 import { Command, Search } from 'lucide-react'
-import { FC, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { FC, KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useOverlayFocus } from '../../hooks/useOverlayFocus'
 import type { SidebarItem } from '../Sidebar'
 
 type PaletteCommand = {
@@ -34,7 +35,10 @@ const quickActions: PaletteCommand[] = [
 const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose }) => {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const titleId = useId()
+  const panelRef = useRef<HTMLElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  useOverlayFocus(panelRef, inputRef, onClose)
 
   const commands = useMemo(() => {
     const availableViews = new Set(navItems.map((item) => item.view))
@@ -45,11 +49,7 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
   }, [navItems, query])
 
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
-
-  useEffect(() => {
-    setActiveIndex((current) => Math.min(current, Math.max(commands.length - 1, 0)))
+    setActiveIndex((current) => Math.max(0, Math.min(current, commands.length - 1)))
   }, [commands.length])
 
   const runCommand = (command: PaletteCommand | undefined) => {
@@ -59,10 +59,7 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
-    } else if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' && commands.length > 0) {
       event.preventDefault()
       setActiveIndex((index) => Math.min(index + 1, commands.length - 1))
     } else if (event.key === 'ArrowUp') {
@@ -77,13 +74,15 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
   return (
     <div className="fixed inset-0 z-(--z-modal) flex items-start justify-center bg-(--color-overlay) p-4 pt-[12dvh] backdrop-blur-sm" role="presentation" onMouseDown={onClose}>
       <section
+        ref={panelRef}
+        tabIndex={-1}
         className="w-full max-w-xl overflow-hidden rounded-lg border border-border-elevated bg-surface shadow-2xl"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="command-palette-title"
+        aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <h2 id="command-palette-title" className="sr-only">Command palette</h2>
+        <h2 id={titleId} className="sr-only">Command palette</h2>
         <label className="flex items-center gap-3 border-b border-border-subtle px-4 py-3">
           <Search className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
           <input

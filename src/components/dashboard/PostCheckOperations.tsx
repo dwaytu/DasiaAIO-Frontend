@@ -227,11 +227,11 @@ export default function PostCheckOperations({ followUpOnly = false }: { followUp
   }
 
   return (
-    <section className="soc-surface mb-4 space-y-4 p-4 md:p-5" aria-label="Post check operations">
+    <section className="command-panel soc-panel-pad space-y-3" aria-label="Post check operations">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-text-primary">Post checks</h2>
-          <p className="text-sm text-text-secondary">Follow up on missed checks. All times are Philippine time.</p>
+          <h2 className="soc-section-title">Post checks</h2>
+          <p className="text-sm text-text-secondary">Missed checks · Philippine time</p>
         </div>
         <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={busy} onClick={() => setRefreshKey((previous) => previous + 1)}>Refresh post checks</button>
       </div>
@@ -255,7 +255,7 @@ export default function PostCheckOperations({ followUpOnly = false }: { followUp
                         <CheckShift check={check} shift={matchingShift(check)} />
                         <p className="mt-1 text-sm font-semibold text-warning-text">Presence unverified</p>
                       </div>
-                      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={busy} onClick={() => {
+                      <button type="button" className="soc-btn-primary min-h-11 px-3" disabled={busy} onClick={() => {
                         setSaveError('')
                         setFollowUp(EMPTY_FOLLOW_UP)
                         setSelectedCheck(check)

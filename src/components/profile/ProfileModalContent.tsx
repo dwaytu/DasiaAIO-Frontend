@@ -95,6 +95,8 @@ export const ProfileModalContent: FC<ProfileModalContentProps> = ({ user, mode =
   const [formData, setFormData] = useState<ProfileFormState>(() => formFromUser(user))
   const [savedFormData, setSavedFormData] = useState<ProfileFormState>(() => formFromUser(user))
   const [details, setDetails] = useState<ProfileDetails>(() => readProfileDetails(user))
+  const [detailsUnavailable, setDetailsUnavailable] = useState(false)
+  const [detailsRevision, setDetailsRevision] = useState(0)
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
@@ -103,6 +105,7 @@ export const ProfileModalContent: FC<ProfileModalContentProps> = ({ user, mode =
   const [removePhotoOpen, setRemovePhotoOpen] = useState(false)
   const [photoToCrop, setPhotoToCrop] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const profileFormRef = useRef<HTMLFormElement>(null)
   const TitleTag = HeadingTag[mode]
   const isGuard = user.role === 'guard'
   const isDirty = useMemo(() => JSON.stringify(normalizeForm(formData)) !== JSON.stringify(normalizeForm(savedFormData)), [formData, savedFormData])
@@ -122,6 +125,7 @@ export const ProfileModalContent: FC<ProfileModalContentProps> = ({ user, mode =
           'Unable to load account details.',
         )
         if (controller.signal.aborted) return
+        setDetailsUnavailable(false)
         const currentDetails = readProfileDetails(response)
         setDetails(currentDetails)
         updateUser({
@@ -136,12 +140,15 @@ export const ProfileModalContent: FC<ProfileModalContentProps> = ({ user, mode =
           updated_at: currentDetails.updatedAt,
         })
       } catch (error) {
-        if ((error as Error)?.name !== 'AbortError') logError('Unable to load profile details:', error)
+        if (!controller.signal.aborted) {
+          setDetailsUnavailable(true)
+          logError('Unable to load profile details:', error)
+        }
       }
     }
     void loadProfileDetails()
     return () => controller.abort()
-  }, [updateUser, user.id])
+  }, [detailsRevision, updateUser, user.id])
 
   useEffect(() => {
     if (!message) return undefined
@@ -172,6 +179,8 @@ export const ProfileModalContent: FC<ProfileModalContentProps> = ({ user, mode =
     if (!normalized.email) nextErrors.email = 'Enter an email address.'
     else if (!/^\S+@\S+\.\S+$/.test(normalized.email)) nextErrors.email = 'Enter a valid email address, such as name@example.com.'
     setValidationErrors(nextErrors)
+    const firstInvalid = Object.keys(nextErrors)[0]
+    if (firstInvalid) profileFormRef.current?.querySelector<HTMLInputElement>(`[name="${firstInvalid}"]`)?.focus()
     return Object.keys(nextErrors).length === 0
   }
 
@@ -277,28 +286,43 @@ export const ProfileModalContent: FC<ProfileModalContentProps> = ({ user, mode =
     ['Username', user.username],
     ['Role', user.role.charAt(0).toUpperCase() + user.role.slice(1)],
     ['Account status', details.verified === true ? 'Verified' : details.verified === false ? 'Verification required' : 'Not available'],
-    ...(isGuard && details.guardCode ? [['Guard ID', details.guardCode]] : []),
   ]
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <section className="soc-surface p-4 md:p-6">
+    <div className="mx-auto max-w-5xl space-y-4 sm:space-y-5">
+      <section className="soc-surface p-4 md:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-text-tertiary">Account</p><TitleTag className="mt-1 text-2xl font-bold text-text-primary md:text-3xl">Profile</TitleTag><p className="mt-2 text-sm leading-6 text-text-secondary">Review your identity, contact details, and role-relevant credentials.</p></div>
+          <div className="min-w-0">
+            <TitleTag className="soc-page-title">Profile</TitleTag>
+            <p className="mt-1 wrap-anywhere text-sm font-semibold text-text-primary">{savedFormData.fullName || user.username}</p>
+            {isGuard && details.guardCode && <p className="mt-1 text-sm text-text-secondary">Guard ID <span className="font-semibold text-text-primary">{details.guardCode}</span></p>}
+          </div>
           {mode === 'modal' ? <div className="flex flex-wrap gap-2">{onBack ? <button type="button" onClick={onBack} className="soc-btn soc-btn-neutral min-h-11">Back to Mission Shell</button> : null}{onClose ? <button type="button" onClick={onClose} aria-label="Close profile" className="soc-btn soc-btn-neutral min-h-11">Close</button> : null}</div> : null}
         </div>
       </section>
 
       {message ? <div className={`rounded p-4 text-sm ${isErrorMessage ? 'soc-alert-error' : 'soc-alert-success'}`} role={isErrorMessage ? 'alert' : 'status'}>{message}</div> : null}
+      {detailsUnavailable && <div className="soc-alert-warning flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+        <p role="status">Account status and activity could not be refreshed.</p>
+        <button type="button" className="soc-btn-secondary" onClick={() => setDetailsRevision((revision) => revision + 1)}>Retry account details</button>
+      </div>}
 
       <section className="command-panel soc-panel-pad" aria-labelledby="profile-photo-title">
         <h2 id="profile-photo-title" className="text-xl font-bold text-text-primary md:text-2xl">Profile Photo</h2>
-        <div className="mt-4 flex flex-col items-center gap-6 md:flex-row">
-          <div className="relative group"><div className="flex h-32 w-32 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-cyan-500 to-blue-700 text-4xl font-bold text-white shadow-lg">{profilePhoto ? <img src={profilePhoto} alt="Profile" className="h-full w-full object-cover" /> : <span>{getInitials()}</span>}</div><button type="button" className="absolute inset-0 flex items-center justify-center rounded-full bg-black/45 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100" onClick={() => fileInputRef.current?.click()} aria-label={profilePhoto ? 'Change profile photo' : 'Upload profile photo'}><span className="text-sm font-semibold text-white">{profilePhoto ? 'Change' : 'Upload'}</span></button></div>
-          <div className="flex-1 text-center md:text-left"><h3 className="text-lg font-semibold text-text-primary">{profilePhoto ? 'Change photo' : 'Upload photo'}</h3><p className="mt-2 text-sm leading-6 text-text-secondary">JPG, PNG, or WebP. Maximum file size: 5 MB. You can position the photo before saving.</p><input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} className="sr-only" /><div className="mt-4 flex flex-col gap-3 sm:flex-row"><button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} className="soc-btn min-h-11">{uploading ? 'Saving Photo...' : profilePhoto ? 'Change Photo' : 'Upload Photo'}</button>{profilePhoto ? <button type="button" onClick={() => setRemovePhotoOpen(true)} disabled={removingPhoto} className="soc-btn-danger min-h-11 disabled:cursor-not-allowed disabled:opacity-50">Remove Photo</button> : null}</div></div>
+        <div className="mt-3 flex items-start gap-4">
+          <div className="soc-avatar-gradient flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-bold text-white sm:h-20 sm:w-20">{profilePhoto ? <img src={profilePhoto} alt="Profile" className="h-full w-full object-cover" /> : <span aria-hidden="true">{getInitials()}</span>}</div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-text-secondary">JPG, PNG, or WebP, up to 5 MB.</p>
+            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} className="hidden" />
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} className="soc-btn-secondary">{uploading ? 'Saving Photo...' : profilePhoto ? 'Change Photo' : 'Upload Photo'}</button>
+              {profilePhoto && <button type="button" onClick={() => setRemovePhotoOpen(true)} disabled={removingPhoto} className="soc-btn-danger">Remove Photo</button>}
+            </div>
+          </div>
         </div>
       </section>
 
+      <form ref={profileFormRef} noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); void handleSaveProfile() }}>
       <section className="command-panel soc-panel-pad" aria-labelledby="personal-information-title">
         <h2 id="personal-information-title" className="text-xl font-bold text-text-primary md:text-2xl">Personal Information</h2>
         <p className="mt-2 text-sm leading-6 text-text-secondary">Keep your contact information current so operations staff can reach you when needed.</p>
@@ -314,11 +338,12 @@ export const ProfileModalContent: FC<ProfileModalContentProps> = ({ user, mode =
 
       {isGuard ? <section className="command-panel soc-panel-pad" aria-labelledby="credentials-title"><h2 id="credentials-title" className="text-xl font-bold text-text-primary md:text-2xl">License and Credentials</h2><p className="mt-2 text-sm leading-6 text-text-secondary">Keep your guard license details current for compliance review.</p><div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-3"><div><label htmlFor="profile-license-number" className="soc-form-label">License Number</label><input id="profile-license-number" type="text" name="licenseNumber" value={formData.licenseNumber} onChange={handleInputChange} className="soc-form-control w-full" placeholder="Enter license number" /></div><div><label htmlFor="profile-license-issued-date" className="soc-form-label">Issued Date</label><input id="profile-license-issued-date" type="date" name="licenseIssuedDate" value={formData.licenseIssuedDate} onChange={handleInputChange} className="soc-form-control w-full" /></div><div><label htmlFor="profile-license-expiry-date" className="soc-form-label">Expiry Date</label><input id="profile-license-expiry-date" type="date" name="licenseExpiryDate" value={formData.licenseExpiryDate} onChange={handleInputChange} className="soc-form-control w-full" /></div></div></section> : null}
 
+      <div className="flex justify-end"><button type="submit" disabled={!isDirty || saving} className="soc-btn-primary">{saving ? 'Saving...' : 'Save Profile'}</button></div>
+      </form>
+
       <details className="command-panel soc-panel-pad"><summary className="cursor-pointer text-xl font-bold text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:text-2xl">Technical account information</summary><p className="mt-2 text-sm text-text-secondary">Account identifiers and role metadata are available when needed.</p><dl className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">{metadata.map(([label, value]) => <div key={label} className="rounded border border-border bg-surface p-4"><dt className="text-xs font-semibold uppercase tracking-[0.12em] text-text-tertiary">{label}</dt><dd className="mt-1 break-words font-semibold text-text-primary">{value}</dd></div>)}</dl></details>
 
       <details className="command-panel soc-panel-pad"><summary className="cursor-pointer text-xl font-bold text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:text-2xl">Technical account activity</summary><p className="mt-2 text-sm leading-6 text-text-secondary">Recent account metadata recorded by SENTINEL.</p><dl className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3"><div className="rounded border border-border bg-surface p-4"><dt className="text-xs font-semibold uppercase tracking-[0.12em] text-text-tertiary">Recent activity</dt><dd className="mt-1 text-sm font-semibold text-text-primary">{formatDate(details.lastSeenAt)}</dd></div><div className="rounded border border-border bg-surface p-4"><dt className="text-xs font-semibold uppercase tracking-[0.12em] text-text-tertiary">Account created</dt><dd className="mt-1 text-sm font-semibold text-text-primary">{formatDate(details.createdAt)}</dd></div><div className="rounded border border-border bg-surface p-4"><dt className="text-xs font-semibold uppercase tracking-[0.12em] text-text-tertiary">Profile updated</dt><dd className="mt-1 text-sm font-semibold text-text-primary">{formatDate(details.updatedAt)}</dd></div></dl></details>
-
-      <div className="flex justify-end"><button type="button" onClick={() => void handleSaveProfile()} disabled={!isDirty || saving} className="soc-btn min-h-11 disabled:cursor-not-allowed disabled:opacity-50">{saving ? 'Saving...' : 'Save Profile'}</button></div>
 
       <ConfirmationDialog open={removePhotoOpen} onClose={() => setRemovePhotoOpen(false)} onConfirm={removePhoto} title="Remove profile photo?" description="Your profile will show your initials until you upload another photo." confirmLabel="Remove Photo" confirmingLabel="Removing..." tone="danger" />
       <ProfilePhotoCropDialog open={Boolean(photoToCrop)} imageSource={photoToCrop} onClose={() => setPhotoToCrop(null)} onConfirm={uploadProfilePhoto} />

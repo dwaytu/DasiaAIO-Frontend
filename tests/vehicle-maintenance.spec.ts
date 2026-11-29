@@ -74,17 +74,23 @@ test('vehicle maintenance uses the shared page and the existing vehicle endpoint
   await main.getByRole('combobox', { name: 'Maintenance type' }).selectOption('routine_service')
   await main.getByRole('textbox', { name: 'Description' }).fill('Routine fleet service')
   await main.getByRole('button', { name: 'Schedule maintenance', exact: true }).click()
-  const record = main.getByRole('row', { name: /Routine fleet service/ })
+  const record = main.getByRole('list', { name: 'Maintenance records' }).getByRole('listitem').filter({ hasText: 'Routine fleet service' })
   await expect(record).toContainText('scheduled')
   expect(scheduleRequests).toEqual([{
     carId: 'vehicle-1', maintenanceType: 'routine_service',
     description: 'Routine fleet service', scheduledDate: null,
   }])
 
-  await record.getByRole('button', { name: 'Complete', exact: true }).click()
+  const complete = record.getByRole('button', { name: 'Complete', exact: true })
+  await complete.click({ trial: true })
+  await page.screenshot({ path: test.info().outputPath('vehicle-maintenance-mobile.png') })
+  await complete.click()
   await expect(main.getByRole('heading', { name: 'Complete maintenance for 3003 - QA-123' })).toBeVisible()
+  await main.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(complete).toBeFocused()
+  await complete.click()
   await main.getByRole('button', { name: 'Complete maintenance', exact: true }).click()
-  await expect(record.getByRole('cell', { name: 'completed', exact: true })).toBeVisible()
+  await expect(record.getByText('completed', { exact: true })).toBeVisible()
   expect(completionRequests).toBe(1)
   expect(unexpectedAllocationRequests).toEqual([])
 

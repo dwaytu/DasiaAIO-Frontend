@@ -47,6 +47,9 @@
   --space-4: 1rem;
   --space-5: 1.25rem;
   --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius-control: 6px;
+  --radius-dialog: 12px;
   --radius-card: 8px;
   --radius-sm: 3px;
   --radius-md: 4px;
@@ -58,14 +61,15 @@
   --color-surface-hover: #EBEDF0;
 
   --color-text-primary: #111827;
-  --color-text-secondary: #6b7280;
-  --color-text-tertiary: #94a3b8;
+  --color-text-secondary: #526174;
+  --color-text-tertiary: #586578;
   --color-text-disabled: #9ca3af;
 
   --color-border: #e2e8f0;
   --color-border-subtle: #edf2f7;
   --color-border-elevated: #c7d2e0;
   --color-border-strong: #9fb0c7;
+  --color-control-border: #7b879b;
   --color-focus-ring: #0f4ccf;
 
   --color-success: #16a34a;
@@ -82,11 +86,16 @@
   --color-danger-bg: #feecec;
   --color-danger-border: #f2a2a2;
   --color-danger-text: #991b1b;
+  --color-emergency-fill: #dc2626;
+  --color-emergency-hover: #b91c1c;
+  --color-emergency-text: #ffffff;
 
   --color-info: #2563eb;
   --color-info-bg: #eaf1ff;
   --color-info-border: #90b2fb;
   --color-info-text: #1e40af;
+  --color-activity-low: var(--color-surface-elevated);
+  --color-activity-high: color-mix(in srgb, var(--color-info) 26%, var(--color-surface));
 
   --status-success-bg: var(--color-success-bg);
   --status-success-border: var(--color-success-border);
@@ -221,6 +230,7 @@
   --color-border-subtle: #1E2A3C;
   --color-border-elevated: #3a4c68;
   --color-border-strong: #5b7699;
+  --color-control-border: #6b819f;
   --color-focus-ring: #67e8f9;
 
   --color-success: #22c55e;
@@ -502,7 +512,7 @@
   }
 
   .soc-section-title {
-    font-size: 16px;
+    font-size: 1.125rem;
     font-weight: 700;
     line-height: 1.25;
     letter-spacing: 0.01em;
@@ -711,11 +721,11 @@
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-control);
     padding: 0.55rem 0.9rem;
     font-size: 0.75rem;
     font-weight: 700;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     text-transform: none;
     transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, filter 160ms ease;
   }
@@ -743,14 +753,17 @@
   }
 
   .soc-btn-emergency {
-    border-color: var(--color-danger);
-    background: var(--color-danger);
-    color: #ffffff;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-danger) 22%, transparent);
+    border: 1px solid var(--color-emergency-fill);
+    border-radius: var(--radius-pill);
+    background: var(--color-emergency-fill);
+    color: var(--color-emergency-text);
+    font-size: 1rem;
+    font-weight: 800;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-emergency-fill) 22%, transparent);
   }
 
   .soc-btn-emergency:hover {
-    background: color-mix(in srgb, var(--color-danger) 86%, black);
+    background: var(--color-emergency-hover);
   }
 
   .soc-btn-warning {
@@ -820,8 +833,8 @@
   .soc-field {
     width: 100%;
     min-height: 2.75rem;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-control);
     background: var(--color-background);
     color: var(--color-text-primary);
     padding: 0.65rem 0.75rem;
@@ -855,7 +868,6 @@
 
   .soc-btn-success:hover,
   .soc-btn-danger:hover,
-  .soc-btn-emergency:hover,
   .soc-btn-warning:hover,
   .soc-btn-neutral:hover {
     filter: brightness(1.08);
@@ -883,6 +895,18 @@
   .soc-btn-neutral:disabled {
     cursor: not-allowed;
     opacity: 0.6;
+    filter: none;
+  }
+
+  .soc-activity-cell {
+    background: color-mix(in srgb, var(--color-activity-high) var(--activity-level, 0%), var(--color-activity-low));
+    color: var(--color-info-text);
+  }
+
+  .soc-toast {
+    border-radius: var(--radius-card);
+    background-color: var(--color-surface-elevated);
+    background-image: linear-gradient(var(--toast-tint), var(--toast-tint));
   }
 
   .soc-alert-error {
@@ -948,59 +972,15 @@
     filter: saturate(108%);
   }
 
-  /* Login page panel — refined surface with subtle edge definition */
+  .login-backdrop {
+    background-image: radial-gradient(ellipse at 15% 0%, color-mix(in srgb, var(--color-info-bg) 76%, transparent), transparent 65%);
+  }
+
   .login-panel {
-    background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-    border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--color-border-subtle) 30%, transparent),
-      0 8px 32px color-mix(in srgb, var(--color-background) 40%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-
-  /* Login aside — subtle divider and depth */
-  .login-aside {
-    border-left: 1px solid color-mix(in srgb, var(--color-border) 40%, transparent);
-  }
-
-  /* Login capability cards */
-  .login-capability-card {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-    padding: 0.75rem;
-    border-radius: var(--radius-card);
-    border: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
-    background: color-mix(in srgb, var(--color-surface) 50%, transparent);
-    transition: border-color 180ms ease;
-  }
-
-  .login-capability-card:hover {
-    border-color: var(--color-border-elevated);
-  }
-
-  .login-capability-icon {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    border-radius: var(--radius-card);
-    background: color-mix(in srgb, var(--color-info) 12%, transparent);
-    color: var(--color-info);
-  }
-
-  /* Login status strip */
-  .login-status-strip {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.625rem 0.75rem;
-    border-radius: var(--radius-card);
-    border: 1px solid color-mix(in srgb, var(--color-border) 40%, transparent);
-    background: color-mix(in srgb, var(--color-surface) 30%, transparent);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--shadow-bento);
   }
 
   .status-live-card {
@@ -1516,6 +1496,7 @@
     width: 100%;
     max-height: calc(100dvh - calc(var(--space-unit) * 4));
     overflow-y: auto;
+    border-radius: var(--radius-dialog);
     background-color: var(--color-surface-elevated) !important;
     color: var(--color-text-primary);
     isolation: isolate;
@@ -1523,8 +1504,8 @@
 
   .soc-form-control {
     min-height: 2.75rem;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-control);
     background: var(--color-surface);
     color: var(--color-text-primary);
     padding: 0.65rem 0.8rem;
@@ -1545,8 +1526,8 @@
 
   .soc-form-control:focus {
     border-color: var(--color-focus-ring);
-    outline: none;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus-ring) 28%, transparent);
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 1px;
   }
 
   .soc-form-control:disabled {
@@ -1647,9 +1628,9 @@
 
   .guard-sticky-nav button span {
     max-width: 100%;
-    font-size: 0.5625rem;
-    line-height: 1;
-    white-space: nowrap;
+    font-size: 0.6875rem;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
   }
 
   .guard-sticky-action-row {
@@ -1754,6 +1735,7 @@
   .soc-btn-secondary,
   .soc-btn-success,
   .soc-btn-danger,
+  .soc-btn-emergency,
   .soc-btn-warning,
   .soc-btn-neutral,
   .terminal-login-btn {
@@ -1762,6 +1744,19 @@
     color: ButtonText;
   }
 
+  .soc-activity-cell {
+    background: Canvas;
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .soc-toast {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+
+  .soc-field,
   .soc-form-control {
     border-color: FieldText;
     background: Field;

@@ -65,14 +65,14 @@ const ReplacementSuggestionPanel = ({ shifts, loading, error, canAssign, onAssig
     <section id="smart-guard-replacement" tabIndex={-1} className="command-panel rounded border border-border bg-surface" aria-label="Smart guard replacement suggestions">
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div>
-          <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-text-primary">Smart Guard Replacement</h3>
+          <h3 className="soc-section-title">Smart Guard Replacement</h3>
           <p className="mt-1 text-xs text-text-secondary">Unarmed coverage</p>
         </div>
         {suggestions.lastUpdated && <span className="font-mono text-xs text-text-secondary">{suggestions.lastUpdated}</span>}
       </div>
       <div className="space-y-3 px-4 py-3">
         {success && <p role="status" className="text-sm text-success-text">{success}</p>}
-        {loading && <p className="text-sm text-text-secondary">Loading shifts…</p>}
+        {loading && <p className="text-sm text-text-secondary" role="status">Loading shifts…</p>}
         {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
         {!loading && !error && coverageUnavailable && <p role="status" className="text-sm text-warning-text">Replacement coverage status is unavailable.</p>}
         {!loading && !error && !coverageUnavailable && !shift && <p className="text-sm text-text-secondary">No shifts currently need replacement coverage.</p>}
@@ -87,7 +87,7 @@ const ReplacementSuggestionPanel = ({ shifts, loading, error, canAssign, onAssig
               </select>
             </div>
             {!shift.replacement_site_id && <p className="text-sm text-warning-text">Set an active client site for this shift in Schedule to find replacements.</p>}
-            {suggestions.loading && <p className="text-sm text-text-secondary">Loading replacement candidates…</p>}
+            {suggestions.loading && <p className="text-sm text-text-secondary" role="status">Loading replacement candidates…</p>}
             {suggestions.error && <p role="alert" className="text-sm text-danger-text">{suggestions.error}</p>}
             {shift.replacement_site_id && !suggestions.loading && !suggestions.error && suggestions.suggestions.length === 0 && (
               <p className="text-sm text-text-secondary">No available replacement candidates for this shift.</p>

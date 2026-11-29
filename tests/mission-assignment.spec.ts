@@ -90,11 +90,12 @@ for (const role of ['admin', 'supervisor', 'superadmin']) {
     expect(assignments).toHaveLength(1)
     expect(assignments[0]).toMatchObject({ mission_name: 'Fixture mission', guard_ids: guards, guards_required: guards.length, firearm_id: 'asset', vehicle_id: 'vehicle' })
     expect(assignments[0]).not.toHaveProperty('destination')
-    await expect(page.getByRole('row', { name: /Fixture Guard/ })).toContainText(/08:00\s*am\s*-\s*09:00\s*am/i)
+    const history = page.getByRole('region', { name: 'Mission History' })
+    await expect(history.getByText(/\b0?8:00\s*am\s*[–-]\s*0?9:00\s*am/i).filter({ visible: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Start Mission', exact: true }).click()
     await page.getByRole('button', { name: 'End Mission', exact: true }).click()
-    await expect(page.getByRole('row', { name: /Fixture Guard/ })).toContainText('completed')
+    await expect(history.getByText('completed', { exact: true }).filter({ visible: true })).toBeVisible()
     expect(statusUpdates).toEqual([
       { status: 'in_progress', expected_status: 'scheduled' },
       { status: 'completed', expected_status: 'in_progress' },

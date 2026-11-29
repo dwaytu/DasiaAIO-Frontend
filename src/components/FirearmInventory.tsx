@@ -9,6 +9,7 @@ import LoadingSkeleton from './shared/LoadingSkeleton'
 import { getSidebarNav } from '../config/navigation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
 import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import CompactRecord from './shared/CompactRecord'
 import FirearmCustodyReviewAction, { applyFirearmCustodyReview } from './shared/FirearmCustodyReviewAction'
 import { useFirearmInventorySummary } from '../hooks/useFirearmInventorySummary'
 
@@ -126,6 +127,38 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
     return firearm.status
   }
 
+  const firearmStatus = (firearm: Firearm) => (
+    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${firearm.custodyReview ? 'border-warning-border bg-warning-bg text-warning-text' : getStatusBadgeColor(firearm.status)}`}>
+      {statusLabel(firearm)}
+    </span>
+  )
+
+  const firearmVerification = (firearm: Firearm) => {
+    if (!firearm.custodyReview) {
+      if (firearm.activeCustody) return 'Verified active custody'
+      return firearm.returnedToHeadquarters ? 'MDR return · Inventory hold' : 'No active custody'
+    }
+
+    return (
+      <div className="space-y-1 wrap-anywhere">
+        <p className="font-medium text-warning-text">No verified active custody record</p>
+        <p className="text-xs">Imported status: {firearm.status}. Active custody: No.</p>
+        <p className="text-xs">MDR source: {firearm.mdrRowRef || 'Not linked'}{firearm.sourceGuardText ? `; source guard: ${firearm.sourceGuardText}` : ''}. Direct guard match: {firearm.directGuardMatch ? 'Yes' : 'No'}.</p>
+        <div className="pt-1">
+          <FirearmCustodyReviewAction firearm={firearm} viewerRole={user.role} onApproved={(result) => {
+            setFirearms((items) => applyFirearmCustodyReview(items, firearm, result, stateFilter === 'custody_review'))
+            if (result.returnedToStock) {
+              setStockConfirmation(`Firearm ${firearm.serialNumber} confirmed in stock and marked available.`)
+              setInventoryRevision((revision) => revision + 1)
+            } else {
+              void refreshSummary()
+            }
+          }} />
+        </div>
+      </div>
+    )
+  }
+
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const applySearch = (event: React.FormEvent) => {
     event.preventDefault()
@@ -140,10 +173,7 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
     setCurrentPage(1)
   }
 
-  const totalCount = summary?.totalFirearms ?? firearms.length
-  const availableCount = summary?.availableFirearms ?? firearms.filter((firearm) => firearm.status?.toLowerCase() === 'available').length
-  const activeCustodyCount = summary?.activeCustody ?? firearms.filter((firearm) => firearm.activeCustody).length
-  const maintenanceCount = summary?.maintenanceFirearms ?? firearms.filter((firearm) => firearm.status?.toLowerCase() === 'maintenance').length
+  const totalCount = summary?.totalFirearms
 
   return (
     <OperationalShell
@@ -171,7 +201,7 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
                 title="Firearm Inventory"
                 description="Separate current inventory status from verified custody before assigning or servicing a firearm."
                 icon={Shield}
-                status={<span className="soc-status-neutral">{totalCount} registered firearm{totalCount === 1 ? '' : 's'}</span>}
+                status={totalCount !== undefined ? <span className="soc-status-neutral">{totalCount} registered firearm{totalCount === 1 ? '' : 's'}</span> : undefined}
               />
 
               {stockConfirmation ? (
@@ -180,25 +210,26 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
                 </p>
               ) : null}
               {readWarning ? (
-                <div className="mt-4 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text" role="status">
-                  {readWarning}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
+                  <p role="alert">{readWarning}</p>
+                  <button type="button" className="soc-btn-secondary" onClick={() => setInventoryRevision((revision) => revision + 1)}>Retry inventory</button>
                 </div>
               ) : null}
               {summaryUnavailable ? (
                 <p className="mt-4 text-sm text-warning-text" role="status">Firearm inventory totals could not be refreshed.</p>
               ) : null}
 
-              <div className="mt-4">
+              {summary && <div className="mt-4">
                 <OperationalSummaryBand
                   items={[
-                    { label: 'Total firearms', value: totalCount, detail: 'In this inventory', tone: 'info', icon: Shield },
-                    { label: 'Available', value: availableCount, detail: 'Ready to assign', tone: 'success', icon: CircleCheck },
-                    { label: 'Active custody', value: activeCustodyCount, detail: 'Verified current firearm issues', tone: 'info', icon: ClipboardCheck },
+                    { label: 'Total firearms', value: summary.totalFirearms, tone: 'info', icon: Shield },
+                    { label: 'Available', value: summary.availableFirearms, tone: 'success', icon: CircleCheck },
+                    { label: 'Active custody', value: summary.activeCustody, tone: 'info', icon: ClipboardCheck },
                     { label: 'Pending custody reviews', value: pendingReviewCount ?? 'Unavailable', detail: 'Documentation approvals remaining', tone: (pendingReviewCount ?? 0) > 0 ? 'warning' : 'neutral', icon: Search },
-                    { label: 'Maintenance', value: maintenanceCount, detail: 'Unavailable for assignment', tone: maintenanceCount > 0 ? 'warning' : 'neutral', icon: Wrench },
+                    { label: 'Maintenance', value: summary.maintenanceFirearms, tone: summary.maintenanceFirearms > 0 ? 'warning' : 'neutral', icon: Wrench },
                   ]}
                 />
-              </div>
+              </div>}
 
               {summary?.custodyReviewFirearms ? (
                 <div className="mt-4 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text" role="status">
@@ -206,23 +237,38 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
                 </div>
               ) : null}
 
-              <form onSubmit={applySearch} className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_220px_auto_auto]" role="search">
-                <label className="relative">
+              <form onSubmit={applySearch} className="mt-4 grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,0.5fr)_auto]" role="search">
+                <label>
                   <span className="sr-only">Search firearm inventory</span>
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" aria-hidden="true" />
-                  <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="soc-form-control w-full pl-10" placeholder="Serial, manufacturer, or model" />
+                  <input type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="soc-form-control w-full" placeholder="Serial, manufacturer, or model" />
                 </label>
                 <select value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setCurrentPage(1) }} className="soc-form-control" aria-label="Filter firearm inventory state">
                   <option value="">All inventory</option><option value="available">Available</option><option value="active_custody">Active custody</option><option value="custody_review">Custody review</option><option value="maintenance">Maintenance</option>
                 </select>
-                <button type="submit" className="soc-btn soc-btn-neutral">Search</button>
-                <button type="button" onClick={clearFilters} className="soc-btn soc-btn-neutral">Clear</button>
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" className="soc-btn-primary">Search</button>
+                  <button type="button" onClick={clearFilters} className="soc-btn-neutral">Clear</button>
+                </div>
               </form>
 
               {loading ? (
                 <div className="mt-5"><LoadingSkeleton variant="table" /></div>
               ) : firearms.length > 0 ? (
-                <div className="mt-5 overflow-x-auto" aria-label="Firearm inventory register">
+                <>
+                <ul className="mt-4 space-y-2 xl:hidden" aria-label="Firearm inventory">
+                  {firearms.map((firearm) => (
+                    <CompactRecord key={firearm.id} title={firearm.serialNumber} status={firearmStatus(firearm)} fields={[
+                      { label: 'Model', value: firearm.model || 'Not specified' },
+                      { label: 'Manufacturer', value: normalizeManufacturer(firearm.make) },
+                      { label: 'Caliber', value: firearm.caliber || 'Not specified' },
+                      { label: 'License expiry', value: firearm.licenseExpiryDate ? new Date(firearm.licenseExpiryDate).toLocaleDateString() : 'Not recorded' },
+                      { label: 'Last maintenance', value: firearm.lastMaintenance ? new Date(firearm.lastMaintenance).toLocaleDateString() : 'Not recorded' },
+                    ]}>
+                      <div className="border-t border-border-subtle pt-2 text-sm text-text-secondary">{firearmVerification(firearm)}</div>
+                    </CompactRecord>
+                  ))}
+                </ul>
+                <div className="mt-4 hidden overflow-x-auto xl:block">
                   <table className="w-full min-w-[760px] border-collapse">
                     <caption className="sr-only">Registered firearms and their current operational status.</caption>
                     <thead className="sticky top-0 z-10 h-11 border-b border-border-subtle bg-surface-elevated/60 text-xs font-semibold uppercase tracking-wider text-text-tertiary backdrop-blur-xs">
@@ -246,30 +292,10 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{f.caliber}</td>
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{f.licenseExpiryDate ? new Date(f.licenseExpiryDate).toLocaleDateString() : 'N/A'}</td>
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                            <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${f.custodyReview ? 'border-warning-border bg-warning-bg text-warning-text' : getStatusBadgeColor(f.status)}`}>
-                              {statusLabel(f)}
-                            </span>
+                            {firearmStatus(f)}
                           </td>
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                            {f.custodyReview ? (
-                              <div>
-                                <p className="font-medium text-warning-text">No verified active custody record</p>
-                                <p className="mt-1 text-xs">Imported status: {f.status}. Active custody: No.</p>
-                                <p className="mt-1 text-xs">MDR source: {f.mdrRowRef || 'Not linked'}{f.sourceGuardText ? `; source guard: ${f.sourceGuardText}` : ''}. Direct guard match: {f.directGuardMatch ? 'Yes' : 'No'}.</p>
-                                <div className="mt-2">
-                                  <FirearmCustodyReviewAction firearm={f} viewerRole={user.role} onApproved={(result) => {
-                                    setFirearms((items) => applyFirearmCustodyReview(items, f, result, stateFilter === 'custody_review'))
-                                    if (result.returnedToStock) {
-                                      setStockConfirmation(`Firearm ${f.serialNumber} confirmed in stock and marked available.`)
-                                      setInventoryRevision((revision) => revision + 1)
-                                    } else {
-                                      void refreshSummary()
-                                    }
-                                  }} />
-                                </div>
-                              </div>
-                            ) : f.activeCustody ? 'Verified active custody'
-                              : f.returnedToHeadquarters ? 'MDR return · Inventory hold' : 'No active custody'}
+                            {firearmVerification(f)}
                           </td>
                           <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{f.lastMaintenance ? new Date(f.lastMaintenance).toLocaleDateString() : 'N/A'}</td>
                         </tr>
@@ -277,12 +303,22 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
                     </tbody>
                   </table>
                 </div>
-              ) : (
+                </>
+              ) : !readWarning && (
                 <div className="mt-5">
                   <EmptyState icon={Shield} title={search || stateFilter ? 'No firearms match the selected filters' : 'No firearms registered'} subtitle={search || stateFilter ? 'Try a different search or inventory state.' : 'Use the Management panel to register firearms'} />
                 </div>
               )}
-              {!loading && total > 0 ? <div className="mt-4 flex flex-col gap-3 border-t border-border-subtle pt-4 text-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between"><p>Showing {((currentPage - 1) * PAGE_SIZE) + 1}-{Math.min(currentPage * PAGE_SIZE, total)} of {total} firearms</p><div className="flex items-center gap-2"><button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={currentPage === 1} className="soc-btn soc-btn-neutral" aria-label="Previous firearm page"><ChevronLeft size={16} aria-hidden="true" />Previous</button><span className="min-w-24 text-center font-semibold text-text-primary" aria-live="polite">Page {currentPage} of {pageCount}</span><button type="button" onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))} disabled={currentPage === pageCount} className="soc-btn soc-btn-neutral" aria-label="Next firearm page">Next<ChevronRight size={16} aria-hidden="true" /></button></div></div> : null}
+              {!loading && !readWarning && total > 0 && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3 text-sm text-text-secondary">
+                  <p>Showing {((currentPage - 1) * PAGE_SIZE) + 1}-{Math.min(currentPage * PAGE_SIZE, total)} of {total} {total === 1 ? 'firearm' : 'firearms'}</p>
+                  {pageCount > 1 && <nav aria-label="Firearm inventory pages" className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={currentPage === 1} className="soc-btn-secondary" aria-label="Previous firearm page"><ChevronLeft size={16} aria-hidden="true" />Previous</button>
+                    <span className="font-semibold text-text-primary" aria-live="polite">Page {currentPage} of {pageCount}</span>
+                    <button type="button" onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))} disabled={currentPage === pageCount} className="soc-btn-secondary" aria-label="Next firearm page">Next<ChevronRight size={16} aria-hidden="true" /></button>
+                  </nav>}
+                </div>
+              )}
             </section>
           </div>
         )}

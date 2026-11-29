@@ -130,6 +130,8 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
   const [notice, setNotice] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [clearConfirmationOpen, setClearConfirmationOpen] = useState(false)
+  const detailsRef = useRef<HTMLElement>(null)
+  const selectedTriggerRef = useRef<HTMLButtonElement | null>(null)
   const showFormRef = useRef(showForm)
   const [form, setForm] = useState<CreateOperationalRequestPayload>(EMPTY_FORM)
   const [decisionAction, setDecisionAction] = useState<RequestAction | null>(null)
@@ -523,15 +525,20 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
           {loading ? (
             <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-text-secondary" role="status"><LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />Loading requests</div>
           ) : requests.length === 0 ? (
-            <div className="min-h-40 p-8 text-center">
-              <p className="text-sm font-semibold text-text-primary">No requests require review</p>
-              <p className="mt-1 text-sm text-text-secondary">New operational requests will appear here. Adjust the filters to view other requests.</p>
+            !error && <div className="p-6 text-center" role="status">
+              <p className="text-sm font-semibold text-text-primary">No requests in this view</p>
+              <p className="mt-1 text-sm text-text-secondary">Adjust the filters to look for other requests.</p>
             </div>
           ) : (
             <ul className="divide-y divide-border-subtle">
               {requests.map((request) => (
                 <li key={request.id}>
-                  <button type="button" disabled={busy} onClick={() => { setShowForm(false); setSelectedId(request.id) }} className={`min-h-20 w-full p-4 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selectedId === request.id ? 'bg-surface-elevated' : ''}`}>
+                  <button type="button" disabled={busy} aria-pressed={selectedId === request.id} onClick={(event) => {
+                    selectedTriggerRef.current = event.currentTarget
+                    setShowForm(false)
+                    setSelectedId(request.id)
+                    requestAnimationFrame(() => detailsRef.current?.focus())
+                  }} className={`min-h-20 w-full p-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${selectedId === request.id ? 'bg-surface-elevated' : ''}`}>
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-semibold text-text-primary">{request.subject}</p>
@@ -545,7 +552,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
               ))}
             </ul>
           )}
-          <nav aria-label="Request pagination" className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
+          {pageCount > 1 && <nav aria-label="Request pagination" className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
             <span className="text-sm text-text-secondary">Page {page} of {pageCount} ({total} requests)</span>
             <div className="flex gap-2">
               <button type="button" title="Previous request page" aria-label="Previous request page" disabled={loading || busy || page <= 1} onClick={() => { setSelectedId(null); setPage((current) => current - 1) }} className="soc-btn soc-btn-neutral h-11 w-11 disabled:opacity-50">
@@ -555,14 +562,21 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-          </nav>
+          </nav>}
+          {!loading && !error && pageCount === 1 && requests.length > 0 && (
+            <p className="border-t border-border px-3 py-2 text-sm text-text-secondary" role="status">{total} {total === 1 ? 'request' : 'requests'}</p>
+          )}
         </section>
 
-        <section className="rounded border border-border bg-surface p-4" aria-label="Selected request details">
+        <section ref={detailsRef} tabIndex={-1} className={`command-panel soc-panel-pad focus-visible:outline-2 focus-visible:outline-focus ${selected ? '' : 'hidden lg:block'}`} aria-label="Selected request details">
           {!selected ? (
             <div className="flex min-h-40 items-center justify-center text-center text-sm text-text-secondary">Select a request to review its details and history.</div>
           ) : (
             <div className="space-y-4">
+              <button type="button" className="soc-btn-secondary lg:hidden" onClick={() => {
+                setSelectedId(null)
+                selectedTriggerRef.current?.focus()
+              }}>Back to requests</button>
               <div>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="font-bold text-text-primary">{selected.subject}</h3>

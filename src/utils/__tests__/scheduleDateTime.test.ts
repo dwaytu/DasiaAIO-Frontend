@@ -1,5 +1,8 @@
 import {
   localScheduleToUtc,
+  manilaScheduleToUtc,
+  toManilaDateInputValue,
+  toManilaTimeInputValue,
   toLocalDateInputValue,
   toLocalTimeInputValue,
 } from '../scheduleDateTime'
@@ -28,6 +31,16 @@ describe('schedule date/time helpers', () => {
     const result = localScheduleToUtc('2026-08-19', '08:00', '08:00')
 
     expect(new Date(result.endTime).getTime() - new Date(result.startTime).getTime()).toBe(24 * 60 * 60 * 1000)
+  })
+
+  it('keeps overnight Manila assignments independent of the client time zone', () => {
+    const result = manilaScheduleToUtc('2026-08-19', '22:00', '06:00')
+    expect(result).toEqual({
+      startTime: '2026-08-19T14:00:00.000Z',
+      endTime: '2026-08-19T22:00:00.000Z',
+    })
+    expect(toManilaDateInputValue(result.endTime)).toBe('2026-08-20')
+    expect(toManilaTimeInputValue(result.endTime)).toBe('06:00')
   })
 
   it('formats stored instants for local date and time inputs', () => {

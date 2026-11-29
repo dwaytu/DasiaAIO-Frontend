@@ -76,8 +76,8 @@ function hasOverallScore(guard: RankedGuard): guard is RankedGuard & { overallSc
 function PercentageBar({ value }: { value?: number | null }) {
   if (value == null) return <span className="text-text-secondary" title="No records">—</span>
   return (
-    <div className="flex min-w-28 items-center gap-2">
-      <div aria-hidden="true" className="h-2 min-w-12 flex-1 overflow-hidden rounded-full bg-border">
+    <div className="flex min-w-0 items-center gap-2">
+      <div aria-hidden="true" className="h-2 min-w-4 flex-1 overflow-hidden rounded-full bg-border">
         <div className="h-full rounded-full bg-info" style={{ width: `${value}%` }} />
       </div>
       <span className="min-w-10 text-sm font-medium text-text-primary">{value.toFixed(0)}%</span>
@@ -371,7 +371,7 @@ const MeritScoreDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeVi
               title="Guard evaluations"
               description="Review recorded attendance, punctuality, and evaluator ratings. A merit score appears in each guard scorecard."
               icon={Award}
-              status={<span className="soc-status-info">{rankings.length} eligible guard{rankings.length === 1 ? '' : 's'}</span>}
+              status={!error ? <span className="soc-status-info">{rankings.length} eligible guard{rankings.length === 1 ? '' : 's'}</span> : undefined}
             />
 
             {error ? (
@@ -522,7 +522,7 @@ const MeritScoreDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                   )}
                 </section>
               </div>
-            ) : (
+            ) : !error && (
               <div className="mt-6 space-y-6">
                 <OperationalSummaryBand items={rankingSummary} />
                 <section className="table-glass overflow-hidden">
@@ -547,9 +547,9 @@ const MeritScoreDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeVi
 
                   {filteredRankings.length > 0 ? (
                     <>
-                    <div className="overflow-x-auto">
-                      <table className="min-w-[42rem] w-full border-collapse lg:min-w-0">
-                      <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
+                    <div className="px-3 xl:px-0">
+                      <table role="table" aria-label="Guard evaluation register" className="block w-full border-collapse xl:table xl:[&_td]:px-3 xl:[&_th]:px-3">
+                      <thead role="rowgroup" className="sr-only h-11 border-b border-border-subtle bg-surface-elevated text-xs font-semibold uppercase tracking-wider text-text-secondary xl:not-sr-only">
                         <tr>
                           <th className="px-4 py-3.5 text-left">
                             Rank
@@ -563,13 +563,13 @@ const MeritScoreDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                           <th className="px-4 py-3.5 text-left">
                             Merit Rank
                           </th>
-                          <th className="hidden px-4 py-3.5 text-left lg:table-cell">
+                          <th className="px-4 py-3.5 text-left">
                             Attendance
                           </th>
-                          <th className="hidden px-4 py-3.5 text-left lg:table-cell">
+                          <th className="px-4 py-3.5 text-left">
                             Punctuality
                           </th>
-                          <th className="hidden px-4 py-3.5 text-left lg:table-cell">
+                          <th className="px-4 py-3.5 text-left">
                             Evaluator Rating
                           </th>
                           <th className="px-4 py-3.5 text-left">
@@ -577,48 +577,54 @@ const MeritScoreDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                           </th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody role="rowgroup" className="block space-y-2 py-3 xl:table-row-group">
                         {visibleRankings.map((guard) => (
-                          <tr key={guard.guardId} className="border-b border-border-subtle/80 transition-colors hover:bg-surface-hover/50">
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
+                          <tr key={guard.guardId} role="row" className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-3 xl:table-row xl:rounded-none xl:border-0 xl:border-b xl:border-border-subtle xl:hover:bg-surface-hover">
+                            <td role="cell" className="align-middle text-sm text-text-primary xl:py-3">
+                              <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Rank</span>
                               {hasOverallScore(guard) ? (
                                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-info text-(--color-primary-text) font-bold">
                                   {guard.rank}
                                 </span>
                               ) : <span className="text-text-secondary" title="Unranked">—</span>}
                             </td>
-                            <td className="px-4 py-3.5 align-middle text-sm font-medium text-text-primary">{guard.guardName}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
+                            <td role="cell" className="col-span-2 min-w-0 align-middle wrap-anywhere font-semibold text-text-primary xl:py-3 xl:text-sm">{guard.guardName}</td>
+                            <td role="cell" className="align-middle text-sm text-text-primary xl:py-3">
+                              <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Overall score</span>
                               {hasOverallScore(guard) ? (
                                 <span className={`font-bold text-lg ${getScoreColor(guard.overallScore)}`}>
                                   {guard.overallScore.toFixed(1)}
                                 </span>
                               ) : <span className="text-text-secondary">{guard.evaluationCount === 0 ? 'Needs evaluation' : 'No score'}</span>}
                             </td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
+                            <td role="cell" className="align-middle text-sm text-text-primary xl:py-3">
+                              <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Merit rank</span>
                               <span className={`px-3 py-1 rounded-full text-sm font-semibold ${getMeritRankColor(hasOverallScore(guard) ? guard.meritRank : 'Unranked')}`}>
                                 {hasOverallScore(guard) ? guard.meritRank : 'Unranked'}
                               </span>
                             </td>
-                            <td className="hidden px-4 py-3.5 align-middle lg:table-cell">
+                            <td role="cell" className="align-middle xl:py-3">
+                              <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Attendance</span>
                               <PercentageBar value={guard.attendancePercentage} />
                             </td>
-                            <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary lg:table-cell">
+                            <td role="cell" className="align-middle text-sm text-text-primary xl:py-3">
+                              <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Punctuality</span>
                               <PercentageBar value={guard.hasPunctualityRecords === false ? null : guard.onTimePercentage} />
                             </td>
-                            <td className="hidden px-4 py-3.5 align-middle text-center text-lg font-bold text-warning-text lg:table-cell">
+                            <td role="cell" className="col-span-2 align-middle text-sm font-bold text-warning-text xl:py-3">
+                              <span aria-hidden="true" className="block text-xs font-normal text-text-secondary xl:hidden">Evaluator rating</span>
                               {guard.evaluationCount === undefined ? <span className="text-sm font-normal text-text-secondary">Unavailable</span>
                                 : guard.evaluationCount > 0 ? `${(guard.clientRating / 20).toFixed(1)} ★`
                                 : <span className="text-sm font-normal text-text-secondary">No evaluations</span>}
                             </td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
+                            <td role="cell" className="col-span-2 border-t border-border-subtle pt-2 align-middle text-sm text-text-primary xl:border-0 xl:py-3">
                               <button
                                 type="button"
                                 onClick={() => void fetchGuardDetails(guard.guardId)}
-                                className="soc-btn min-h-11 min-w-11 px-3"
+                                className="soc-btn-secondary min-h-11"
                                 aria-label={`View details for ${guard.guardName}`}
                               >
-                                <span className="hidden sm:inline">View details</span>
+                                View details
                                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
                               </button>
                             </td>

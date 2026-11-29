@@ -195,7 +195,7 @@ const FeedbackForm: FC<FeedbackFormProps> = ({ user, onLogout, onViewChange, act
             <div className="space-y-1">
               <h1 className="soc-section-title">System Feedback</h1>
               <p className="text-sm text-text-secondary">
-                Share your rating and optional comments to help improve the SENTINEL operational experience.
+                Rate your experience with SENTINEL.
               </p>
             </div>
           </div>
@@ -219,9 +219,9 @@ const FeedbackForm: FC<FeedbackFormProps> = ({ user, onLogout, onViewChange, act
         {hasSubmitted ? (
           renderSubmittedState()
         ) : !statusLoading ? (
-          <section className="command-panel p-4 pb-8 md:p-5 md:pb-8">
-            <form className="space-y-5" onSubmit={handleSubmit} noValidate>
-              <fieldset className="space-y-4">
+          <section className="command-panel p-4 md:p-5">
+            <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+              <fieldset className="space-y-2">
                 <legend id="feedback-rating-label" className="text-sm font-semibold text-text-primary">
                   Rating
                 </legend>
@@ -265,9 +265,6 @@ const FeedbackForm: FC<FeedbackFormProps> = ({ user, onLogout, onViewChange, act
                       </span>
                     </label>
                   ))}
-                  <span className="ml-1 min-w-8 text-sm font-semibold tabular-nums text-text-primary" aria-live="polite">
-                    {rating > 0 ? `${rating}/5` : '—/5'}
-                  </span>
                 </div>
 
                 <p className="text-xs text-text-secondary" aria-live="polite">
@@ -284,9 +281,8 @@ const FeedbackForm: FC<FeedbackFormProps> = ({ user, onLogout, onViewChange, act
                   value={comments}
                   onChange={(event) => setComments(event.target.value.slice(0, MAX_COMMENTS_LENGTH))}
                   maxLength={MAX_COMMENTS_LENGTH}
-                  rows={5}
-                  className="min-h-[8rem] w-full rounded border border-border-subtle bg-surface p-3 text-sm text-text-primary placeholder:text-text-tertiary focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus"
-                  placeholder="Share details about what worked well and what can be improved."
+                  rows={4}
+                  className="soc-form-control w-full resize-y"
                   aria-describedby="feedback-comments-help feedback-comments-count"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
@@ -307,7 +303,7 @@ const FeedbackForm: FC<FeedbackFormProps> = ({ user, onLogout, onViewChange, act
                 <button
                   type="submit"
                   disabled={!canSubmit}
-                  className="soc-btn inline-flex min-h-11 items-center gap-2 px-4 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="soc-btn-primary min-h-11 px-4 py-2"
                 >
                   {submitting ? (
                     <>

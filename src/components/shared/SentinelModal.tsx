@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useId, useRef } from 'react'
+import { ReactNode, useEffect, useId, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
@@ -13,6 +13,7 @@ interface SentinelModalProps {
   size?: SentinelModalSize
   dismissible?: boolean
   closeDisabled?: boolean
+  initialFocusRef?: RefObject<HTMLElement>
 }
 
 const SIZE_CLASS: Record<SentinelModalSize, string> = {
@@ -33,6 +34,7 @@ const SentinelModal = ({
   size = 'md',
   dismissible = true,
   closeDisabled = false,
+  initialFocusRef,
 }: SentinelModalProps) => {
   const titleId = useId()
   const subtitleId = useId()
@@ -59,8 +61,9 @@ const SentinelModal = ({
     }
 
     previousActiveElementRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    closeButtonRef.current?.focus()
-    if (document.activeElement !== closeButtonRef.current) {
+    const initialFocus = initialFocusRef?.current ?? closeButtonRef.current
+    initialFocus?.focus()
+    if (document.activeElement !== initialFocus) {
       getFocusableElements()[0]?.focus()
     }
     if (!panelRef.current?.contains(document.activeElement)) {
@@ -105,7 +108,7 @@ const SentinelModal = ({
         previousActiveElementRef.current.focus()
       }
     }
-  }, [dismissible, open])
+  }, [dismissible, initialFocusRef, open])
 
   useEffect(() => {
     if (!open) return
@@ -127,16 +130,16 @@ const SentinelModal = ({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`soc-modal-panel soc-modal-surface mx-4 flex w-full max-h-[85vh] flex-col ${SIZE_CLASS[size]} rounded-lg border border-border shadow-2xl ring-1 ring-border/50`}
+        className={`soc-modal-panel soc-modal-surface mx-1 flex w-full max-h-[85vh] flex-col ${SIZE_CLASS[size]} border border-border-elevated shadow-2xl sm:mx-4`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={subtitle ? subtitleId : undefined}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface/50 px-6 py-5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3 sm:px-6 sm:py-4">
           <div>
-            <h2 id={titleId} className="text-xl font-bold text-text-primary">{title}</h2>
+            <h2 id={titleId} className="soc-section-title">{title}</h2>
             {subtitle && <p id={subtitleId} className="mt-1 text-sm text-text-secondary">{subtitle}</p>}
           </div>
           {dismissible ? (
@@ -152,7 +155,7 @@ const SentinelModal = ({
             </button>
           ) : null}
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className="min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">{children}</div>
       </div>
     </div>,
     document.body,

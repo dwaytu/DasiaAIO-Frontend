@@ -6,9 +6,10 @@ const POLL_INTERVAL_MS = 15_000
 interface GuardPostChecksProps {
   online: boolean
   showWhenIdle: boolean
+  onPendingChange?: (pending: boolean) => void
 }
 
-export default function GuardPostChecks({ online, showWhenIdle }: GuardPostChecksProps) {
+export default function GuardPostChecks({ online, showWhenIdle, onPendingChange }: GuardPostChecksProps) {
   const [checks, setChecks] = useState<PostCheck[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [responseError, setResponseError] = useState('')
@@ -82,15 +83,17 @@ export default function GuardPostChecks({ online, showWhenIdle }: GuardPostCheck
   }
 
   const openChecks = checks?.filter((check) => !check.respondedAt && !check.cancelledAt && !check.resolvedAt) ?? []
+  const hasPendingCheck = openChecks.length > 0
+  useEffect(() => { onPendingChange?.(hasPendingCheck) }, [hasPendingCheck, onPendingChange])
   const latestResponse = responseReceipt ?? checks?.filter((check) => check.respondedAt)
     .sort((left, right) => Date.parse(right.respondedAt!) - Date.parse(left.respondedAt!))[0]
   if (checks?.length === 0 && online && !loadFailed && !responseError) return null
   if (!showWhenIdle && openChecks.length === 0 && !responseReceipt && !responseError) return null
 
   return (
-    <section className="mb-4 space-y-3 rounded-lg border border-border-subtle bg-surface p-4" aria-label="Post checks">
-      <h2 className="font-bold text-text-primary">Post checks</h2>
-      <div role="status" className="space-y-2 text-sm text-text-secondary">
+    <section className={`space-y-2 rounded-lg border p-3 ${openChecks.length ? 'border-warning-border bg-warning-bg' : 'border-border bg-surface'}`} aria-label="Post checks">
+      <h2 className="text-sm font-bold text-text-primary">Post checks</h2>
+      <div role="status" className="space-y-1 text-sm text-text-secondary">
         {!online && <p className="text-warning-text">Offline. Post check responses must be sent after you reconnect.</p>}
         {online && loadFailed && <p className="text-warning-text">Post check connection unavailable. If you have a check below, it is from your last successful refresh.</p>}
         {online && !loadFailed && checks === null && <p>Checking for post checks…</p>}
@@ -100,16 +103,20 @@ export default function GuardPostChecks({ online, showWhenIdle }: GuardPostCheck
       </div>
       {responseError && <p role="alert" className="text-sm text-danger-text">{responseError}</p>}
       {openChecks.length > 0 && (
-        <ul className="space-y-3">
+        <ul className="divide-y divide-warning-border">
           {openChecks.map((check) => (
-            <li key={check.id} className="space-y-2 rounded border border-border-subtle p-3">
-              <p className="font-semibold text-text-primary">{check.siteName}</p>
-              <p className="text-sm text-text-secondary">Respond by {formatPostCheckDate(check.dueAt)} (Philippine time).</p>
-              {check.missedAt && <p className="text-sm text-warning-text">Response window missed. You can still send a late response.</p>}
-              <p className="text-sm text-text-secondary">Your reply acknowledges the prompt from your phone. A supervisor verifies presence separately.</p>
-              <button type="button" className="soc-btn soc-btn-primary min-h-11 px-3 disabled:opacity-50" disabled={!online || sendingId !== null} onClick={() => void respond(check)}>
-                {sendingId === check.id ? 'Sending response…' : 'Respond to post check'}
-              </button>
+            <li key={check.id} className="space-y-1.5 py-2 first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-text-primary">{check.siteName}</p>
+                  <p className="text-xs tabular-nums text-text-secondary">Respond by {formatPostCheckDate(check.dueAt)} (Philippine time).</p>
+                </div>
+                <button type="button" className="soc-btn-primary min-h-11 px-3" disabled={!online || sendingId !== null} onClick={() => void respond(check)}>
+                  {sendingId === check.id ? 'Sending response…' : 'Respond to post check'}
+                </button>
+              </div>
+              {check.missedAt && <p className="text-xs text-warning-text">Response window missed. You can still send a late response.</p>}
+              <p className="text-xs text-text-secondary">This acknowledges the prompt. A supervisor verifies presence separately.</p>
             </li>
           ))}
         </ul>

@@ -7,6 +7,7 @@ import {
   Printer,
   Star,
   TrendingUp,
+  Users,
 } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import OperationalShell from './layout/OperationalShell'
@@ -547,10 +548,11 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                   </label>
                   <p className="mt-2 text-sm text-text-secondary" role="status" aria-live="polite">{filteredGuardRows.length} matching guard{filteredGuardRows.length === 1 ? '' : 's'}; page {guardPage} of {guardPageCount}.</p>
                 </div>
-                <ul className="divide-y divide-border-subtle lg:hidden" aria-label="Detailed guard metrics">
+                {filteredGuardRows.length === 0 && <EmptyState icon={Users} title="No matching guards" subtitle="Search by a different name or Guard ID." />}
+                <ul className="space-y-2 p-3 xl:hidden print:hidden" aria-label="Detailed guard metrics">
                   {visibleGuardRows.map((row) => (
-                    <li key={row.guardId} className="space-y-2 px-4 py-3">
-                      <p className="break-words font-semibold text-text-primary">{row.guardName}</p>
+                    <li key={row.guardId} className="space-y-2 rounded-lg border border-border bg-surface p-3">
+                      <p className="wrap-anywhere font-semibold text-text-primary">{row.guardName}</p>
                       <dl className="grid grid-cols-2 gap-2 text-sm text-text-secondary">
                         <div><dt>Attendance</dt><dd className="font-semibold text-text-primary">{row.attendedShifts + row.noShows > 0 ? formatPercent(row.attendanceRate) : '—'} ({row.attendedShifts}/{row.attendedShifts + row.noShows})</dd></div>
                         <div><dt>Period merit</dt><dd className="font-semibold text-info-text">{formatPercent(row.meritScore)}</dd></div>
@@ -573,8 +575,8 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                     </li>
                   ))}
                 </ul>
-                <div className="hidden overflow-auto lg:block print:block">
-                  <table className="w-full min-w-[1120px] border-collapse">
+                {filteredGuardRows.length > 0 && <div className="hidden overflow-auto xl:block print:block">
+                  <table className="w-full border-collapse [&_td]:px-2.5 [&_th]:px-2.5">
                     <thead className="thead-glass">
                       <tr>
                         <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-text-primary">Guard</th>
@@ -592,7 +594,7 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                     <tbody>
                       {visibleGuardRows.map((row) => (
                         <tr key={row.guardId} className="border-b border-border hover:bg-surface-hover">
-                          <td className="px-4 py-3 text-sm font-semibold text-text-primary">{row.guardName}</td>
+                          <td className="py-3 text-sm font-semibold wrap-anywhere text-text-primary">{row.guardName}</td>
                           <td className="px-4 py-3 text-sm text-text-primary">
                             {row.attendedShifts + row.noShows > 0 ? formatPercent(row.attendanceRate) : '—'}
                             <span className="ml-2 text-xs text-text-secondary">({row.attendedShifts}/{row.attendedShifts + row.noShows})</span>
@@ -617,14 +619,14 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                       ))}
                     </tbody>
                   </table>
-                </div>
-                <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-3 md:px-6" aria-label="Performance report pages">
+                </div>}
+                {guardPageCount > 1 && <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-3 md:px-6 print:hidden" aria-label="Performance report pages">
                   <p className="text-sm text-text-secondary">Showing {filteredGuardRows.length === 0 ? 0 : (guardPage - 1) * PERFORMANCE_PAGE_SIZE + 1}-{Math.min(guardPage * PERFORMANCE_PAGE_SIZE, filteredGuardRows.length)} of {filteredGuardRows.length}</p>
                   <div className="flex gap-2">
                     <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={guardPage === 1} onClick={() => setGuardPage((page) => Math.max(1, page - 1))}>Previous</button>
                     <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={guardPage === guardPageCount} onClick={() => setGuardPage((page) => Math.min(guardPageCount, page + 1))}>Next</button>
                   </div>
-                </nav>
+                </nav>}
               </section>
             </>
           ) : (

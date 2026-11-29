@@ -1,5 +1,6 @@
 import { FC, useState } from 'react'
 import type { User } from '../context/AuthContext'
+import { ArrowLeft } from 'lucide-react'
 import OperationalShell from './layout/OperationalShell'
 import { getSidebarNav } from '../config/navigation'
 import ProfileModalContent from './profile/ProfileModalContent'
@@ -30,12 +31,12 @@ const ProfileDashboard: FC<ProfileDashboardProps> = ({ user, onLogout, onBack, o
       onLogoClick={onBack}
       rightSlot={
         <button
+          type="button"
+          aria-label="Back"
           onClick={onBack}
-          className="px-3 md:px-4 py-2 text-sm font-semibold text-text-primary bg-surface border border-border rounded hover:bg-surface-hover transition-colors flex items-center gap-2"
+          className="soc-btn-secondary min-w-11"
         >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-          </svg>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span className="hidden md:inline">Back</span>
         </button>
       }

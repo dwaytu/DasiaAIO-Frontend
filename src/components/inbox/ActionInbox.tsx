@@ -94,7 +94,7 @@ export function ActionInbox({
   return (
     <section
       aria-label={`Action inbox, ${items.length} items`}
-      className={`soc-dashboard-card animate-section-enter flex flex-col overflow-hidden ${className}`}
+      className={`command-panel animate-section-enter flex min-w-0 flex-col overflow-hidden ${className}`}
     >
       {isLoading ? (
         <div role="status" aria-label="Loading inbox items">
@@ -103,7 +103,7 @@ export function ActionInbox({
           <SkeletonRow />
         </div>
       ) : sorted.length === 0 ? (
-        <div className="soc-empty-state flex items-center justify-center p-8 text-sm text-text-secondary" role="status" aria-live="polite">
+        <div className="flex items-center justify-center p-5 text-sm text-text-secondary" role="status">
           {emptyMessage}
         </div>
       ) : (
@@ -111,6 +111,12 @@ export function ActionInbox({
           {sorted.map((item) => {
             const Icon = CATEGORY_ICON[item.category];
             const isSelected = selectedId === item.id;
+            const action = item.actionLabel && item.onAction ? (
+              <button type="button" aria-label={`${item.actionLabel} for ${item.title}`} onClick={item.onAction}
+                className="soc-btn-secondary min-h-11 px-2 py-1 text-xs">
+                {item.actionLabel}
+              </button>
+            ) : null;
             const content = (
               <>
                 <span
@@ -123,8 +129,8 @@ export function ActionInbox({
                 </span>
 
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className={`text-sm font-medium text-text-primary truncate ${!item.isRead ? 'font-semibold' : ''}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5">
+                    <span className={`min-w-0 break-words text-sm font-medium text-text-primary ${!item.isRead ? 'font-semibold' : ''}`}>
                       {item.title}
                     </span>
                     <span className="text-xs text-text-secondary whitespace-nowrap shrink-0">
@@ -138,27 +144,15 @@ export function ActionInbox({
                     <span className="mt-2 inline-flex text-xs font-semibold text-primary">Unread notification</span>
                   ) : null}
 
-                  {showInlineActions && (item.statusChip || item.actionLabel) ? (
-                    <div className="flex items-center gap-2 mt-2">
+                  {showInlineActions && (item.statusChip || (!onItemClick && action)) ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       {item.statusChip && (
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium tone-${item.statusChip.tone}-surface`}>
                           {item.statusChip.label}
                         </span>
                       )}
 
-                      {item.actionLabel && item.onAction ? (
-                        <button
-                          type="button"
-                          aria-label={`${item.actionLabel} for ${item.title}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            item.onAction?.();
-                          }}
-                          className="soc-btn-neutral min-h-11 px-2 py-1 text-xs"
-                        >
-                          {item.actionLabel}
-                        </button>
-                      ) : null}
+                      {!onItemClick && action}
                     </div>
                   ) : null}
                 </div>
@@ -185,6 +179,7 @@ export function ActionInbox({
                 ) : (
                   <div className={`flex items-start gap-3 p-4 ${item.isRead ? 'bg-surface' : 'bg-primary/5'}`}>{content}</div>
                 )}
+                {onItemClick && showInlineActions && action && <div className="px-4 pb-3">{action}</div>}
               </li>
             );
           })}

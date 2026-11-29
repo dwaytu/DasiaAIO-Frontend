@@ -44,7 +44,7 @@ import { SuperadminInboxPanel } from '../inbox/SuperadminInboxPanel'
 import { useOperationalMapData } from '../../hooks/useOperationalMapData'
 import CreateGuardAccountModal from './CreateGuardAccountModal'
 import GuardPasswordModal from './GuardPasswordModal'
-import { localScheduleToUtc, MANILA_TIME_ZONE } from '../../utils/scheduleDateTime'
+import { manilaScheduleToUtc, MANILA_TIME_ZONE, toManilaDateInputValue } from '../../utils/scheduleDateTime'
 import OperationalRequestsPanel from '../requests/OperationalRequestsPanel'
 import GuardSearchSelect from '../shared/GuardSearchSelect'
 import SearchableSelect from '../shared/SearchableSelect'
@@ -57,14 +57,34 @@ type MissionField = 'mission-name' | 'mission-date' | 'mission-start-time' | 'mi
   | 'mission-firearm' | 'mission-vehicle' | `mission-guard-${number}`
 type MissionFieldErrors = Partial<Record<MissionField, string>>
 
+interface MissionListEntry {
+  id: string
+  start_time?: string
+  end_time?: string
+  vehicle_fleet_number?: string
+  vehicle_plate_number?: string
+  driver_name?: string
+  status?: string
+}
+
+
 const SCHEDULE_PAGE_SIZE = 10
 const scheduleDetailTime = new Intl.DateTimeFormat('en-PH', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: MANILA_TIME_ZONE,
+})
+const manilaClock = new Intl.DateTimeFormat('en-PH', {
+  hour: '2-digit', minute: '2-digit', hour12: true, timeZone: MANILA_TIME_ZONE,
 })
 
 function formatScheduleDetailTime(value?: string): string {
   const time = value ? Date.parse(value) : NaN
   return Number.isFinite(time) ? scheduleDetailTime.format(time) : 'Unavailable'
+}
+
+function formatMissionTimeRange(start?: string, end?: string): string {
+  if (!start || !end || !Number.isFinite(Date.parse(start)) || !Number.isFinite(Date.parse(end))) return 'Time not recorded'
+  const sameDay = toManilaDateInputValue(start) === toManilaDateInputValue(end)
+  return `${formatScheduleDetailTime(start)} – ${sameDay ? manilaClock.format(new Date(end)) : formatScheduleDetailTime(end)}`
 }
 
 const AuditDashboard = lazy(() => import('../AuditDashboard'))
@@ -313,12 +333,13 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const schedulePageStart = (schedulePage - 1) * SCHEDULE_PAGE_SIZE
   const visibleShifts = shifts.slice(schedulePageStart, schedulePageStart + SCHEDULE_PAGE_SIZE)
   const [shiftsLoading, setShiftsLoading] = useState<boolean>(false)
-  const [missions, setMissions] = useState<any[]>([])
+  const [missions, setMissions] = useState<MissionListEntry[]>([])
   const [missionsLoading, setMissionsLoading] = useState<boolean>(false)
   const [missionStatusBusy, setMissionStatusBusy] = useState(false)
   const [missionStatusError, setMissionStatusError] = useState('')
   const [assignmentResourcesError, setAssignmentResourcesError] = useState('')
   const [pendingApprovals, setPendingApprovals] = useState<PendingApprovalUser[]>([])
+  const [approvalLoadError, setApprovalLoadError] = useState('')
   const [selectedApproval, setSelectedApproval] = useState<PendingApprovalUser | null>(null)
   const [rejectionApproval, setRejectionApproval] = useState<PendingApprovalUser | null>(null)
   const [approvalsLoading, setApprovalsLoading] = useState<boolean>(false)
@@ -538,7 +559,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const fetchMissions = async (signal?: AbortSignal) => {
     try {
       setMissionsLoading(true)
-      const data = await fetchJsonOrThrow<any>(
+      const data = await fetchJsonOrThrow<{ missions?: MissionListEntry[] }>(
         `${API_BASE_URL}/api/missions`,
         { headers: getAuthHeaders(), signal, cache: 'no-store' },
         'Failed to fetch missions',
@@ -603,11 +624,12 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
         { headers: getAuthHeaders() },
         'Failed to fetch pending approvals',
       )
-      const pendingList = Array.isArray(data) ? data : (data.users || data || [])
+      const pendingList = Array.isArray(data) ? data : data?.users
+      if (!Array.isArray(pendingList)) throw new Error('Approval response was unavailable.')
       setPendingApprovals(pendingList)
-      setError('')
+      setApprovalLoadError('')
     } catch (err) {
-      setError('Error loading pending approvals: ' + (err instanceof Error ? err.message : String(err)))
+      setApprovalLoadError(err instanceof Error ? err.message : 'Approval response was unavailable.')
     } finally {
       setApprovalsLoading(false)
     }
@@ -787,7 +809,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       setShiftsLoading(true)
       setError('')
 
-      const { startTime, endTime } = localScheduleToUtc(
+      const { startTime, endTime } = manilaScheduleToUtc(
         scheduleFormData.date,
         scheduleFormData.start_time,
         scheduleFormData.end_time,
@@ -1061,6 +1083,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
         action === 'approve' ? 'Guard Approved' : 'Guard Rejected',
         action === 'approve' ? 'Guard account approved successfully' : 'Guard account rejected successfully'
       )
+      setSelectedApproval((current) => current?.id === targetUserId ? null : current)
       await fetchPendingApprovals()
       await fetchData()
       setError('')
@@ -1079,6 +1102,36 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     setRejectionApproval(approval)
     setError('')
   }
+
+  const missionStatus = (mission: MissionListEntry) => (
+    <span className={mission.status === 'completed' ? 'soc-status-success' : isTripInProgress(mission.status) ? 'soc-status-warning' : 'soc-status-info'}>
+      {mission.status?.replace(/_/g, ' ') || 'Unknown'}
+    </span>
+  )
+  const missionAction = (mission: MissionListEntry) => {
+    const status = mission.status
+    if (status !== 'scheduled' && !isTripInProgress(status)) return null
+    return (
+      <button type="button" disabled={missionStatusBusy} className="soc-btn-primary whitespace-nowrap"
+        onClick={() => void handleMissionStatus(mission.id, status === 'scheduled' ? 'in_progress' : 'completed', status)}>
+        {status === 'scheduled' ? 'Start Mission' : 'End Mission'}
+      </button>
+    )
+  }
+
+  const approvalStatus = (registration: PendingApprovalUser) => (
+    <span className={registration.verified ? 'soc-status-warning' : 'soc-status-danger'}>
+      {registration.verified ? 'Pending approval' : 'Pending verification'}
+    </span>
+  )
+
+  const approvalActions = (registration: PendingApprovalUser, showDetails = true) => (
+    <div className="flex flex-wrap gap-2">
+      {showDetails && <button type="button" className="soc-btn-secondary" aria-haspopup="dialog" onClick={() => setSelectedApproval(registration)}>Details</button>}
+      <button type="button" className="soc-btn-primary" disabled={processingApprovalId === registration.id} onClick={() => void handleApprovalAction(registration.id, 'approve')}>Approve</button>
+      <button type="button" className="soc-btn-danger" aria-haspopup="dialog" disabled={processingApprovalId === registration.id} onClick={() => openRejectionDialog(registration)}>Reject</button>
+    </div>
+  )
 
   return (
     <>
@@ -1099,7 +1152,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       >
 
         {activeSection === 'inbox' ? (
-          <div className="p-6">
+          <div className="min-w-0">
             {isSuperadminViewer ? (
               <SuperadminInboxPanel userId={user.id} onAction={handleInboxAction} />
             ) : isAdminViewer ? (
@@ -1289,7 +1342,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
               ) : null}
               {filteredUsers.length > 0 ? (
                 <div className="soc-scroll-area flex-1 min-h-0 overflow-auto">
-                  <table className="hidden w-full min-w-[980px] md:table">
+                  <table className="hidden w-full min-w-[980px] xl:table">
                     <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
                       <tr>
                         {canManageUsers ? <th className="px-4 py-3.5 text-left">
@@ -1412,7 +1465,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                       })}
                     </tbody>
                   </table>
-                  <div className="space-y-3 p-4 md:hidden">
+                  <div className="space-y-3 p-4 xl:hidden">
                     {pagedUsers.map((u: User) => {
                       const derivedStatus = userStatusById.get(u.id) || 'inactive'
                       const rowSelected = selectedUserIds.includes(u.id)
@@ -1540,70 +1593,63 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 columns={5}
               />
             ) : (
-              <section className="w-full table-glass rounded p-4 md:p-5">
-                <h2 className="text-2xl font-bold text-text-primary mb-6">Pending Guard Registrations</h2>
-                <div className="overflow-auto">
-                  <table className="w-full border-collapse min-w-[640px]">
-                    <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
-                      <tr>
-                        <th className="px-4 py-3.5 text-left">Guard Name</th>
-                        <th className="px-4 py-3.5 text-left">Requested Role</th>
-                        <th className="px-4 py-3.5 text-left">Submitted Date</th>
-                        <th className="px-4 py-3.5 text-left">Status</th>
-                        <th className="px-4 py-3.5 text-left">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pendingApprovals.length === 0 ? (
-                        <tr>
-                          <td className="px-4 py-10 text-center" colSpan={5}>
-                            <EmptyState icon={ClipboardX} title="No pending approvals" subtitle="All guard registrations have been processed" />
-                          </td>
-                        </tr>
-                      ) : (
-                        pendingApprovals.map((pendingUser) => (
-                          <tr key={pendingUser.id} className="border-b border-border-subtle/80 transition-colors hover:bg-surface-hover/50">
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                              <div className="font-medium">{pendingUser.full_name || pendingUser.username}</div>
-                              <div className="text-xs text-text-tertiary">{pendingUser.email}</div>
-                            </td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary uppercase">{normalizeRole(pendingUser.role)}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(pendingUser.created_at).toLocaleString()}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                              <span className={`soc-chip ${pendingUser.verified ? 'status-bar-warning text-warning-text' : 'status-bar-critical text-danger-text'}`}>
-                                {pendingUser.verified ? 'Pending Approval' : 'Pending Verification'}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  onClick={() => setSelectedApproval(pendingUser)}
-                                  className="soc-btn soc-btn-neutral"
-                                >
-                                  Details
-                                </button>
-                                <button
-                                  onClick={() => handleApprovalAction(pendingUser.id, 'approve')}
-                                  disabled={processingApprovalId === pendingUser.id}
-                                  className="soc-btn soc-btn-success disabled:opacity-60"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  onClick={() => openRejectionDialog(pendingUser)}
-                                  disabled={processingApprovalId === pendingUser.id}
-                                  className="soc-btn soc-btn-danger disabled:opacity-60"
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+              <section className="command-panel soc-panel-pad" aria-labelledby="approval-list-title">
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 id="approval-list-title" className="soc-section-title">Pending Guard Registrations</h2>
+                  {!approvalLoadError && <p className="text-sm tabular-nums text-text-secondary">{pendingApprovals.length} waiting</p>}
                 </div>
+                {approvalLoadError && (
+                  <div className="mb-3 rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
+                    <p role="alert">Approvals could not refresh. {approvalLoadError}</p>
+                    <button type="button" onClick={() => void fetchPendingApprovals()} className="soc-btn-secondary mt-2">Retry approvals</button>
+                  </div>
+                )}
+                {pendingApprovals.length === 0 ? (
+                  !approvalLoadError && <EmptyState icon={ClipboardX} title="No pending approvals" subtitle="New guard registrations will appear here." />
+                ) : (
+                  <>
+                    <ul className="space-y-2 lg:hidden">
+                      {pendingApprovals.map((registration) => (
+                        <li key={registration.id} className="space-y-3 rounded-lg border border-border p-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="break-words font-semibold text-text-primary">{registration.full_name || registration.username}</h3>
+                              <p className="break-all text-xs text-text-secondary">{registration.email}</p>
+                            </div>
+                            {approvalStatus(registration)}
+                          </div>
+                          <p className="text-sm text-text-secondary"><span className="capitalize">{normalizeRole(registration.role)}</span> ? {new Date(registration.created_at).toLocaleString([], { timeZone: MANILA_TIME_ZONE })}</p>
+                          {approvalActions(registration)}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="hidden overflow-x-auto lg:block">
+                      <table className="w-full border-collapse">
+                        <thead className="h-11 border-b border-border-subtle bg-surface-elevated text-xs font-semibold uppercase tracking-wider text-text-tertiary">
+                          <tr>
+                            {['Guard Name', 'Requested Role', 'Submitted (Manila)', 'Status', 'Actions'].map((label) => (
+                              <th key={label} scope="col" className="px-3 py-2.5 text-left">{label}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pendingApprovals.map((registration) => (
+                            <tr key={registration.id} className="border-b border-border-subtle text-sm text-text-primary hover:bg-surface-hover">
+                              <td className="px-3 py-3">
+                                <div className="break-words font-medium">{registration.full_name || registration.username}</div>
+                                <div className="break-all text-xs text-text-secondary">{registration.email}</div>
+                              </td>
+                              <td className="px-3 py-3 capitalize">{normalizeRole(registration.role)}</td>
+                              <td className="px-3 py-3 tabular-nums">{new Date(registration.created_at).toLocaleString([], { timeZone: MANILA_TIME_ZONE })}</td>
+                              <td className="px-3 py-3">{approvalStatus(registration)}</td>
+                              <td className="px-3 py-3">{approvalActions(registration)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
               </section>
             )}
           </div>
@@ -1640,8 +1686,8 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                     </button>
                   </div>
                   {shifts.length > 0 ? (
-                  <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-auto">
-                    <ul className="divide-y divide-border-subtle lg:hidden" aria-label="Guard schedules">
+                  <div className="flex-1 min-h-0 overflow-y-auto xl:overflow-auto">
+                    <ul className="divide-y divide-border-subtle xl:hidden" aria-label="Guard schedules">
                       {visibleShifts.map((shift) => (
                         <li key={shift.id} className="space-y-2 px-4 py-3">
                           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1673,7 +1719,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                         </li>
                       ))}
                     </ul>
-                    <div className="hidden lg:block">
+                    <div className="hidden xl:block">
                     <table className="w-full border-collapse min-w-[600px]">
                       <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
                         <tr>
@@ -1695,8 +1741,8 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                             </td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.client_site}</td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.start_time ? new Date(shift.start_time).toLocaleDateString([], { timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.start_time ? new Date(shift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.end_time ? new Date(shift.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
+                            <td className="px-4 py-3.5 align-middle whitespace-nowrap tabular-nums text-sm text-text-primary">{shift.start_time ? new Date(shift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
+                            <td className="px-4 py-3.5 align-middle whitespace-nowrap tabular-nums text-sm text-text-primary">{shift.end_time ? new Date(shift.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
                               <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${shiftStatusTone(shift.status ?? 'scheduled')}`}>
                                 {shiftStatusLabel(shift.status ?? 'scheduled')}
@@ -1742,7 +1788,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 open={showAddScheduleForm}
                 onClose={() => setShowAddScheduleForm(false)}
                 title="Add New Schedule"
-                subtitle="Assign a guard shift to a client site"
+                subtitle="Assign a guard shift to a client site. All times are Philippine time."
                 size="lg"
               >
                 {error && (
@@ -1853,8 +1899,8 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
               <a href="#mission-assignment" className="soc-btn soc-btn-neutral min-h-11">Assign mission</a>
               <a href="#mission-history" className="soc-btn soc-btn-neutral min-h-11">View mission history</a>
             </nav>
-            <section id="mission-assignment" tabIndex={-1} aria-labelledby="mission-assignment-heading" className="mb-6 w-full scroll-mt-4 rounded table-glass p-4 sm:p-6 md:p-8">
-              <h2 id="mission-assignment-heading" className="mb-6 text-2xl font-bold text-text-primary">Assign New Mission</h2>
+            <section id="mission-assignment" tabIndex={-1} aria-labelledby="mission-assignment-heading" className="command-panel soc-panel-pad mb-4 scroll-mt-4">
+              <h2 id="mission-assignment-heading" className="soc-section-title mb-3">Assign New Mission</h2>
               {error && (
                 <div className="mb-4 p-3 bg-danger-bg border border-danger-border text-danger-text rounded text-sm">
                   {error}
@@ -2065,7 +2111,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   <button
                     type="submit"
                     disabled={missionsLoading || missionStatusBusy || Boolean(assignmentResourcesError)}
-                    className="soc-btn-primary w-full min-h-12 gap-2 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="soc-btn-primary w-full min-h-12 sm:w-auto"
                   >
                     <Target size={18} aria-hidden="true" />
                     {missionsLoading ? 'Assigning Mission...' : 'Assign Mission'}
@@ -2074,9 +2120,9 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
               </form>
             </section>
 
-            <section id="mission-history" tabIndex={-1} aria-labelledby="mission-history-heading" className="w-full scroll-mt-4 rounded table-glass p-4 sm:p-6 md:p-8">
+            <section id="mission-history" tabIndex={-1} aria-labelledby="mission-history-heading" className="command-panel soc-panel-pad scroll-mt-4">
               <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-                <h2 id="mission-history-heading" className="text-2xl font-bold text-text-primary">Mission History</h2>
+                <h2 id="mission-history-heading" className="soc-section-title">Mission History</h2>
                 <a href="#mission-assignment" className="soc-btn soc-btn-neutral min-h-11">Back to assignment</a>
               </div>
               {missionStatusError && (
@@ -2096,59 +2142,45 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   columns={6}
                 />
               ) : missions.length > 0 ? (
-                <div className="overflow-auto">
-                  <table className="w-full border-collapse min-w-[600px]">
-                    <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
-                      <tr>
-                        <th className="px-4 py-3.5 text-left">Date</th>
-                        <th className="px-4 py-3.5 text-left">Time (Manila)</th>
-                        <th className="px-4 py-3.5 text-left">Vehicle</th>
-                        <th className="px-4 py-3.5 text-left">Driver</th>
-                        <th className="px-4 py-3.5 text-left">Status</th>
-                        <th className="px-4 py-3.5 text-left">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {missions.map((mission: any) => (
-                        <tr key={mission.id} className="border-b border-border-subtle/80 transition-colors hover:bg-surface-hover/50">
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{mission.start_time ? new Date(mission.start_time).toLocaleDateString('en-PH', { timeZone: MANILA_TIME_ZONE }) : 'N/A'}</td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                            {mission.start_time && mission.end_time 
-                              ? `${new Date(mission.start_time).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE })} - ${new Date(mission.end_time).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE })}`
-                              : 'N/A'}
-                          </td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                            {formatVehicleIdentifier(mission.vehicle_fleet_number, mission.vehicle_plate_number) || 'N/A'}
-                          </td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{mission.driver_name || 'N/A'}</td>
-                          <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                            <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
-                              mission.status === 'completed' ? 'border-(--color-success-border) bg-(--color-success-bg) text-(--color-success-text)' :
-                              mission.status === 'scheduled' ? 'border-(--color-info-border) bg-(--color-info-bg) text-(--color-info-text)' :
-                              isTripInProgress(mission.status) ? 'border-(--color-warning-border) bg-(--color-warning-bg) text-(--color-warning-text)' :
-                              'border-(--color-border-elevated) bg-(--color-surface-elevated) text-text-secondary'
-                            }`}>
-                              {mission.status?.replaceAll('_', ' ') || 'unknown'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3.5 align-middle">
-                            {mission.status === 'scheduled' ? (
-                              <button type="button" className="soc-btn soc-btn-primary min-h-11 whitespace-nowrap" disabled={missionStatusBusy}
-                                onClick={() => void handleMissionStatus(mission.id, 'in_progress', 'scheduled')}>
-                                Start Mission
-                              </button>
-                            ) : isTripInProgress(mission.status) ? (
-                              <button type="button" className="soc-btn soc-btn-success min-h-11 whitespace-nowrap" disabled={missionStatusBusy}
-                                onClick={() => void handleMissionStatus(mission.id, 'completed', mission.status)}>
-                                End Mission
-                              </button>
-                            ) : null}
-                          </td>
+                <>
+                  <ul className="space-y-2 lg:hidden">
+                    {missions.map((mission) => (
+                      <li key={mission.id} className="space-y-2 rounded-lg border border-border p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <p className="font-semibold text-text-primary">{formatVehicleIdentifier(mission.vehicle_fleet_number, mission.vehicle_plate_number) || 'Vehicle not recorded'}</p>
+                          {missionStatus(mission)}
+                        </div>
+                        <p className="text-sm text-text-secondary">Driver: {mission.driver_name || 'Not recorded'}</p>
+                        <p className="text-sm tabular-nums text-text-secondary">
+                          {formatMissionTimeRange(mission.start_time, mission.end_time)} Philippine time
+                        </p>
+                        {missionAction(mission)}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="hidden overflow-x-auto lg:block">
+                    <table className="w-full border-collapse">
+                      <thead className="h-11 border-b border-border-subtle bg-surface-elevated text-xs font-semibold uppercase tracking-wider text-text-tertiary">
+                        <tr>
+                          {['Time (Manila)', 'Vehicle', 'Driver', 'Status', 'Action'].map((label) => (
+                            <th key={label} scope="col" className="px-3 py-2.5 text-left">{label}</th>
+                          ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {missions.map((mission) => (
+                          <tr key={mission.id} className="border-b border-border-subtle text-sm text-text-primary hover:bg-surface-hover">
+                            <td className="px-3 py-3 tabular-nums">{formatMissionTimeRange(mission.start_time, mission.end_time)}</td>
+                            <td className="px-3 py-3">{formatVehicleIdentifier(mission.vehicle_fleet_number, mission.vehicle_plate_number) || 'Not recorded'}</td>
+                            <td className="px-3 py-3">{mission.driver_name || 'Not recorded'}</td>
+                            <td className="px-3 py-3">{missionStatus(mission)}</td>
+                            <td className="px-3 py-3">{missionAction(mission)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               ) : (
                 <EmptyState icon={Target} title="No missions found" subtitle="Missions will appear here once assigned" />
               )}
@@ -2238,49 +2270,27 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
           />
         )}
 
-        {selectedApproval && (
-          <div className="fixed inset-0 z-[95] flex">
-            <button
-              className="h-full flex-1 bg-black/45 backdrop-blur-[1px]"
-              onClick={() => setSelectedApproval(null)}
-              aria-label="Close approval details"
-            />
-            <aside className="soc-modal-surface soc-scroll-area h-full w-full max-w-md overflow-y-auto bg-surface p-6 shadow-2xl">
-              <h3 className="text-xl font-bold text-text-primary">Approval Details</h3>
-              <p className="mt-1 text-sm text-text-secondary">Review applicant profile before approval.</p>
-
-              <div className="mt-4 space-y-3 rounded border border-border-subtle bg-background p-4 text-sm">
-                <p><span className="font-semibold">Name:</span> {selectedApproval.full_name || selectedApproval.username}</p>
-                <p><span className="font-semibold">Email:</span> {selectedApproval.email}</p>
-                <p><span className="font-semibold">Phone:</span> {selectedApproval.phone_number || '-'}</p>
-                <p><span className="font-semibold">License:</span> {selectedApproval.license_number || '-'}</p>
-                <p><span className="font-semibold">License Expiry:</span> {selectedApproval.license_expiry_date ? new Date(selectedApproval.license_expiry_date).toLocaleDateString() : '-'}</p>
-                <p><span className="font-semibold">Submitted:</span> {new Date(selectedApproval.created_at).toLocaleString()}</p>
-              </div>
-
-              <div className="mt-5 flex gap-2">
-                <button
-                  onClick={() => handleApprovalAction(selectedApproval.id, 'approve')}
-                  className="soc-btn soc-btn-success"
-                >
-                  Approve
-                </button>
-                <button
-                  onClick={() => openRejectionDialog(selectedApproval)}
-                  className="soc-btn soc-btn-danger"
-                >
-                  Reject
-                </button>
-                <button
-                  onClick={() => setSelectedApproval(null)}
-                  className="soc-btn soc-btn-neutral"
-                >
-                  Close
-                </button>
-              </div>
-            </aside>
-          </div>
-        )}
+        <SentinelModal
+          open={selectedApproval !== null}
+          onClose={() => setSelectedApproval(null)}
+          title="Approval Details"
+          subtitle={selectedApproval?.full_name || selectedApproval?.username}
+          closeDisabled={selectedApproval?.id === processingApprovalId}
+        >
+          {selectedApproval && (
+            <div className="space-y-4">
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div className="min-w-0"><dt className="text-text-secondary">Email</dt><dd className="break-all font-medium text-text-primary">{selectedApproval.email}</dd></div>
+                <div><dt className="text-text-secondary">Phone</dt><dd className="font-medium text-text-primary">{selectedApproval.phone_number || 'Not recorded'}</dd></div>
+                <div><dt className="text-text-secondary">License</dt><dd className="font-medium text-text-primary">{selectedApproval.license_number || 'Not recorded'}</dd></div>
+                <div><dt className="text-text-secondary">License expiry</dt><dd className="font-medium text-text-primary">{selectedApproval.license_expiry_date ? new Date(selectedApproval.license_expiry_date).toLocaleDateString() : 'Not recorded'}</dd></div>
+                <div><dt className="text-text-secondary">Submitted (Manila)</dt><dd className="font-medium text-text-primary">{new Date(selectedApproval.created_at).toLocaleString([], { timeZone: MANILA_TIME_ZONE })}</dd></div>
+              </dl>
+              {error && <p role="alert" className="soc-alert-error p-3 text-sm">{error}</p>}
+              {approvalActions(selectedApproval, false)}
+            </div>
+          )}
+        </SentinelModal>
 
         <CreateGuardAccountModal
           isOpen={createGuardModalOpen}

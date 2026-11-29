@@ -33,7 +33,7 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   const incidents = page.getByRole('button', { name: 'Incidents readings' })
   const tooltip = page.getByRole('tooltip')
 
-  for (const [trigger, label] of [[system, '5 / 5 services online'], [threat, '0 active alerts'], [incidents, '52 active incidents']] as const) {
+  for (const [trigger, label] of [[system, '3 / 3 services online'], [threat, '0 active alerts'], [incidents, '52 active incidents']] as const) {
     await trigger.hover()
     await expect(tooltip).toContainText(label)
     await expect(trigger.locator('polyline')).toHaveCount(0)
@@ -47,9 +47,9 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   }
 
   await system.locator('svg').hover({ position: { x: 90, y: 10 } })
-  await expect(tooltip).toContainText('3 / 5 services online')
+  await expect(tooltip).toContainText('2 / 3 services online')
   await system.locator('svg').hover({ position: { x: 4, y: 10 } })
-  await expect(tooltip).toContainText('5 / 5 services online')
+  await expect(tooltip).toContainText('3 / 3 services online')
   await tooltip.hover()
   await expect(tooltip).toBeVisible()
   await page.keyboard.press('Escape')
@@ -74,4 +74,55 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   await expect(tooltip).toContainText('1 active incident')
   await expect(tooltip).toBeInViewport()
   await page.screenshot({ path: testInfo.outputPath('mobile.png') })
+})
+
+test('command triage distinguishes urgent incidents, service health, and missing data', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'fixture-token')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'viewer', role: 'supervisor', username: 'Fixture Supervisor', legalConsentAccepted: true,
+    }))
+  })
+  let incidentStatus = 'open'
+  let unavailable = false
+  await page.route('**/api/**', (route) => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname === '/api/health/system') {
+      return route.fulfill({ json: { services: { database: 'up', api: 'up', websocket: { status: 'up' } } } })
+    }
+    if (pathname === '/api/incidents/active') {
+      if (unavailable) return route.fulfill({ status: 503, json: { error: 'Incident feed unavailable' } })
+      return route.fulfill({ json: { total: 1, incidents: [{
+        id: 'fixture-incident', title: 'Fixture urgent incident', description: 'Audit fixture', location: 'Fixture post',
+        reported_by: 'fixture-guard', status: incidentStatus, priority: 'critical', created_at: new Date().toISOString(),
+      }] } })
+    }
+    if (pathname === '/api/incidents/fixture-incident/status') {
+      expect(route.request().method()).toBe('PATCH')
+      incidentStatus = route.request().postDataJSON().status
+      return route.fulfill({ json: {} })
+    }
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/dashboard')
+  const urgent = page.getByRole('region', { name: 'Command action queue' })
+    .getByRole('region', { name: 'Incident alert feed' })
+  const acknowledge = urgent.getByRole('button', { name: 'Acknowledge Fixture urgent incident' })
+  const resolve = urgent.getByRole('button', { name: 'Resolve Fixture urgent incident' })
+  await expect(acknowledge).toHaveClass(/soc-btn-primary/)
+  await expect(resolve).toHaveClass(/soc-btn-secondary/)
+  await expect(page.getByText('Threat High', { exact: true })).toBeVisible()
+  const health = page.getByRole('status', { name: 'Global system status' })
+  await expect(health).toContainText(/Service health:.*operational/i)
+  await page.screenshot({ path: testInfo.outputPath('command-triage-mobile.png') })
+
+  await acknowledge.click()
+  await expect(acknowledge).toBeDisabled()
+  await expect(resolve).toHaveClass(/soc-btn-primary/)
+  unavailable = true
+  await page.reload()
+  await expect(health).toContainText(/Incidents\s*Unavailable/i)
+  await expect(page.getByText('Threat Unavailable', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('command-unavailable-mobile.png') })
 })

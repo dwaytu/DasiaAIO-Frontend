@@ -86,6 +86,32 @@ async function fulfillJson(route: Route, body: unknown) {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
 }
 
+test('analytics keeps the displayed reporting period tied to loaded data', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 })
+  await installSession(page)
+  let failShortReport = true
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname !== '/api/analytics') return fulfillJson(route, [])
+    if (url.searchParams.get('days') === '7' && failShortReport) {
+      return route.fulfill({ status: 503, json: { error: 'Fixture report unavailable' } })
+    }
+    return fulfillJson(route, analyticsResponse)
+  })
+
+  await page.goto('/analytics')
+  const print = page.getByRole('button', { name: 'Print analytics report' })
+  await expect(print).toBeEnabled()
+  await page.getByLabel('Reporting period').selectOption('7')
+  await expect(print).toBeDisabled()
+  await expect(page.getByText(/Showing the last 30-day report/)).toBeVisible()
+  failShortReport = false
+  await page.getByRole('button', { name: 'Retry now' }).click()
+  await expect(print).toBeEnabled()
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.locator('.analytics-print-heading')).toContainText('Period: last 7 days')
+})
+
 test('analytics print view keeps report content compact and readable', async ({ page }) => {
   await installSession(page)
   await page.route('**/api/**', async (route) => {
@@ -138,7 +164,9 @@ test('DTR print view identifies the report and excludes internal guard UUIDs', a
 
   await page.goto('/dtr')
   await expect(page.getByRole('table')).toBeVisible()
-  await expect(page.getByText('9d8b8278-c60e-64322-a275-cc3af019e4bb')).toBeVisible()
+  await expect(page.getByRole('table').getByText('9d8b8278-c60e-64322-a275-cc3af019e4bb')).toBeVisible()
+  const columnsFit = await page.locator('.dtr-print-table-wrap').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)
+  expect(columnsFit).toBe(true)
 
   await page.emulateMedia({ media: 'print' })
 
@@ -146,4 +174,5 @@ test('DTR print view identifies the report and excludes internal guard UUIDs', a
   await expect(page.getByText('Daily Time Record').last()).toBeVisible()
   await expect(page.locator('.dtr-print-guard-id')).toBeHidden()
   await expect(page.getByRole('table')).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible()
 })

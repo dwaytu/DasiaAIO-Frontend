@@ -126,7 +126,7 @@ test('the allocation register explains why historical records do not imply new i
   await expect(page.getByText('No guards currently meet the issuance requirements.', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Allocate firearm' })).toBeDisabled()
   await page.getByLabel('Filter allocations by status').selectOption('imported')
-  await expect(page.getByText('Import record', { exact: true })).toHaveCount(2)
+  await expect(page.getByRole('list', { name: 'Allocation register' }).getByText('Import record', { exact: true })).toHaveCount(2)
 })
 
 test('a qualified fixture guard can select an inert training asset and confirm in isolation', async ({ page }) => {
@@ -151,7 +151,8 @@ test('a qualified fixture guard can select an inert training asset and confirm i
   await page.goto('/allocation')
   await page.getByRole('button', { name: 'Allocate firearm' }).click()
   const form = page.getByRole('dialog', { name: 'Allocate firearm' })
-  await form.getByLabel('Eligible guard').selectOption('fixture-qualified')
+  await form.getByRole('combobox', { name: 'Eligible guard' }).fill('Fixture qualified')
+  await form.getByRole('option', { name: /Fixture qualified guard/ }).click()
   await form.getByLabel('Available firearm').selectOption('fixture-inert')
   await form.getByRole('button', { name: 'Allocate firearm' }).click()
   await expect(page.getByText('Firearm allocated successfully.')).toBeVisible()

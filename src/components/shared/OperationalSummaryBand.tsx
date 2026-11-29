@@ -27,21 +27,21 @@ const toneStyles: Record<SummaryTone, { icon: string }> = {
 
 const OperationalSummaryBand: FC<OperationalSummaryBandProps> = ({ items }) => {
   return (
-    <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Operational summary">
+    <section className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:gap-3 lg:grid-cols-4" aria-label="Operational summary">
       {items.map((item) => {
         const style = toneStyles[item.tone || 'neutral']
         const Icon = item.icon
 
-        const cardClass = 'rounded-lg border border-border-subtle bg-surface p-4 shadow-sm transition-all hover:shadow-md'
+        const cardClass = 'command-panel min-w-0 p-3 sm:p-4'
         const content = (
             <span className="flex items-start justify-between gap-3">
               <span className="min-w-0 flex-1">
                 <span className="block text-xs font-semibold uppercase tracking-wider text-text-tertiary">{item.label}</span>
-                <span className="mt-2 block text-2xl font-bold tracking-tight text-text-primary">{item.value}</span>
+                <span className="mt-1 block text-xl font-bold tabular-nums text-text-primary sm:text-2xl">{item.value}</span>
                 {item.detail ? <span className="mt-1 block text-xs text-text-secondary">{item.detail}</span> : null}
               </span>
               {Icon ? (
-                <span className={`inline-flex shrink-0 rounded-md p-2 ${style.icon}`}>
+                <span className={`hidden shrink-0 rounded-md p-2 sm:inline-flex ${style.icon}`}>
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
               ) : null}

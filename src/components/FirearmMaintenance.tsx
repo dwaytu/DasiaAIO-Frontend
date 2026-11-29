@@ -7,6 +7,7 @@ import OperationalShell from './layout/OperationalShell'
 import { getSidebarNav } from '../config/navigation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
 import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import CompactRecord from './shared/CompactRecord'
 import { ROUTES, VEHICLE_MAINTENANCE_URL } from '../router/routes'
 import { formatVehicleIdentifier } from '../utils/vehicleIdentifier'
 import type { User } from '../context/AuthContext'
@@ -215,6 +216,8 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
   const [success, setSuccess] = useState('')
   const scheduleAssetInput = useRef<HTMLSelectElement>(null)
   const completionHeading = useRef<HTMLHeadingElement>(null)
+  const completionTrigger = useRef<HTMLButtonElement | null>(null)
+  const recordsHeading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     if (showScheduleForm) scheduleAssetInput.current?.focus()
@@ -332,7 +335,8 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
     }
   }
 
-  const openCompletionForm = (maintenance: Maintenance) => {
+  const openCompletionForm = (maintenance: Maintenance, trigger: HTMLButtonElement) => {
+    completionTrigger.current = trigger
     setError('')
     setSuccess('')
     setCompletionTarget(maintenance)
@@ -364,12 +368,30 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
       setCompletionForm(EMPTY_COMPLETION)
       setSuccess(showVehicles ? 'Armored car maintenance completed.' : 'Firearm maintenance completed and the firearm is available again.')
       await loadData()
+      recordsHeading.current?.focus()
     } catch (err) {
       setError(err instanceof Error ? err.message : `Unable to complete ${assetName} maintenance`)
     } finally {
       setSubmitting(null)
     }
   }
+
+  const maintenanceTypeLabel = (maintenance: Maintenance) => showVehicles
+    ? VEHICLE_MAINTENANCE_TYPES[maintenance.maintenanceType as keyof typeof VEHICLE_MAINTENANCE_TYPES] ?? maintenance.maintenanceType
+    : maintenance.maintenanceType
+
+  const maintenanceStatus = (maintenance: Maintenance) => (
+    <span className={`inline-block rounded px-2 py-1 text-xs font-semibold uppercase ${getStatusBadgeColor(maintenance.status)}`}>
+      {maintenance.status.replace('_', ' ')}
+    </span>
+  )
+
+  const completeAction = (maintenance: Maintenance) => canCompleteRecord(maintenance.status) ? (
+    <button type="button" disabled={!dataAvailable || submitting !== null} onClick={(event) => openCompletionForm(maintenance, event.currentTarget)}
+      className="soc-btn-secondary min-h-11" title="Complete maintenance">
+      <CheckCircle2 size={15} aria-hidden="true" /> Complete
+    </button>
+  ) : null
 
   if (loading && maintenances.length === 0) {
     return <p role="status" className="p-4 text-center text-text-secondary md:p-8">Loading {assetName} maintenance records…</p>
@@ -395,7 +417,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
             <button type="button" onClick={() => void loadData()} className="soc-btn inline-flex min-h-10 items-center gap-2 px-3" title="Refresh maintenance records">
               <RefreshCw size={16} aria-hidden="true" /> Refresh
             </button>
-            <button type="button" onClick={() => setShowScheduleForm((value) => !value)} disabled={!dataAvailable || submitting !== null} className="soc-btn-primary inline-flex min-h-10 items-center gap-2 px-3" title={`Schedule ${assetName} maintenance`}>
+            <button type="button" onClick={() => setShowScheduleForm((value) => !value)} disabled={!dataAvailable || submitting !== null} aria-expanded={showScheduleForm} className={showScheduleForm ? 'soc-btn-secondary' : 'soc-btn-primary'} title={`Schedule ${assetName} maintenance`}>
               {showScheduleForm ? <X size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
               {showScheduleForm ? 'Close form' : 'Schedule maintenance'}
             </button>
@@ -511,7 +533,10 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
               <p className="soc-kicker">COMPLETE RECORD</p>
               <h3 ref={completionHeading} tabIndex={-1} className="text-lg font-bold text-text-primary">Complete maintenance for {assetLabel(completionTarget.assetId)}</h3>
             </div>
-            <button type="button" onClick={() => setCompletionTarget(null)} className="soc-btn inline-flex min-h-10 items-center gap-2 px-3" title="Cancel completion">
+            <button type="button" disabled={submitting !== null} onClick={() => {
+              setCompletionTarget(null)
+              completionTrigger.current?.focus()
+            }} className="soc-btn-secondary" title="Cancel completion">
               <X size={16} aria-hidden="true" /> Cancel
             </button>
           </div>
@@ -543,37 +568,46 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
         <div className="mb-4 flex items-center gap-3">
           <ClipboardCheck size={18} className="text-info-text" aria-hidden="true" />
           <div>
-            <h3 className="text-lg font-bold text-text-primary">Maintenance records{dataAvailable ? ` (${maintenances.length})` : ''}</h3>
-            <p className="text-sm text-text-secondary">Pending records can be completed from this table.</p>
+            <h3 ref={recordsHeading} tabIndex={-1} className="text-lg font-bold text-text-primary">Maintenance records{dataAvailable ? ` (${maintenances.length})` : ''}</h3>
+            <p className="text-sm text-text-secondary">Open records can be completed here.</p>
           </div>
         </div>
         {maintenances.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] border-collapse text-sm">
+          <>
+          <ul className="space-y-2 xl:hidden" aria-label="Maintenance records">
+            {maintenances.map((maintenance) => (
+              <CompactRecord key={maintenance.id} title={assetLabel(maintenance.assetId)} status={maintenanceStatus(maintenance)} fields={[
+                { label: 'Type', value: maintenanceTypeLabel(maintenance) },
+                { label: 'Scheduled', value: formatDate(maintenance.scheduledDate) },
+              ]} actions={completeAction(maintenance)}>
+                <p className="wrap-anywhere text-sm text-text-secondary">{maintenance.description}</p>
+              </CompactRecord>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto xl:block">
+            <table className="w-full border-collapse text-sm">
               <thead className="thead-glass">
                 <tr>
                   {[assetHeading, 'Type', 'Scheduled', 'Status', 'Description', 'Actions'].map((heading) => <th key={heading} scope="col" className="border-b-2 border-border px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-text-secondary">{heading}</th>)}
                 </tr>
               </thead>
               <tbody>
-                {maintenances.map((maintenance) => {
-                  const canComplete = canCompleteRecord(maintenance.status)
-                  return (
+                {maintenances.map((maintenance) => (
                     <tr key={maintenance.id} className="border-b border-border hover:bg-surface-hover">
                       <td className="px-3 py-3 font-semibold text-text-primary">{assetLabel(maintenance.assetId)}</td>
-                      <td className="px-3 py-3 text-text-primary">{showVehicles ? VEHICLE_MAINTENANCE_TYPES[maintenance.maintenanceType as keyof typeof VEHICLE_MAINTENANCE_TYPES] ?? maintenance.maintenanceType : maintenance.maintenanceType}</td>
+                      <td className="px-3 py-3 text-text-primary">{maintenanceTypeLabel(maintenance)}</td>
                       <td className="px-3 py-3 text-text-primary">{formatDate(maintenance.scheduledDate)}</td>
-                      <td className="px-3 py-3"><span className={`inline-block rounded px-2 py-1 text-xs font-semibold uppercase ${getStatusBadgeColor(maintenance.status)}`}>{maintenance.status.replace('_', ' ')}</span></td>
-                      <td className="max-w-[28rem] px-3 py-3 text-text-secondary">{maintenance.description}</td>
+                      <td className="px-3 py-3">{maintenanceStatus(maintenance)}</td>
+                      <td className="max-w-[28rem] px-3 py-3 wrap-anywhere text-text-secondary">{maintenance.description}</td>
                       <td className="px-3 py-3 text-right">
-                        {canComplete && <button type="button" onClick={() => openCompletionForm(maintenance)} className="soc-btn inline-flex min-h-10 items-center gap-2 px-3 text-xs" title="Complete maintenance"><CheckCircle2 size={15} aria-hidden="true" /> Complete</button>}
+                        {completeAction(maintenance)}
                       </td>
                     </tr>
-                  )
-                })}
+                ))}
               </tbody>
             </table>
           </div>
+          </>
         ) : <p className="py-8 text-center text-text-secondary">{dataAvailable ? `No ${assetName} maintenance records found.` : 'Maintenance records are unavailable.'}</p>}
       </section>
     </>

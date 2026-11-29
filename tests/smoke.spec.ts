@@ -19,12 +19,15 @@ async function login(page: Page) {
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', { name: /login/i }).click()
 
-    await page.waitForTimeout(800)
+    const loginError = page.locator('.soc-auth-alert-error')
+    await Promise.race([
+      page.waitForURL((url) => url.pathname !== '/login', { timeout: 15_000 }),
+      loginError.waitFor({ state: 'visible', timeout: 15_000 }),
+    ])
     if (!page.url().includes('/login')) {
       return
     }
 
-    const loginError = page.locator('.soc-auth-alert-error')
     if (await loginError.isVisible().catch(() => false)) {
       const errorText = ((await loginError.textContent()) || '').trim()
       const waitMatch = errorText.match(/try again in\s+(\d+)\s+second/i)

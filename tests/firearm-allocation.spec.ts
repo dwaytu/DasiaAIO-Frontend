@@ -98,18 +98,22 @@ test('issues and returns a firearm through the saved allocation register', async
   await guardPicker.press('Enter')
   await allocate.click()
 
-  const row = table.getByRole('row', { name: /Fixture Guard/ })
+  const mobileRegister = page.getByRole('list', { name: 'Allocation register' })
+  const row = mobileRegister.getByRole('listitem').filter({ hasText: 'Fixture Guard' })
   await expect(row.getByText('Active', { exact: true })).toBeVisible()
   await page.reload()
   await expect(row.getByText('Active', { exact: true })).toBeVisible()
 
-  await row.getByRole('button', { name: 'Return', exact: true }).click()
+  const returnAction = row.getByRole('button', { name: 'Return', exact: true })
+  await returnAction.click({ trial: true })
+  await page.screenshot({ path: test.info().outputPath('allocation-mobile.png') })
+  await returnAction.click()
   const returnDialog = page.getByRole('dialog', { name: 'Return firearm' })
   await returnDialog.getByRole('button', { name: 'Return firearm', exact: true }).click()
   await expect(row.getByText('Returned', { exact: true })).toBeVisible()
   await page.reload()
   await expect(row.getByText('Returned', { exact: true })).toBeVisible()
-  await expect(table.getByText('Saved Fixture')).toBeVisible()
+  await expect(mobileRegister.getByText('Saved Fixture')).toBeVisible()
   expect(custodyWrites).toEqual([
     { path: '/api/firearm-allocation/issue', method: 'POST', body: { guardId: guard.id, firearmId: firearm.id } },
     { path: '/api/firearm-allocation/return', method: 'POST', body: { allocationId } },

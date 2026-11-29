@@ -111,4 +111,21 @@ describe('PanicButton', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/session expired/i)
     expect(mockedEnqueueOfflineAction).not.toHaveBeenCalled()
   })
+
+  it('sends without coordinates when the location provider stalls', async () => {
+    jest.useFakeTimers()
+    try {
+      mockedResolveLocationWithFallback.mockImplementationOnce(() => new Promise(() => {}))
+      render(<PanicButton userId="guard-1" userDisplayName="Guard One" />)
+      fireEvent.pointerDown(screen.getByRole('button', { name: /emergency sos/i }))
+      await act(async () => { jest.advanceTimersByTime(1200) })
+      expect(mockedFetchJsonOrThrow).not.toHaveBeenCalled()
+      await act(async () => { jest.advanceTimersByTime(4000) })
+      expect(mockedFetchJsonOrThrow).toHaveBeenCalledTimes(1)
+      const request = mockedFetchJsonOrThrow.mock.calls[0][1] as RequestInit
+      expect(JSON.parse(String(request.body))).toMatchObject({ location: 'Location unavailable', priority: 'critical' })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })

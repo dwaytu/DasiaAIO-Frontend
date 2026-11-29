@@ -45,6 +45,28 @@ const DEFAULT_MAX_ATTEMPTS = 5
 const BASE_RETRY_DELAY_MS = 15_000
 const MAX_RETRY_DELAY_MS = 5 * 60_000
 
+type SyncRegistration = ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } }
+
+export async function requestOfflineReplay(): Promise<void> {
+  if (!('serviceWorker' in navigator)) return
+
+  try {
+    const registration: SyncRegistration | undefined = await navigator.serviceWorker.getRegistration()
+    if (!registration?.active) return
+    if (registration.sync) {
+      try {
+        await registration.sync.register(SYNC_TAG)
+        return
+      } catch {
+        // Some WebViews expose the API but cannot schedule a background sync.
+      }
+    }
+    if (navigator.onLine) registration.active.postMessage({ type: SYNC_TAG })
+  } catch {
+    // Keep the durable queue for the next startup or reconnection.
+  }
+}
+
 export interface OfflineQueueHealth {
   pendingCount: number
   failedCount: number
@@ -109,8 +131,7 @@ function openQueue(): Promise<IDBDatabase> {
 }
 
 /**
- * Adds an action to the IndexedDB queue and requests a background sync.
- * Falls back to a direct retry if the Background Sync API is unavailable.
+ * Confirms the IndexedDB write independently of delivery scheduling.
  */
 export async function enqueueOfflineAction(action: OfflineActionInput): Promise<void> {
   const db = await openQueue()
@@ -137,7 +158,10 @@ export async function enqueueOfflineAction(action: OfflineActionInput): Promise<
     cursorReq.onerror = (e) => reject((e.target as IDBRequest).error)
   })
 
-  if (isDuplicate) return
+  if (isDuplicate) {
+    void requestOfflineReplay()
+    return
+  }
 
   const now = new Date().toISOString()
   const actionType = action.actionType || inferActionType(action.url)
@@ -162,13 +186,7 @@ export async function enqueueOfflineAction(action: OfflineActionInput): Promise<
     tx.onerror = (e) => reject((e.target as IDBRequest).error)
   })
 
-  if ('serviceWorker' in navigator && 'SyncManager' in window) {
-    const reg = await navigator.serviceWorker.ready
-    // @ts-expect-error — SyncManager is not yet in all TS lib definitions
-    await reg.sync.register(SYNC_TAG).catch(() => {
-      // Sync registration failed silently — sw replay will happen on next load
-    })
-  }
+  void requestOfflineReplay()
 }
 
 /**
@@ -242,13 +260,7 @@ export async function retryFailedActions(): Promise<number> {
     req.onerror = (event) => reject((event.target as IDBRequest).error)
   })
 
-  if (recovered > 0 && 'serviceWorker' in navigator && 'SyncManager' in window) {
-    const reg = await navigator.serviceWorker.ready
-    // @ts-expect-error SyncManager may be missing in TS DOM library.
-    await reg.sync.register(SYNC_TAG).catch(() => {
-      // Ignore sync-registration errors; replay can happen on later sw wakeups.
-    })
-  }
+  if (recovered > 0) void requestOfflineReplay()
 
   return recovered
 }

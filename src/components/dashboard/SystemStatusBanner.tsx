@@ -1,14 +1,14 @@
 import { FC } from 'react'
 
-type SystemHealthState = 'operational' | 'warning' | 'critical'
+type SystemHealthState = 'operational' | 'warning' | 'unknown'
 
 interface SystemStatusBannerProps {
   status: SystemHealthState
-  guardsActive: number
+  guardsActive: number | null
   guardsCapacity: number | null
-  activeIncidents: number
-  firearmsCheckedOut: number
-  vehiclesDeployed: number
+  activeIncidents: number | null
+  firearmsCheckedOut: number | null
+  vehiclesDeployed: number | null
 }
 
 interface MetricItemProps {
@@ -68,13 +68,13 @@ const STATUS_STYLE: Record<SystemHealthState, { label: string; toneClass: string
     glowClass: '',
   },
   warning: {
-    label: 'WARNING',
+    label: 'DEGRADED',
     toneClass: 'border-(--color-warning-border) bg-(--color-warning-bg) text-(--color-warning-text) status-bar-warning',
     glowClass: '',
   },
-  critical: {
-    label: 'CRITICAL',
-    toneClass: 'border-(--color-danger-border) bg-(--color-danger-bg) text-(--color-danger-text) status-bar-critical',
+  unknown: {
+    label: 'UNAVAILABLE',
+    toneClass: 'border-border-elevated bg-surface-elevated text-text-secondary',
     glowClass: '',
   },
 }
@@ -88,7 +88,7 @@ const SystemStatusBanner: FC<SystemStatusBannerProps> = ({
   vehiclesDeployed,
 }) => {
   const style = STATUS_STYLE[status]
-  const guardsValue = guardsCapacity === null ? '--' : `${guardsActive}/${guardsCapacity}`
+  const guardsValue = guardsActive === null ? 'Unavailable' : guardsCapacity === null ? guardsActive : `${guardsActive}/${guardsCapacity}`
 
   return (
     <section
@@ -101,15 +101,15 @@ const SystemStatusBanner: FC<SystemStatusBannerProps> = ({
         <div className="inline-flex items-center gap-2">
           <span className="inline-block h-2.5 w-2.5 rounded-full bg-current" aria-hidden="true" />
           <p className="text-xs font-black uppercase tracking-[0.16em] md:text-sm">
-            System Status: {style.label}
+            Service health: {style.label}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <MetricItem label="Guards" value={guardsValue} icon={<PeopleIcon />} />
-          <MetricItem label="Incidents" value={activeIncidents} icon={<AlertIcon />} />
-          <MetricItem label="Firearms Active" value={firearmsCheckedOut} icon={<FirearmIcon />} />
-          <MetricItem label="Vehicles Deployed" value={vehiclesDeployed} icon={<VehicleIcon />} />
+          <MetricItem label="Incidents" value={activeIncidents ?? 'Unavailable'} icon={<AlertIcon />} />
+          <MetricItem label="Firearms Active" value={firearmsCheckedOut ?? 'Unavailable'} icon={<FirearmIcon />} />
+          <MetricItem label="Vehicles Deployed" value={vehiclesDeployed ?? 'Unavailable'} icon={<VehicleIcon />} />
         </div>
       </div>
     </section>

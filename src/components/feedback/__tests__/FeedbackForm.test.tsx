@@ -39,7 +39,6 @@ describe('FeedbackForm rating', () => {
     await user.click(screen.getByRole('radio', { name: 'Rate 4 out of 5' }))
 
     expect(screen.getByRole('radio', { name: 'Rate 4 out of 5' })).toBeChecked()
-    expect(screen.getByText('4/5')).toBeInTheDocument()
     expect(screen.getByText('Selected: 4 stars (4/5).')).toBeInTheDocument()
   })
 })

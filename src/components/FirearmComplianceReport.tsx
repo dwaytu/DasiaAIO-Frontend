@@ -4,6 +4,7 @@ import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { formatLicenseExpiry } from '../utils/formatLicenseExpiry'
 import DocumentReportLayout from './shared/DocumentReportLayout'
+import CompactRecord from './shared/CompactRecord'
 import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 
@@ -185,8 +186,25 @@ export default function FirearmComplianceReport() {
       onPageChange={setPage}
     >
       {report?.items.length ? (
-        <div className="overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label="Firearm records table">
-        <table className="w-full min-w-[46rem] print:min-w-0 border-collapse text-sm">
+        <>
+        <ul className="space-y-2 xl:hidden print:hidden" aria-label="Firearm compliance records">
+          {report.items.map((item) => (
+            <CompactRecord key={item.firearmId} title={item.serialNumber}
+              status={<span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusClass(item.complianceStatus)}`}>{item.complianceStatus.replace('_', ' ')}</span>}
+              fields={[
+                { label: 'Model / caliber', value: [item.model, item.caliber].filter(Boolean).join(' / ') || 'Not recorded' },
+                { label: 'Inventory status', value: item.firearmStatus },
+                { label: 'Custody', value: item.holderName || item.holderId || 'Unallocated' },
+                { label: 'Expected return', value: item.expectedReturnDate ? formatDate(item.expectedReturnDate) : 'No return date' },
+                { label: 'Permit', value: item.permitType || 'No permit' },
+                { label: 'Permit expiry', value: formatLicenseExpiry(item.permitExpiryDate, today) ?? 'Not recorded' },
+                { label: 'Maintenance', value: item.maintenanceType || 'None' },
+                { label: 'Maintenance date', value: item.maintenanceDate ? formatDate(item.maintenanceDate) : 'Not recorded' },
+              ]} />
+          ))}
+        </ul>
+        <div className="hidden xl:block print:block" role="region" aria-label="Firearm records table">
+        <table className="w-full border-collapse text-sm [&_td]:wrap-anywhere">
           <thead className="sticky top-0 z-10 h-11 border-b border-border-subtle bg-surface-elevated/60 text-xs font-semibold uppercase tracking-wider text-text-tertiary backdrop-blur-xs"><tr>{['Firearm', 'Custody', 'Permit', 'Maintenance', 'Compliance'].map((heading) => <th key={heading} scope="col" className="px-4 py-3.5 text-left">{heading}</th>)}</tr></thead>
           <tbody>{report.items.map((item) => <tr key={item.firearmId} className="border-b border-border-subtle/80 transition-colors hover:bg-surface-hover/50">
             <td className="px-4 py-3.5 align-middle text-sm text-text-primary"><p className="font-semibold text-text-primary">{item.serialNumber}</p><p className="text-xs text-text-secondary">{item.model} · {item.caliber}</p><p className="text-xs text-text-secondary">Status: {item.firearmStatus}</p></td>
@@ -197,7 +215,8 @@ export default function FirearmComplianceReport() {
           </tr>)}</tbody>
         </table>
         </div>
-      ) : <EmptyState icon={ShieldCheck} title="No compliance records" subtitle="No firearms match the selected compliance filters." />}
+        </>
+      ) : !error && <EmptyState icon={ShieldCheck} title="No compliance records" subtitle="No firearms match the selected compliance filters." />}
     </DocumentReportLayout>
   )
 }

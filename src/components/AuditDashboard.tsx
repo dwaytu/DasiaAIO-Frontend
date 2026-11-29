@@ -1,5 +1,5 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, FileSearch, Filter, Search } from 'lucide-react'
+import { FormEvent, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { ChevronDown, ChevronRight, FileSearch, Filter } from 'lucide-react'
 import type { User } from '../context/AuthContext'
 import OperationalShell from './layout/OperationalShell'
 import { getSidebarNav } from '../config/navigation'
@@ -276,6 +276,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
 
     return buckets
   }, [logs, userActivity?.heatmap])
+  const busiestHour = Math.max(...heatmapCells, 1)
 
   const timeline = useMemo(() => {
     if (userActivity?.timeline?.length) {
@@ -377,14 +378,14 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
             <button
               type="button"
               onClick={() => fetchLogs(filters).catch(() => undefined)}
-              className="rounded border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-primary hover:bg-surface-hover"
+              className="soc-btn-secondary"
             >
               Refresh activity
             </button>
             <button
               type="button"
               onClick={resetFilters}
-              className="rounded border border-border-subtle bg-background px-3 py-2 text-xs font-semibold text-text-secondary hover:bg-surface-hover"
+              className="soc-btn-neutral"
             >
               Reset
             </button>
@@ -413,20 +414,19 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
 
       {/* Search Bar */}
       <form onSubmit={applySearch} className="w-full" aria-label="Audit search">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-text-tertiary" aria-hidden="true" />
+        <div className="flex items-center gap-2">
           <input
             id="audit-search"
             type="search"
             value={searchDraft}
             onChange={(event) => setSearchDraft(event.target.value)}
             placeholder="Search actions, actors, IPs..."
-            className="w-full rounded border border-border-subtle bg-surface pl-12 pr-4 py-3 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:ring-1 focus:ring-accent"
+            className="soc-form-control min-w-0 flex-1"
             aria-label="Search audit logs"
           />
           <button
             type="submit"
-            className="soc-btn soc-btn-primary absolute right-2 top-1/2 -translate-y-1/2 min-h-11 px-3 py-1.5 text-xs"
+            className="soc-btn-primary shrink-0"
           >
             Search
           </button>
@@ -585,7 +585,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
               <button
                 type="button"
                 onClick={() => updateFilters({ search: searchDraft.trim() || undefined, from: toRfc3339(dateFrom), to: toRfc3339(dateTo) })}
-                className="rounded bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent/80"
+                className="soc-btn-primary"
               >
                 Apply Filters
               </button>
@@ -602,11 +602,11 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
       ) : null}
 
       {/* Main Content: Timeline + Sidebar */}
-      <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
 
         {/* Left: Log Timeline */}
-        <div className="table-glass self-start rounded p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
+        <div className="table-glass flex min-w-0 flex-col gap-3 self-start rounded p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="soc-section-title">Activity</h3>
             <span className="text-xs text-text-tertiary">
               Page {currentPage} of {totalPages}
@@ -615,8 +615,8 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
           </div>
 
           {/* Desktop Table */}
-          <div className="hidden max-h-[32rem] overflow-auto md:block">
-            <table className="w-full min-w-[680px] text-xs">
+          <div className="hidden max-h-[32rem] overflow-y-auto xl:block">
+            <table className="w-full table-fixed text-xs">
               <thead className="thead-glass sticky top-0 z-10">
                 <tr className="border-b border-border-subtle text-text-tertiary">
                   <th className="px-2 py-2 text-left" scope="col">Date and time</th>
@@ -641,7 +641,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                         <td colSpan={5} className="p-0">
                           <button
                             type="button"
-                            className="grid w-full grid-cols-[1fr_1fr_1.2fr_1fr_0.7fr] border-b border-border-subtle/70 text-left hover:bg-surface-hover/40 cursor-pointer"
+                            className="grid w-full min-w-0 grid-cols-5 border-b border-border-subtle text-left hover:bg-surface-hover [&>span]:min-w-0 [&>span]:wrap-anywhere"
                             onClick={() => setExpandedRowId(isExpanded ? null : log.id)}
                             aria-expanded={isExpanded}
                             aria-controls={`audit-detail-${log.id}`}
@@ -748,7 +748,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
           </div>
 
           {/* Mobile Card View */}
-          <div className="md:hidden space-y-2">
+          <div className="space-y-2 xl:hidden">
             {logs.length === 0 && !loading ? (
               <EmptyState icon={FileSearch} title="No audit entries found" subtitle="Audit trail will build as system events occur" />
             ) : (
@@ -762,19 +762,19 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                   >
                     <button
                       type="button"
-                      className="flex w-full items-start justify-between text-left"
+                      className="flex min-h-11 w-full items-start justify-between text-left"
                       onClick={() => setExpandedRowId(isExpanded ? null : log.id)}
                       aria-expanded={isExpanded}
                       aria-controls={`audit-card-detail-${log.id}`}
                     >
                       <div className="min-w-0 flex-1">
-                        <h4 className="text-sm font-semibold text-text-primary truncate">
+                        <span className="block text-sm font-semibold wrap-anywhere text-text-primary">
                           {formatAuditAction(log.action_key, log.entity_type)}
-                        </h4>
-                        <p className="text-xs text-text-secondary mt-0.5">
+                        </span>
+                        <p className="mt-0.5 text-xs wrap-anywhere text-text-secondary">
                           {log.actor_name || log.actor_email || 'System'} · {formatDateTime(log.created_at)}
                         </p>
-                        <div className="flex items-center gap-2 mt-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${severityTone[severity]}`}>
                             {severity}
                           </span>
@@ -838,12 +838,12 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
           </div>
 
           {/* Pagination */}
-          <nav className="flex items-center justify-between pt-2" aria-label="Audit log pagination">
+          <nav className="flex flex-wrap items-center justify-between gap-2 pt-2" aria-label="Audit log pagination">
             <button
               type="button"
               onClick={() => updateFilters({ page: Math.max(1, (filters.page || 1) - 1) })}
               disabled={(filters.page || 1) <= 1 || loading}
-              className="rounded-md border border-border-subtle bg-background px-3 py-1.5 text-xs font-semibold text-text-secondary disabled:opacity-50"
+              className="soc-btn-secondary"
             >
               Previous
             </button>
@@ -854,7 +854,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
               type="button"
               onClick={() => updateFilters({ page: (filters.page || 1) + 1 })}
               disabled={!meta?.hasMore || loading}
-              className="rounded-md border border-border-subtle bg-background px-3 py-1.5 text-xs font-semibold text-text-secondary disabled:opacity-50"
+              className="soc-btn-secondary"
             >
               Next
             </button>
@@ -863,24 +863,20 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
 
         {/* Right: Sidebar */}
         <div className="space-y-4">
-          <section className="rounded border border-border-subtle bg-surface-elevated p-4">
-            <h3 className="soc-section-title">Activity Heatmap (Hour of Day)</h3>
+          <section aria-labelledby="audit-hourly-activity" className="rounded border border-border-subtle bg-surface-elevated p-4">
+            <h3 id="audit-hourly-activity" className="soc-section-title">Activity Heatmap (Hour of Day)</h3>
             <div className="mt-3 grid grid-cols-6 gap-1">
-              {heatmapCells.map((count, hour) => {
-                const max = Math.max(...heatmapCells, 1)
-                const intensity = Math.max(0.15, count / max)
-                return (
+              {heatmapCells.map((count, hour) => (
                   <div
                     key={hour}
-                    className="rounded border border-border-subtle px-1 py-1 text-center"
-                    style={{ backgroundColor: `rgba(37, 99, 235, ${intensity.toFixed(2)})` }}
+                    className="soc-activity-cell rounded border border-border px-1 py-1 text-center tabular-nums"
+                    style={{ '--activity-level': `${(count / busiestHour) * 100}%` } as CSSProperties}
                     title={`${hour}:00 - ${count} events`}
                   >
-                    <div className="text-[11px] font-semibold text-white">{hour.toString().padStart(2, '0')}</div>
-                    <div className="text-[11px] text-white/90">{count}</div>
+                    <div className="text-xs font-semibold">{hour.toString().padStart(2, '0')}</div>
+                    <div className="text-xs">{count}</div>
                   </div>
-                )
-              })}
+              ))}
             </div>
           </section>
 

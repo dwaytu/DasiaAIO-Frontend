@@ -3,6 +3,7 @@ import { FC } from 'react'
 export interface OpsAlert {
   id: string
   incidentId?: string
+  incidentStatus?: string
   severity: 'critical' | 'warning' | 'info'
   title: string
   detail: string

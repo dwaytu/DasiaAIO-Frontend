@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/react'
 import GuardDeploymentOverview from '../GuardDeploymentOverview'
 
+jest.mock('../../../config', () => ({ API_BASE_URL: 'http://localhost:5000' }))
+
 it('shows guards as available by default and distinguishes opt-outs from missing data', () => {
   const shifts = [
     { id: 'default', guard_name: 'Default Guard', availability_available: null },

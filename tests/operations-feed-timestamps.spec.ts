@@ -39,11 +39,11 @@ test('shows source timestamps in chronological order in both feeds', async ({ pa
 
   await page.goto('/dashboard')
   const operations = page.getByRole('region', { name: 'Live operations feed' })
-  const alerts = page.getByRole('region', { name: 'Incident alert feed' })
-  const scheduled = operations.getByRole('button').filter({ hasText: 'Fixture Guard scheduled' })
-  const vehicle = operations.getByRole('button').filter({ hasText: 'Armored vehicle QA-123 is active' })
-  const alert = alerts.getByRole('button').filter({ hasText: 'Fixture incident' })
-  const absence = alerts.getByRole('button').filter({ hasText: 'Guards absent today' })
+  const alerts = page.getByRole('region', { name: 'Detailed Monitoring' }).getByRole('region', { name: 'Incident alert feed' })
+  const scheduled = operations.getByRole('article').filter({ hasText: 'Fixture Guard scheduled' })
+  const vehicle = operations.getByRole('article').filter({ hasText: 'Armored vehicle QA-123 is active' })
+  const alert = alerts.getByRole('article').filter({ has: page.getByRole('button', { name: 'Fixture incident', exact: true }) })
+  const absence = alerts.getByRole('article').filter({ hasText: 'Guards absent today' })
 
   await expect(scheduled.locator('time')).toHaveText('Nov 19, 07:55 PM')
   await expect(alert.locator('time')).toHaveText('Reported Nov 19, 01:24:31 AM')
@@ -66,4 +66,10 @@ test('shows source timestamps in chronological order in both feeds', async ({ pa
       expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
     }
   }
+
+  const acknowledge = operations.getByRole('button', { name: /^Acknowledge Fixture incident reported/ })
+  await expect(acknowledge).toBeVisible()
+  const update = page.waitForRequest((request) => request.url().endsWith('/api/incidents/incident/status') && request.method() === 'PATCH', { timeout: 5000 })
+  await acknowledge.press('Enter')
+  expect((await update).postDataJSON()).toEqual({ status: 'investigating' })
 })

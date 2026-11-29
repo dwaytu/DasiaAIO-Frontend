@@ -1,8 +1,12 @@
 import { useState, useEffect, useCallback, FC } from 'react'
+import { Route as RouteIcon } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { isTripInProgress, saveTripStatus } from '../utils/tripManagement'
 import { MANILA_TIME_ZONE } from '../utils/scheduleDateTime'
+import EmptyState from './shared/EmptyState'
+import SentinelModal from './shared/SentinelModal'
+import LoadingSkeleton from './shared/LoadingSkeleton'
 
 function formatTripDateTime(value?: string) {
   return value ? new Date(value).toLocaleString('en-PH', {
@@ -139,20 +143,35 @@ const TripManagement: FC = () => {
     }
   }
 
-  if (loading) {
-    return <div className="text-center py-12 text-text-secondary font-medium">Loading trips...</div>
-  }
+  const tripActions = (trip: Trip) => (
+    <div className="flex flex-wrap gap-2">
+      <button type="button" onClick={() => void fetchTripDetails(trip.id)} className="soc-btn-secondary">Details</button>
+      {trip.status === 'scheduled' && (
+        <button type="button" onClick={() => void updateTripStatus(trip.id, 'in_progress', 'scheduled')} className="soc-btn-primary">Start</button>
+      )}
+      {isTripInProgress(trip.status) && (
+        <button type="button" onClick={() => completeTrip(trip)} className="soc-btn-primary">Complete</button>
+      )}
+    </div>
+  )
+
+  const tripStatus = (status?: string) => (
+    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${getStatusColor(status)}`}>
+      {status?.replace(/_/g, ' ') || 'unknown'}
+    </span>
+  )
 
   return (
     <div className="space-y-6">
       {error && (
-        <div className="soc-alert-error text-sm">
-          <p className="font-semibold">Failed to load trips</p>
-          <p>{error}</p>
-          <p className="text-xs mt-2">Verify backend connectivity and auth session, then retry.</p>
+        <div className="soc-alert-error p-3 text-sm">
+          <div role="alert">
+            <p className="font-semibold">Trip management needs attention</p>
+            <p>{error}</p>
+          </div>
           <button 
             onClick={() => fetchActiveTrips()}
-            className="soc-btn soc-btn-danger mt-3"
+            className="soc-btn-secondary mt-3"
           >
             Retry
           </button>
@@ -160,10 +179,30 @@ const TripManagement: FC = () => {
       )}
 
       {/* Active Trips */}
-      <section className="table-glass rounded p-6">
-        <h2 className="mb-6 text-2xl font-bold uppercase tracking-wide text-text-primary">Active Trips</h2>
-        {trips.length > 0 ? (
-          <div className="overflow-x-auto">
+      <section className="command-panel soc-panel-pad" aria-labelledby="active-trips-title">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="active-trips-title" className="soc-section-title">Active Trips</h2>
+          {!loading && !error && <p className="text-sm tabular-nums text-text-secondary">{trips.length} {trips.length === 1 ? 'trip' : 'trips'}</p>}
+        </div>
+        {loading ? <LoadingSkeleton variant="table" /> : trips.length > 0 ? (
+          <>
+          <ul className="space-y-2 lg:hidden">
+            {trips.map((trip) => (
+              <li key={trip.id} className="space-y-3 rounded-lg border border-border p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h3 className="min-w-0 break-words font-semibold text-text-primary">{trip.destination || 'Destination not recorded'}</h3>
+                  {tripStatus(trip.status)}
+                </div>
+                <dl className="grid grid-cols-2 gap-2 text-sm text-text-secondary">
+                  <div className="min-w-0"><dt>Vehicle</dt><dd className="break-words text-text-primary">{trip.vehicle_model || 'N/A'}{trip.vehicle_plate && ` · ${trip.vehicle_plate}`}</dd></div>
+                  <div className="min-w-0"><dt>Driver</dt><dd className="break-words text-text-primary">{trip.driver_name || 'N/A'}</dd></div>
+                  <div className="col-span-2"><dt>Start time (Manila)</dt><dd className="tabular-nums text-text-primary">{formatTripDateTime(trip.start_time)}</dd></div>
+                </dl>
+                {tripActions(trip)}
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto lg:block">
             <table className="w-full border-collapse min-w-full">
               <thead className="thead-glass">
                 <tr>
@@ -187,64 +226,26 @@ const TripManagement: FC = () => {
                       <div>{trip.driver_name || 'N/A'}</div>
                       <div className="text-xs text-text-tertiary">{trip.driver_phone}</div>
                     </td>
-                    <td className="px-4 py-3 text-text-primary">
+                    <td className="px-4 py-3 tabular-nums text-text-primary">
                       {formatTripDateTime(trip.start_time)}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${getStatusColor(trip.status)}`}>
-                        {trip.status || 'unknown'}
-                      </span>
+                      {tripStatus(trip.status)}
                     </td>
-                    <td className="px-4 py-3 space-x-2">
-                      <button
-                        onClick={() => fetchTripDetails(trip.id)}
-                        className="soc-btn"
-                      >
-                        Details
-                      </button>
-                      {trip.status === 'scheduled' && (
-                        <button
-                          onClick={() => updateTripStatus(trip.id, 'in_progress', 'scheduled')}
-                          className="soc-btn"
-                        >
-                          Start
-                        </button>
-                      )}
-                      {isTripInProgress(trip.status) && (
-                        <button
-                          onClick={() => completeTrip(trip)}
-                          className="soc-btn soc-btn-success"
-                        >
-                          Complete
-                        </button>
-                      )}
-                    </td>
+                    <td className="px-4 py-3">{tripActions(trip)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : (
-          <p className="text-center text-text-secondary py-8 italic">No active trips</p>
-        )}
+          </>
+        ) : !error && <EmptyState icon={RouteIcon} title="No active trips" subtitle="Scheduled and in-progress trips will appear here." />}
       </section>
 
       {/* Trip Details Modal */}
+      <SentinelModal open={selectedTrip !== null} onClose={() => setSelectedTrip(null)} title="Trip Details" size="lg">
       {selectedTrip && (
-        <div className="soc-modal-backdrop" onClick={() => setSelectedTrip(null)}>
-          <div className="soc-modal-panel command-panel mx-4 w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-              <h2 className="text-xl font-bold uppercase tracking-wide text-text-primary">Trip Details</h2>
-              <button 
-                type="button"
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-3xl text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)"
-                onClick={() => setSelectedTrip(null)}
-              >
-                x
-              </button>
-            </div>
-
-            <div className="p-6 space-y-6">
+            <div className="space-y-4">
               {/* Trip Information */}
               <div className="bento-card">
                 <h3 className="font-bold text-text-primary mb-3">Trip Information</h3>
@@ -255,9 +256,7 @@ const TripManagement: FC = () => {
                   </div>
                   <div>
                     <p className="text-text-secondary">Status:</p>
-                    <span className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${getStatusColor(selectedTrip.status)}`}>
-                      {selectedTrip.status || 'unknown'}
-                    </span>
+                    {tripStatus(selectedTrip.status)}
                   </div>
                   <div>
                     <p className="text-text-secondary">Start Time (Manila)</p>
@@ -330,7 +329,7 @@ const TripManagement: FC = () => {
                       updateTripStatus(selectedTrip.id, 'in_progress', 'scheduled')
                       setSelectedTrip(null)
                     }}
-                    className="soc-btn flex-1"
+                    className="soc-btn-primary flex-1"
                   >
                     Start Trip
                   </button>
@@ -341,7 +340,7 @@ const TripManagement: FC = () => {
                       completeTrip(selectedTrip)
                       setSelectedTrip(null)
                     }}
-                    className="soc-btn soc-btn-success flex-1"
+                    className="soc-btn-primary flex-1"
                   >
                     Complete Trip
                   </button>
@@ -354,9 +353,8 @@ const TripManagement: FC = () => {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
       )}
+      </SentinelModal>
     </div>
   )
 }

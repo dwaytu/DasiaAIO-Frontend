@@ -1,0 +1,335 @@
+import { expect, test, type Page } from '@playwright/test'
+
+test.use({ serviceWorkers: 'block' })
+
+test('offline SOS confirms the saved alert before a service worker is available', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 })
+  await page.context().grantPermissions(['geolocation'])
+  await page.context().setGeolocation({ latitude: 7.447, longitude: 125.809, accuracy: 10 })
+  await openWorkspace(page, 'guard', '/overview', 'dark', async (page) => {
+    await page.route('**/api/incidents', (route) => route.request().method() === 'POST'
+      ? route.abort('internetdisconnected')
+      : route.fulfill({ json: [] }))
+  })
+  await page.context().setOffline(true)
+  await page.getByRole('button', { name: /Emergency SOS/i }).click({ delay: 1300 })
+  await expect(page.getByRole('status').filter({ hasText: 'SOS waiting to send' })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('sos-saved-offline.png') })
+})
+
+test('mobile sign-in distinguishes password recovery steps and returns keyboard focus', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/forgot-password') return route.fulfill({ json: {} })
+    if (path === '/api/verify-reset-code') return route.fulfill({ json: {} })
+    if (path === '/api/reset-password') return route.fulfill({ json: {} })
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/login')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused()
+  const password = page.getByLabel('Password', { exact: true })
+  await expect(password).toHaveAttribute('autocomplete', 'current-password')
+  const showPassword = page.getByRole('button', { name: 'Show password' })
+  await showPassword.click()
+  await expect(password).toHaveAttribute('type', 'text')
+  await expect(page.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true')
+  await page.screenshot({ path: test.info().outputPath('login-320.png') })
+
+  await page.getByRole('button', { name: 'Forgot your password?' }).click()
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeFocused()
+  await page.getByLabel('Email Address').fill('guard@example.test')
+  await page.getByRole('button', { name: 'Send Reset Code' }).click()
+  await expect(page.getByRole('heading', { name: 'Verify your reset code' })).toBeFocused()
+  const code = page.getByRole('textbox', { name: 'Reset Code', exact: true })
+  await expect(code).toHaveAttribute('inputmode', 'numeric')
+  await code.fill('12345678')
+  await page.getByRole('button', { name: 'Verify Code' }).click()
+  await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeFocused()
+  await page.getByLabel('New Password', { exact: true }).fill('ResetFixture42!')
+  await page.getByLabel('Confirm Password', { exact: true }).fill('ResetFixture42!')
+  await page.getByRole('button', { name: 'Reset Password', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in to SENTINEL' })).toBeFocused()
+  await expect(page.getByRole('status')).toHaveText('Password updated. Log in with your new password.')
+  await expect(password).toHaveAttribute('type', 'password')
+})
+
+async function openWorkspace(
+  page: Page, role: 'superadmin' | 'admin' | 'supervisor' | 'guard', path: string, theme = 'light',
+  registerMocks?: (page: Page) => Promise<void>,
+) {
+  await page.route('**/api/**', (route) => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname === '/api/audit/logs') {
+      const items = ['01:00', '01:30', '02:00'].map((time, index) => ({
+        id: `audit-fixture-${index}`,
+        actor_name: 'QA Operator',
+        action_key: 'login',
+        entity_type: 'user',
+        result: 'success',
+        source: 'live',
+        actor_attribution_mode: 'direct',
+        created_at: `2026-11-29T${time}:00Z`,
+      }))
+      return route.fulfill({ json: { items, meta: { total: items.length, page: 1, page_size: 20, has_more: false } } })
+    }
+    if (pathname === '/api/audit/anomalies') return route.fulfill({ json: { anomalies: [], total: 0, windowHours: 24 } })
+    return route.fulfill({ json: [] })
+  })
+  await page.addInitScript(({ role, theme }) => {
+    localStorage.setItem('token', 'eyJhbGciOiJub25lIn0.eyJleHAiOjQxMDI0NDQ4MDB9.signature')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'ui-safety-fixture',
+      role,
+      username: 'ui-safety-fixture',
+      email: 'ui-safety@example.test',
+      legalConsentAccepted: true,
+    }))
+    localStorage.setItem('sentinel-theme', theme)
+  }, { role, theme })
+  await registerMocks?.(page)
+  await page.goto(path)
+}
+
+test('MDR deletion requires the exact confirmation and allows cancellation and retry', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openWorkspace(page, 'admin', '/mdr-import')
+  let requests = 0
+  await page.route('**/api/mdr/resources', (route) => {
+    expect(route.request().method()).toBe('DELETE')
+    requests += 1
+    return requests === 1
+      ? route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } })
+      : route.fulfill({ json: { status: 'ok', deleted: { guards: 0, firearms: 0, vehicles: 0 } } })
+  })
+
+  await page.getByText('Danger zone', { exact: true }).click()
+  const opener = page.getByRole('button', { name: 'Delete imported resource records' })
+  await opener.click()
+  const dialog = page.getByRole('dialog')
+  const phrase = dialog.getByRole('textbox')
+  const cancel = dialog.getByRole('button', { name: 'Cancel' })
+  const remove = dialog.getByRole('button', { name: 'Delete All' })
+  await expect(cancel).toBeEnabled()
+  await page.screenshot({ path: test.info().outputPath('mdr-blank-confirmation.png') })
+  for (const value of ['', 'DELETE MDR', 'DELETE MDR RESOURCE', 'DELETE MDR RESOURCES ']) {
+    await phrase.fill(value)
+    await expect(remove).toBeDisabled()
+  }
+  expect(requests).toBe(0)
+  await cancel.click()
+  await expect(opener).toBeFocused()
+
+  await opener.click()
+  await phrase.fill('DELETE MDR RESOURCES')
+  await remove.click()
+  await expect.poll(() => requests).toBe(1)
+  await expect(dialog).toBeVisible()
+  await expect(phrase).toHaveValue('DELETE MDR RESOURCES')
+  await expect(remove).toBeEnabled()
+  await remove.click()
+  await expect(dialog).toHaveCount(0)
+  expect(requests).toBe(2)
+})
+
+async function contrastOf(locator: ReturnType<Page['locator']>) {
+  return locator.evaluateAll((elements) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d')!
+    const pixel = () => Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3)
+    const luminance = (rgb: number[]) => rgb
+      .map((value) => value / 255)
+      .map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+    const paint = (color: string) => {
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+    }
+
+    return elements.map((element) => {
+      const layers = [getComputedStyle(element).backgroundColor]
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        layers.unshift(getComputedStyle(parent).backgroundColor)
+      }
+      paint('white')
+      layers.forEach(paint)
+      const background = luminance(pixel())
+      paint(getComputedStyle(element).color)
+      const foreground = luminance(pixel())
+      return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
+    })
+  })
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`emergency SOS remains readable and reachable in ${theme} on a short mobile viewport`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 600 })
+    await openWorkspace(page, 'guard', '/overview', theme)
+    const sos = page.getByRole('button', { name: /emergency sos/i })
+    await expect(sos).toBeVisible()
+    await expect(sos).toHaveCSS('width', '64px')
+    await expect(sos).toHaveCSS('height', '64px')
+    await expect.poll(async () => (await contrastOf(sos))[0]).toBeGreaterThanOrEqual(4.5)
+    await sos.click({ trial: true })
+    await sos.hover()
+    await expect.poll(async () => (await contrastOf(sos))[0]).toBeGreaterThanOrEqual(4.5)
+    await page.screenshot({ path: test.info().outputPath(`guard-sos-${theme}.png`) })
+  })
+
+  test(`Activity History shows readable hourly labels in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openWorkspace(page, 'superadmin', '/audit', theme)
+    const heatmap = page.getByRole('region', { name: /activity heatmap/i })
+    const labels = heatmap.locator('[title$="events"] > *')
+    await expect(labels).toHaveCount(48)
+    await expect(heatmap.locator('[title$="2 events"]')).toHaveCount(1)
+    expect(Math.min(...await contrastOf(labels))).toBeGreaterThanOrEqual(4.5)
+    await heatmap.screenshot({ path: test.info().outputPath(`activity-heatmap-${theme}.png`) })
+  })
+}
+
+test('mobile More keeps keyboard focus inside and restores its trigger', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openWorkspace(page, 'supervisor', '/dashboard')
+  const more = page.getByRole('button', { name: 'More', exact: true })
+  await more.click()
+  const close = page.getByRole('button', { name: 'Close more menu' })
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.getByRole('dialog', { name: 'More' }).locator(':focus')).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('more-contained-focus.png') })
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+
+  await more.click()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.getByRole('dialog', { name: 'More' })).toHaveCount(0)
+  expect(await page.evaluate(() => document.activeElement?.getClientRects().length)).toBeGreaterThan(0)
+})
+
+test('mobile sidebar stays out of the tab order when closed and traps focus while open', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 })
+  await openWorkspace(page, 'admin', '/settings')
+  const menu = page.getByRole('button', { name: 'Toggle navigation menu' })
+  await expect(page.getByRole('button', { name: 'Go to dashboard' })).toHaveCount(0)
+  await menu.focus()
+  await page.keyboard.press('Enter')
+  const drawer = page.getByRole('dialog', { name: 'Workspace navigation' })
+  await expect(drawer.getByRole('button', { name: 'Go to dashboard' })).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(drawer.getByRole('button', { name: 'Logout' })).toBeFocused()
+  await page.screenshot({ path: test.info().outputPath('sidebar-focus-mobile.png') })
+  await page.keyboard.press('Tab')
+  await expect(drawer.getByRole('button', { name: 'Go to dashboard' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Go to dashboard' })).toHaveCount(0)
+  await expect(menu).toBeFocused()
+})
+
+test('Command Palette closes from a keyboard-focused result', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openWorkspace(page, 'supervisor', '/dashboard')
+  const trigger = page.getByRole('button', { name: 'Open command palette' })
+  await trigger.click()
+  const palette = page.getByRole('dialog', { name: 'Command palette' })
+  await expect(palette.getByRole('textbox')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(palette.getByRole('button', { name: 'Dashboard', exact: true })).toBeFocused()
+  await page.screenshot({ path: test.info().outputPath('command-palette-result-focus.png') })
+  await page.keyboard.press('Escape')
+  await expect(palette).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+})
+
+test('guard can open the shift-swap alias without gaining access to privileged routes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openWorkspace(page, 'guard', '/shift-swaps')
+  await expect(page).toHaveURL(/\/calendar$/)
+  await page.goto('/mdr-import')
+  await expect(page).toHaveURL(/\/overview$/)
+})
+
+test('approval queue distinguishes failed, empty and actionable mobile records', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  let state: 'failed' | 'empty' | 'populated' = 'failed'
+  const applicant = {
+    id: 'fixture-registration', full_name: 'Fixture Guard', email: 'guard@example.test',
+    username: 'fixture-guard', role: 'guard', approval_status: 'pending', verified: true,
+    created_at: '2026-11-29T04:00:00Z',
+  }
+  await openWorkspace(page, 'admin', '/approvals', 'light', async (page) => {
+    await page.route('**/api/users/pending-approvals', (route) => state === 'failed'
+      ? route.fulfill({ status: 503, json: { error: 'Fixture approvals unavailable' } })
+      : route.fulfill({ json: { users: state === 'empty' ? [] : [applicant] } }))
+  })
+  const retry = page.getByRole('button', { name: 'Retry approvals' })
+  const empty = page.getByRole('heading', { name: 'No pending approvals' })
+  await expect(retry).toBeVisible()
+  await expect(empty).toHaveCount(0)
+  state = 'empty'
+  await retry.click()
+  await expect(empty).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: test.info().outputPath('approvals-empty-mobile.png') })
+  state = 'populated'
+  await page.reload()
+  const details = page.getByRole('button', { name: 'Details', exact: true })
+  await expect(details).toBeInViewport({ ratio: 1 })
+  await details.click()
+  const detailDialog = page.getByRole('dialog', { name: 'Approval Details' })
+  const reject = detailDialog.getByRole('button', { name: 'Reject', exact: true })
+  await reject.click()
+  const rejectionDialog = page.getByRole('dialog', { name: 'REJECT REQUEST' })
+  await expect(rejectionDialog.getByRole('textbox', { name: /Reason for rejection/ })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(reject).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(details).toBeFocused()
+})
+
+test('trip actions fit the mobile card and details restores focus', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 })
+  const trip = {
+    id: 'fixture-trip', status: 'scheduled', destination: 'Fixture depot',
+    driver_name: 'Fixture driver', vehicle_model: 'Fixture vehicle', start_time: '2026-11-29T04:00:00Z',
+  }
+  await openWorkspace(page, 'supervisor', '/trips', 'dark', async (page) => {
+    await page.route('**/api/trip-management/active', (route) => route.fulfill({ json: { trips: [trip] } }))
+    await page.route('**/api/trip-management/fixture-trip', (route) => route.fulfill({ json: {
+      trip, guards: [], firearms: [], guard_count: 0, firearm_count: 0,
+    } }))
+  })
+  const trips = page.getByRole('region', { name: 'Active Trips' })
+  await expect(trips.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({ ratio: 1 })
+  const details = trips.getByRole('button', { name: 'Details', exact: true })
+  await page.screenshot({ path: test.info().outputPath('trips-card-mobile.png') })
+  await details.click()
+  const dialog = page.getByRole('dialog', { name: 'Trip Details' })
+  await expect(dialog.getByText('Fixture driver')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(details).toBeFocused()
+})
+
+test('guard calendar details leave SOS reachable and restore focus', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 })
+  await openWorkspace(page, 'guard', '/calendar', 'dark', async (page) => {
+    const start = new Date()
+    await page.route('**/api/guard-replacement/guard/ui-safety-fixture/shifts?**', (route) => route.fulfill({ json: {
+      shifts: [{
+        id: 'fixture-calendar-shift', client_site: 'Fixture depot', status: 'scheduled',
+        start_time: start.toISOString(), end_time: new Date(start.getTime() + 3600000).toISOString(),
+      }],
+    } }))
+  })
+  await page.getByRole('button', { name: 'List', exact: true }).click()
+  const trigger = page.getByRole('button', { name: 'View shift' })
+  await trigger.click()
+  const details = page.getByRole('region', { name: 'Guard Shift details' })
+  await expect(details).toBeFocused()
+  await page.getByRole('button', { name: /Emergency SOS/i }).click({ trial: true })
+  await page.screenshot({ path: test.info().outputPath('guard-calendar-details.png') })
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+})

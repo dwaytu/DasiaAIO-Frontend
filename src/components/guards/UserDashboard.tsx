@@ -23,7 +23,6 @@ import SupportTickets from './SupportTickets'
 import OperationalRequestsPanel from '../requests/OperationalRequestsPanel'
 import GuardEmergencyDock from './GuardEmergencyDock'
 import DashboardCard from '../dashboard/ui/DashboardCard'
-import SectionHeader from '../dashboard/ui/SectionHeader'
 import { GuardInboxPanel } from '../inbox/GuardInboxPanel'
 import ProfileModalContent from '../profile/ProfileModalContent'
 import HeaderGlobalActions from '../shared/HeaderGlobalActions'
@@ -181,6 +180,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const [instructionsOpen, setInstructionsOpen] = useState<boolean>(false)
   const [guardGuideOpen, setGuardGuideOpen] = useState<boolean>(() => !getGuardGuidePreference(user.id))
   const [guardGuideStep, setGuardGuideStep] = useState(0)
+  const [hasPendingPostCheck, setHasPendingPostCheck] = useState(false)
   const guideTriggerRef = useRef<HTMLButtonElement | null>(null)
   const guidePanelRef = useRef<HTMLElement | null>(null)
 
@@ -988,6 +988,8 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
     </div>
   ) : null
 
+  const isMissionReady = !isInitialLoading && activeSection === 'mission'
+
   return (
     <div className="guard-workspace relative grid h-full w-full grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-background font-sans">
       {!workspaceOverlayOpen && <a href="#maincontent" className="skip-link">Skip to main content</a>}
@@ -1016,16 +1018,6 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         tabIndex={-1}
         className="guard-sticky-main mx-auto min-h-0 w-full max-w-5xl flex-1 overflow-y-auto px-4 pt-4"
       >
-        <GuardPostChecks key={user.id} online={isNetworkOnline} showWhenIdle={activeSection === 'mission'} />
-        <GuardShiftRelief
-          key={`relief-${user.id}`}
-          guardId={user.id}
-          online={isNetworkOnline}
-          shift={reliefEntry?.shift ?? null}
-          initialImmediate={reliefEntry?.immediate}
-          onClose={closeRelief}
-          onAttendanceChanged={() => { void refreshData(false) }}
-        />
         <section className="guard-section-frame" aria-label="Guard mission workspace">
           {!isNetworkOnline ? (
             <div className="rounded border border-danger-border bg-danger-bg p-4 text-danger-text" role="status" aria-live="polite">
@@ -1091,85 +1083,71 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
             </div>
           ) : null}
 
-          {!isInitialLoading && activeSection === 'inbox' ? (
-            <div className="guard-section-frame">
-              <GuardInboxPanel
-                userId={user.id}
-                onAction={(type, _id) => {
-                  if (type === 'mission') setActiveSection('mission')
-                }}
-              />
-            </div>
-          ) : null}
-
-          {!isInitialLoading && activeSection === 'mission' ? (
-            <div className="guard-section-frame">
-              <SectionHeader title="Mission" />
-
-              {dutyStatus === 'Off Duty' ? <OffDutyPanel guardId={user.id} scheduleItems={scheduleItems} /> : null}
-
-              <>
-              {/* Zone 1: StatusHero */}
-              <section
-                aria-label="Current duty status"
-                className={`rounded-lg border border-border-subtle bg-surface p-5 shadow-sm ${dutyStatusConfig.bannerClass}`}
-              >
-                <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(12rem,1fr)_auto] lg:items-center">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-text-tertiary">Current Duty Status</p>
-                    <span className={`mt-1 inline-flex items-center gap-2 text-2xl font-black tracking-tight ${dutyStatusConfig.textClass}`}>
-                      {currentShiftCheckedIn ? <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-success" aria-hidden="true" /> : null}
-                      {dutyStatusConfig.label}
-                    </span>
-                    {currentShift ? (
-                      <div className="mt-2 space-y-0.5">
-                        <p className={`text-lg font-bold ${dutyStatusConfig.textClass}`}>{missionLocation}</p>
-                        <p className={`text-sm font-medium opacity-75 ${dutyStatusConfig.textClass}`}>{missionShiftTime}</p>
-                        {currentShiftCheckedIn ? (
-                          <p className={`text-sm font-semibold ${dutyStatusConfig.textClass}`}>Elapsed: {missionElapsed}</p>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <p className={`mt-2 text-sm ${dutyStatusConfig.textClass}`}>No shift assigned. Stand by or contact your supervisor.</p>
-                    )}
-                  </div>
+          <section
+            aria-label={isMissionReady ? 'Current duty status' : undefined}
+            className={isMissionReady ? `command-panel space-y-2 p-3 sm:p-4 ${dutyStatusConfig.bannerClass}` : 'contents'}
+          >
+            {isMissionReady && (
+              <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-text-tertiary">Mission</h2>
+                  <span className={`mt-0.5 inline-flex items-center gap-2 text-xl font-bold leading-tight ${dutyStatusConfig.textClass}`}>
+                    {currentShiftCheckedIn ? <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-success" aria-hidden="true" /> : null}
+                    {dutyStatusConfig.label}
+                  </span>
                   {currentShift ? (
-                    <div className="min-w-0">
-                      <div className="flex items-center justify-between gap-2 text-xs text-text-secondary">
-                        <span>Shift progress</span><span>{missionElapsed} of {dutyDurationHours}h</span>
-                      </div>
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-elevated" aria-label={`Shift progress ${Math.round(dutyProgress)} percent`}>
-                        <div className="h-full rounded-full bg-success transition-[width] duration-500" style={{ width: `${dutyProgress}%` }} />
-                      </div>
+                    <div className="mt-1 space-y-0.5">
+                      <p className={`text-lg font-bold ${dutyStatusConfig.textClass}`}>{missionLocation}</p>
+                      <p className={`text-sm font-medium tabular-nums ${dutyStatusConfig.textClass}`}>{missionShiftTime}</p>
+                      {currentShiftCheckedIn ? (
+                        <p className={`text-sm font-semibold ${dutyStatusConfig.textClass}`}>Elapsed: {missionElapsed}</p>
+                      ) : null}
                     </div>
-                  ) : null}
-                  <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                    {isSyncing ? (
-                      <span className={`rounded-full border border-current px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider opacity-60 ${dutyStatusConfig.textClass}`}>
-                        Syncing
-                      </span>
-                    ) : null}
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${
-                        locationHeartbeatStatus === 'active'
-                          ? 'border border-success-border bg-success-bg text-success-text'
-                          : 'border border-border-subtle bg-surface-elevated text-text-tertiary'
-                      }`}
-                      aria-label={locationHeartbeatStatus === 'active' ? 'Location tracking active' : 'Location tracking not fully active'}
-                    >
-                      <span aria-hidden="true">{locationHeartbeatStatus === 'active' ? '●' : '○'}</span>
-                      {trackingStatusLabel}
-                    </span>
-                  </div>
+                  ) : (
+                    <p className={`mt-2 text-sm ${dutyStatusConfig.textClass}`}>No shift assigned. Stand by or contact your supervisor.</p>
+                  )}
                 </div>
+                {currentShift ? (
+                  <div className="hidden min-w-0 lg:col-span-2 lg:block">
+                    <div className="flex items-center justify-between gap-2 text-xs text-text-secondary">
+                      <span>Shift progress</span><span>{missionElapsed} of {dutyDurationHours}h</span>
+                    </div>
+                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-elevated" aria-label={`Shift progress ${Math.round(dutyProgress)} percent`}>
+                      <div className="h-full rounded-full bg-success transition-[width] duration-500" style={{ width: `${dutyProgress}%` }} />
+                    </div>
+                  </div>
+                ) : null}
+                <div className="hidden flex-wrap items-center gap-2 lg:col-start-2 lg:row-start-1 lg:flex lg:justify-end">
+                  {isSyncing ? (
+                    <span className={`rounded-full border border-current px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider opacity-60 ${dutyStatusConfig.textClass}`}>
+                      Syncing
+                    </span>
+                  ) : null}
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${
+                      locationHeartbeatStatus === 'active'
+                        ? 'border border-success-border bg-success-bg text-success-text'
+                        : 'border border-border-subtle bg-surface-elevated text-text-tertiary'
+                    }`}
+                    aria-label={locationHeartbeatStatus === 'active' ? 'Location tracking active' : 'Location tracking not fully active'}
+                  >
+                    <span aria-hidden="true">{locationHeartbeatStatus === 'active' ? '●' : '○'}</span>
+                    {trackingStatusLabel}
+                  </span>
+                </div>
+              </div>
+            )}
+            <GuardPostChecks key={user.id} online={isNetworkOnline} showWhenIdle={activeSection === 'mission'} onPendingChange={setHasPendingPostCheck} />
+            {isMissionReady && (
+              <>
                 {missionReadinessNote && !locationBlockingNotice ? (
                   <p className={`mt-3 rounded border border-current/10 px-3 py-2 text-xs font-medium opacity-80 ${dutyStatusConfig.textClass}`}>
                     {missionReadinessNote}
                   </p>
                 ) : null}
-                <div className="mt-3 space-y-2">
+                <div className="mt-2 space-y-2">
                   {currentShift && (
-                    <p className="text-sm text-text-secondary">
+                    <p className="text-xs text-text-secondary">
                       {currentShiftCheckedIn
                         ? currentShiftEarly ? 'Request a handoff if you need to leave before the shift ends.' : 'Check out when you have finished your shift.'
                         : currentShiftCanCheckIn
@@ -1185,11 +1163,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                       type="button"
                       onClick={() => { void handlePrimaryCheckAction() }}
                       disabled={checkInSubmitting[currentShift.id]}
-                      className={`min-h-14 w-full px-4 py-3 text-base font-extrabold tracking-wide ${
-                        checkInStatus[currentShift.id] === 'checked_in'
-                          ? 'soc-btn-neutral border border-border'
-                          : 'soc-btn-success'
-                      }`}
+                      className={`${hasPendingPostCheck ? 'soc-btn-secondary' : 'soc-btn-primary'} w-full px-4 py-2 sm:w-auto`}
                     >
                       {checkInStatus[currentShift.id] === 'checked_in'
                         ? currentShiftEarly ? 'Request reliever' : '✓ Check Out – End Shift'
@@ -1198,7 +1172,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                     {currentShiftEarly && (
                       <button
                         type="button"
-                        className="soc-btn soc-btn-neutral min-h-11 w-full text-sm"
+                        className="soc-btn-warning min-h-11 w-full text-sm sm:ml-2 sm:w-auto"
                         onClick={(event) => openRelief(currentShift, true, event.currentTarget)}
                       >
                         I need to leave now
@@ -1209,9 +1183,11 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                     </p>}
                     </>
                   ) : null}
-                  {locationBlockingNoticePanel}                </div>
+                  {locationBlockingNoticePanel}
+                </div>
                 <details className={`mt-3 rounded border border-current/10 bg-surface/40 px-3 py-2 text-xs ${dutyStatusConfig.textClass}`}>
                   <summary className="cursor-pointer font-semibold">Tracking details</summary>
+                  <p className="mt-2 text-sm text-text-secondary lg:hidden">{trackingStatusLabel}</p>
                   <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div>
                       <dt className="font-semibold uppercase tracking-wide opacity-75">Last update</dt>
@@ -1235,8 +1211,34 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                   <p className="mt-3 opacity-85">{trackingExecutionNote}</p>
                   {geoNotice ? <p className="mt-2">{geoNotice}</p> : null}
                 </details>
-              </section>
+              </>
+            )}
+          </section>
+          <GuardShiftRelief
+            key={`relief-${user.id}`}
+            guardId={user.id}
+            online={isNetworkOnline}
+            shift={reliefEntry?.shift ?? null}
+            initialImmediate={reliefEntry?.immediate}
+            onClose={closeRelief}
+            onAttendanceChanged={() => { void refreshData(false) }}
+          />
 
+          {!isInitialLoading && activeSection === 'inbox' ? (
+            <div className="guard-section-frame">
+              <GuardInboxPanel
+                userId={user.id}
+                onAction={(type, _id) => {
+                  if (type === 'mission') setActiveSection('mission')
+                }}
+              />
+            </div>
+          ) : null}
+
+          {!isInitialLoading && activeSection === 'mission' ? (
+            <div className="guard-section-frame">
+              {dutyStatus === 'Off Duty' ? <OffDutyPanel guardId={user.id} scheduleItems={scheduleItems} /> : null}
+              <>
               {/* Zone 2: Next action */}
               <div className="space-y-3">
                 <button

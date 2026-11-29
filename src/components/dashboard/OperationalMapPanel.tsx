@@ -1123,23 +1123,26 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
 
   return (
     <section className="command-panel soc-panel-pad" aria-label="Operational map">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle pb-3">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-2 border-b border-border-subtle pb-2">
         <div>
-          <h3 className="text-base font-bold uppercase tracking-wide text-text-primary">Operational Map</h3>
-          <p className="mt-1 text-sm text-text-secondary">{coverageStatus}</p>
+          <h3 className="soc-section-title">Operational Map</h3>
+          <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-xs text-text-secondary">
+            <span>{coverageStatus}</span>
+            <span className="tabular-nums">{lastUpdated ? `Updated ${lastUpdated}` : 'Waiting for first sync'}</span>
+          </p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap" role="group" aria-label="Map controls">
           <button
             type="button"
             onClick={() => issueMapCommand('fit-all')}
-            className="min-h-11 rounded-md border border-border-subtle bg-surface-elevated px-3 py-2 text-xs font-semibold uppercase tracking-wide text-text-secondary"
+            className="soc-btn-secondary min-h-11 px-2 sm:px-3"
           >
-            Fit All
+            Fit all
           </button>
           <button
             type="button"
             onClick={() => issueMapCommand('center-tagum')}
-            className="min-h-11 rounded-md border border-border-subtle bg-surface-elevated px-3 py-2 text-xs font-semibold uppercase tracking-wide text-text-secondary"
+            className="soc-btn-neutral min-h-11 px-2 sm:px-3"
           >
             Center Tagum
           </button>
@@ -1149,7 +1152,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
             disabled={!canCenterOnCurrentUser}
             aria-label={canCenterOnCurrentUser ? 'Center map on your live location' : 'Center Me unavailable because no current self-location is available'}
             title={canCenterOnCurrentUser ? 'Center map on your live location' : 'Center Me unavailable until a current tracking point exists for your account'}
-            className="min-h-11 rounded-md border border-border-subtle bg-surface-elevated px-3 py-2 text-xs font-semibold uppercase tracking-wide text-text-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            className="soc-btn-neutral min-h-11 px-2 sm:px-3"
           >
             Center Me
           </button>
@@ -1157,15 +1160,11 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
             <button
               type="button"
               onClick={openSiteSettings}
-              className="soc-btn soc-btn-secondary min-h-11 px-3 text-xs"
+              className="soc-btn-neutral min-h-11 px-2 sm:px-3"
             >
               Site settings
             </button>
           ) : null}
-          {!loading && hasTrackingAccess && !canCenterOnCurrentUser ? (
-            <p className="text-xs text-text-tertiary">Center Me is disabled until a current tracking point is available for your account.</p>
-          ) : null}
-          <p className="text-xs text-text-tertiary">{lastUpdated ? `Updated ${lastUpdated}` : 'Waiting for first sync'}</p>
         </div>
       </div>
 
@@ -1198,7 +1197,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
       )}
 
       <div
-        className="mb-2 flex flex-wrap gap-1.5"
+        className="mb-2 grid grid-cols-2 gap-1.5 min-[440px]:flex min-[440px]:flex-wrap"
         role="group"
         aria-label="Map layer visibility"
       >
@@ -1929,9 +1928,9 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           {formError ? <p className="mt-2 text-xs text-danger-text" role="alert">{formError}</p> : null}
           {siteActionMessage ? <p className="mt-2 text-xs text-success-text" role="status">{siteActionMessage}</p> : null}
 
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-xs">
-              <thead>
+          <div className="mt-3">
+            <table role="table" aria-label="Client site register" className="block w-full text-xs xl:table">
+              <thead role="rowgroup" className="sr-only xl:not-sr-only">
                 <tr className="border-b border-border-subtle text-text-tertiary">
                   <th className="px-2 py-2 text-left">Site</th>
                   <th className="px-2 py-2 text-left">Address</th>
@@ -1940,28 +1939,30 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
                   <th className="px-2 py-2 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className="block space-y-2 xl:table-row-group">
                 {visibleClientSites.map((site) => (
-                  <tr key={site.id} className="border-b border-border-subtle text-text-primary">
-                    <td className="px-2 py-2" title={site.address || site.name}>{site.name}</td>
-                    <td className="px-2 py-2 text-text-secondary">{site.address || 'Map location saved'}</td>
-                    <td className="px-2 py-2">
+                  <tr key={site.id} role="row" className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-md border border-border bg-surface p-3 text-text-primary xl:table-row xl:rounded-none xl:border-0 xl:border-b xl:border-border-subtle">
+                    <td role="cell" className="col-span-2 wrap-anywhere font-semibold xl:px-2 xl:py-2" title={site.address || site.name}>{site.name}</td>
+                    <td role="cell" className="col-span-2 wrap-anywhere text-text-secondary xl:px-2 xl:py-2">{site.address || 'Map location saved'}</td>
+                    <td role="cell" className="xl:px-2 xl:py-2">
+                      <span aria-hidden="true" className="block text-text-secondary xl:hidden">Check-in area</span>
                       {(() => {
                         const zone = geofenceZones.find((entry) => entry.siteId === site.id && entry.zoneType === 'radius' && entry.isActive)
                         return zone?.radiusKm ? `${Math.round(zone.radiusKm * 1000)} m` : 'Not configured'
                       })()}
                     </td>
-                    <td className="px-2 py-2">
+                    <td role="cell" className="xl:px-2 xl:py-2">
                       <span className={site.isActive ? 'text-success-text' : 'text-text-tertiary'}>
                         {site.isActive ? 'Active' : 'Inactive'}
                       </span>
                     </td>
-                    <td className="px-2 py-2 text-right">
+                    <td role="cell" className="col-span-2 border-t border-border-subtle pt-2 xl:border-0 xl:px-2 xl:py-2 xl:text-right">
+                      <div className="flex flex-wrap gap-2 xl:justify-end">
                       <button
                         type="button"
                         onClick={() => handleEdit(site.id)}
                         aria-label={`Edit client site ${site.name}`}
-                        className="soc-btn soc-btn-secondary mr-2 min-h-11 px-3 text-xs"
+                        className="soc-btn-secondary min-h-11 px-3 text-xs"
                       >
                         <Pencil size={14} aria-hidden="true" />
                         Edit
@@ -1971,11 +1972,12 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
                         disabled={deletingSiteId === site.id}
                         onClick={() => setSitePendingDeletionId(site.id)}
                         aria-label={`Delete client site ${site.name}`}
-                        className="soc-btn soc-btn-danger min-h-11 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                        className="soc-btn-danger min-h-11 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <Trash2 size={14} aria-hidden="true" />
                         {deletingSiteId === site.id ? 'Deleting...' : 'Delete'}
                       </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

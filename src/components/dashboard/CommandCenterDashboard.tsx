@@ -175,30 +175,17 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
     serviceState.services.database,
     serviceState.services.apiGateway,
     serviceState.services.monitoringNodes,
-    serviceState.services.vehicleTelemetry,
-    serviceState.services.authenticationService,
   ]
   const onlineServices = serviceStatuses.filter((status) => status === 'online').length
   const totalServices = serviceStatuses.length
   const serviceHistory = useMetricHistory(serviceState.services.checkedAt, onlineServices)
   const alertHistory = useMetricHistory(summaryState.alertsCheckedAt, operationalAlertCount)
   const incidentHistory = useMetricHistory(incidentsState.error ? null : incidentsState.receivedAt, incidentsState.activeCount)
-  const systemStatus = alerts.some((alert) => alert.severity === 'critical')
-    ? 'Critical'
-    : alerts.some((alert) => alert.severity === 'warning') || onlineServices < totalServices
-      ? 'Warning'
-      : 'Operational'
-  const systemHealthState = systemStatus.toLowerCase() as 'operational' | 'warning' | 'critical'
+  const healthKnown = serviceState.services.checkedAt !== null
+  const systemHealthState = !healthKnown ? 'unknown' : onlineServices < totalServices ? 'warning' : 'operational'
+  const systemStatus = systemHealthState === 'unknown' ? 'Unavailable' : systemHealthState === 'warning' ? 'Degraded' : 'Operational'
   const activeIncidents = incidentsState.activeCount
   const guardsCapacity = summary.totalApprovedGuards
-  const threatLevel = operationalAlertCount >= 3 || summary.guardsAbsentToday > 0
-    ? 'High'
-    : operationalAlertCount > 0
-      ? 'Medium'
-      : 'Low'
-  const systemTone = systemStatus === 'Critical' ? 'danger' : systemStatus === 'Warning' ? 'warning' : 'success'
-  const threatTone = threatLevel === 'High' ? 'danger' : threatLevel === 'Medium' ? 'warning' : 'info'
-
   const displayShifts = shiftsState.shifts
   const displayIncidents = incidentsState.incidents
   const displayGuardPredictions = guardAbsencePredictionState.predictions
@@ -306,6 +293,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
       .map((incident) => ({
         id: `incident-alert-${incident.id}`,
         incidentId: incident.id,
+        incidentStatus: incident.status,
         severity: (incident.priority === 'critical'
           ? 'critical'
           : incident.priority === 'high'
@@ -336,6 +324,14 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
     [incidentAlerts],
   )
   const urgentAlerts = incidentAlerts.filter((item) => item.severity === 'critical' || item.isPanic)
+  const incidentsUnavailable = Boolean(incidentsState.error) || incidentsState.receivedAt === null
+  const summaryReady = Boolean(summaryState.lastUpdated)
+  const guardCountKnown = summaryReady && !summaryState.degradedSources.includes('shift coverage')
+  const missionCountKnown = summaryReady && !summaryState.degradedSources.includes('active armored car trips')
+  const triageDegraded = !summaryReady || summaryState.degraded || incidentsUnavailable || Boolean(shiftsState.error)
+  const threatLevel = urgentAlerts.length > 0 || operationalAlertCount >= 3 || summary.guardsAbsentToday > 0
+    ? 'High'
+    : triageDegraded ? 'Unavailable' : operationalAlertCount > 0 ? 'Medium' : 'Low'
   const canManageCoverage = can(user?.role, 'manage_schedules')
 
   useEffect(() => {
@@ -478,6 +474,11 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
           />
         ) : null}
         <section className="space-y-3" aria-label="Command action queue">
+          {urgentAlerts.length > 0 && (
+            <div id="command-urgent-alerts" tabIndex={-1} className="scroll-mt-4">
+              <IncidentAlertFeed alerts={urgentAlerts} onUpdateStatus={handleIncidentStatusUpdate} />
+            </div>
+          )}
           {canManageCoverage && (
             <nav aria-label="Command follow-up shortcuts" className="flex flex-wrap gap-2">
               {urgentAlerts.length > 0 && (
@@ -487,14 +488,9 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
               <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => focusQueueSection('command-shift-relief')}>Shift relief</button>
             </nav>
           )}
-          {urgentAlerts.length > 0 && (
-            <div id="command-urgent-alerts" tabIndex={-1} className="scroll-mt-4">
-              <IncidentAlertFeed alerts={urgentAlerts} onUpdateStatus={handleIncidentStatusUpdate} />
-            </div>
-          )}
           <AttentionQueue
             items={attentionItems}
-            isDegraded={summaryState.degraded || Boolean(incidentsState.error || shiftsState.error)}
+            isDegraded={triageDegraded}
             clearLabel="No incident or coverage alerts in this summary"
           />
           {(unavailableSources.length > 0 || refreshing || lastRefresh) && (
@@ -530,11 +526,11 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
 
         <SystemStatusBanner
           status={systemHealthState}
-          guardsActive={summary.activeGuardsOnDuty}
-          guardsCapacity={guardsCapacity}
-          activeIncidents={activeIncidents}
-          firearmsCheckedOut={summary.firearmsCurrentlyIssued}
-          vehiclesDeployed={summary.activeArmoredCarTrips}
+          guardsActive={guardCountKnown ? summary.activeGuardsOnDuty : null}
+          guardsCapacity={summaryState.degradedSources.includes('approved guards') ? null : guardsCapacity}
+          activeIncidents={incidentsUnavailable ? null : activeIncidents}
+          firearmsCheckedOut={summaryReady && !summaryState.degradedSources.includes('active firearm allocations') ? summary.firearmsCurrentlyIssued : null}
+          vehiclesDeployed={missionCountKnown ? summary.activeArmoredCarTrips : null}
         />
 
       <section className="animate-section-enter soc-surface p-4 md:p-5" aria-labelledby="command-center-title">
@@ -543,8 +539,8 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
           subtitle="Current system condition, incidents, and the actions available to command staff."
           actions={
             <div className="flex items-center gap-2">
-              <StatusBadge label={`System ${systemStatus}`} tone={systemTone === 'danger' ? 'danger' : systemTone === 'warning' ? 'warning' : 'success'} />
-              <StatusBadge label={`Threat ${threatLevel}`} tone={threatTone === 'danger' ? 'danger' : threatTone === 'warning' ? 'warning' : 'success'} />
+              <StatusBadge label={`System ${systemStatus}`} tone={systemHealthState === 'operational' ? 'success' : 'warning'} />
+              <StatusBadge label={`Threat ${threatLevel}`} tone={threatLevel === 'High' ? 'danger' : threatLevel === 'Low' ? 'success' : 'warning'} />
             </div>
           }
         />
@@ -553,32 +549,32 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
             label="System"
             value={systemStatus}
             tone="analytics"
-            hint={staleNote}
+            hint={healthKnown ? `Health checked ${serviceState.services.lastChecked}` : 'Health check unavailable'}
             history={{
               readings: serviceHistory,
               formatValue: (value) => formatRatioLabel(value, totalServices, 'services online'),
-              explanation: 'Each point counts the service indicators online after a database, API and WebSocket health check.',
+              explanation: 'Each point counts the database, API and WebSocket checks that reported online.',
             }}
-            meter={{
+            meter={healthKnown ? {
               value: onlineServices,
               max: totalServices,
               label: formatRatioLabel(onlineServices, totalServices, 'services online'),
-            }}
+            } : undefined}
           />
           <MetricStatCard
             label="Threat"
             value={threatLevel}
-            tone={threatLevel === 'High' ? 'maintenance' : threatLevel === 'Medium' ? 'vehicle' : 'guard'}
-            hint={`${formatCompactNumber(operationalAlertCount)} active alerts`}
+            tone={threatLevel === 'High' ? 'maintenance' : threatLevel === 'Low' ? 'guard' : 'vehicle'}
+            hint={triageDegraded ? 'Some sources are unavailable' : `${formatCompactNumber(operationalAlertCount)} operational alerts`}
             history={{
               readings: alertHistory,
               formatValue: (value) => `${value} active ${value === 1 ? 'alert' : 'alerts'}`,
-              explanation: 'Each point counts active operational alerts. A guard absence or at least three alerts raises the threat level to High.',
+              explanation: 'Each point counts active operational alerts. An urgent alert, a guard absence, or at least three alerts raises the threat level to High.',
             }}
           />
           <MetricStatCard
             label="Incidents"
-            value={incidentsState.receivedAt === null
+            value={incidentsUnavailable
               ? (incidentsState.loading ? 'Loading' : 'Unavailable')
               : formatCompactNumber(incidentsState.activeCount)}
             tone="mission"
@@ -588,7 +584,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
               formatValue: (value) => `${value} active ${value === 1 ? 'incident' : 'incidents'}`,
               explanation: 'Each point counts incident reports that are open or under investigation.',
             }}
-            meter={incidentsState.receivedAt !== null ? {
+            meter={!incidentsUnavailable && guardCountKnown ? {
               value: incidentsState.activeCount,
               max: Math.max(summary.activeGuardsOnDuty, 1),
               label: `${formatCompactNumber(summary.activeGuardsOnDuty)} active guards covering the field`,
@@ -613,9 +609,9 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
           </div>
           <OperationalSummaryStrip
             metrics={[
-              { label: 'Active Guards', value: summary.activeGuardsOnDuty, tone: 'success', hint: staleNote },
-              { label: 'Active Missions', value: summary.activeArmoredCarTrips, tone: 'info', hint: staleNote },
-              { label: 'Alert Count', value: operationalAlertCount, tone: operationalAlertCount > 0 ? 'warning' : 'neutral', hint: staleNote },
+              { label: 'Active Guards', value: guardCountKnown ? summary.activeGuardsOnDuty : 'Unavailable', tone: guardCountKnown ? 'success' : 'neutral', hint: staleNote },
+              { label: 'Active Missions', value: missionCountKnown ? summary.activeArmoredCarTrips : 'Unavailable', tone: missionCountKnown ? 'info' : 'neutral', hint: staleNote },
+              { label: 'Alert Count', value: triageDegraded ? 'Incomplete' : operationalAlertCount, tone: triageDegraded || operationalAlertCount > 0 ? 'warning' : 'neutral', hint: staleNote },
             ]}
           />
         </div>

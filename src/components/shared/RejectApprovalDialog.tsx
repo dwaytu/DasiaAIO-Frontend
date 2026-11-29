@@ -79,7 +79,8 @@ const RejectApprovalDialog = ({ approval, submitting, onClose, onSubmit }: Rejec
       title="REJECT REQUEST"
       subtitle={approval ? `Reject guard account "${approvalName(approval)}"?` : undefined}
       size="sm"
-      dismissible={!isSubmitting}
+      closeDisabled={isSubmitting}
+      initialFocusRef={reasonInputRef}
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         <div>
@@ -89,7 +90,6 @@ const RejectApprovalDialog = ({ approval, submitting, onClose, onSubmit }: Rejec
           <textarea
             ref={reasonInputRef}
             id="rejection-reason"
-            autoFocus
             rows={4}
             value={reason}
             onChange={(event) => {

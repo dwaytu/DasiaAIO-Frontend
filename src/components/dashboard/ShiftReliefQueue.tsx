@@ -103,16 +103,16 @@ export default function ShiftReliefQueue({ onAssigned }: { onAssigned: () => voi
   const open = requests.filter((item) => item.status === 'pending' || item.status === 'assigned')
   const history = requests.filter((item) => item.status === 'completed' || item.status === 'expired')
   return (
-    <section className="mt-4 space-y-3 rounded-lg border border-border-subtle bg-surface p-4" aria-label="Shift relief queue">
+    <section className="command-panel soc-panel-pad space-y-3" aria-label="Shift relief queue">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-bold text-text-primary">Shift relief</h3>
+        <h2 className="soc-section-title">Shift relief</h2>
         <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => setRefresh((value) => value + 1)}>Refresh relief requests</button>
       </div>
       {loadError && <p role="alert" className="text-sm text-warning-text">{loadError}</p>}
       {feedback && <p role="status" className="text-sm text-success-text">{feedback}</p>}
       {!loaded && <p className="text-sm text-text-secondary" role="status">Loading relief requests…</p>}
       {loaded && !loadError && !open.length && <p className="text-sm text-text-secondary">No open relief requests.</p>}
-      {open.length > 0 && <ul className="grid gap-3 lg:grid-cols-2">
+      {open.length > 0 && <ul className="space-y-2">
         {open.map((item) => (
           <li key={item.id} className={`space-y-2 rounded border p-3 text-sm text-text-secondary ${item.coverageNeeded ? 'border-warning-border bg-warning-bg' : 'border-border-subtle'}`}>
             <p className="font-semibold text-text-primary">{item.guardName} · {item.siteName}</p>

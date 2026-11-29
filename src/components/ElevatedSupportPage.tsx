@@ -25,19 +25,27 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
   const [guardId, setGuardId] = useState('')
   const [guards, setGuards] = useState<GuardTicketOwner[]>([])
   const [error, setError] = useState('')
+  const [loadingRoster, setLoadingRoster] = useState(true)
+  const [rosterVersion, setRosterVersion] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
+    setLoadingRoster(true)
+    setError('')
     void fetchJsonOrThrow<GuardTicketOwner[]>(`${API_BASE_URL}/api/guards`, {
       headers: getAuthHeaders(),
       signal: controller.signal,
     }, 'Unable to load the guard roster.').then((result) => {
-      if (!controller.signal.aborted) setGuards(result)
+      if (controller.signal.aborted) return
+      if (!Array.isArray(result)) throw new Error('Guard roster unavailable.')
+      setGuards(result)
     }).catch(() => {
-      if (!controller.signal.aborted) setError('Unable to load the guard roster. Refresh the page to try again.')
+      if (!controller.signal.aborted) setError('Unable to load the guard roster.')
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoadingRoster(false)
     })
     return () => controller.abort()
-  }, [])
+  }, [rosterVersion])
 
   return (
     <OperationalShell
@@ -53,7 +61,7 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
       onLogoClick={() => onViewChange('dashboard')}
     >
       <div className="mx-auto w-full max-w-5xl space-y-5">
-        <div className="max-w-lg space-y-2">
+        <div className="command-panel soc-panel-pad max-w-lg space-y-2">
           <SearchableSelect
             id="ticket-owner"
             label="View tickets for"
@@ -73,7 +81,13 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
               })),
             ]}
           />
-          {error ? <p className="text-sm text-danger-text" role="alert">{error}</p> : null}
+          {loadingRoster && <p className="text-sm text-text-secondary" role="status">Loading guard roster…</p>}
+          {error && (
+            <div className="space-y-2">
+              <p className="text-sm text-danger-text" role="alert">{error}</p>
+              <button type="button" className="soc-btn-secondary" onClick={() => setRosterVersion((version) => version + 1)}>Retry roster</button>
+            </div>
+          )}
         </div>
         <SupportTickets key={guardId || user.id} userId={guardId || user.id} canCreate={!guardId} />
       </div>

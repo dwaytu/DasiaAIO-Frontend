@@ -537,39 +537,44 @@ const GuardsTab: FC<{
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto rounded-md border border-border-subtle">
-              <table className="w-full min-w-[760px] border-collapse">
+            <div className="xl:rounded-md xl:border xl:border-border-subtle">
+              <table role="table" className="block w-full border-collapse xl:table">
                 <caption className="sr-only">Registered guard personnel</caption>
-                <thead className="thead-glass">
+                <thead role="rowgroup" className="sr-only xl:not-sr-only xl:bg-surface-elevated">
                   <tr>
                     <th scope="col" className="w-[25%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">Name</th>
                     <th scope="col" className="w-[34%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">Email</th>
-                    <th scope="col" className="w-[18%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary hidden md:table-cell">Phone</th>
-                    <th scope="col" className="w-[15%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary hidden lg:table-cell">License</th>
+                    <th scope="col" className="w-[18%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">Phone</th>
+                    <th scope="col" className="w-[15%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">License</th>
                     {(canManageGuardAccounts || canManageGuardPassword || canDeleteGuardAccounts) && (
                       <th scope="col" className="w-[8%] px-4 py-3 text-right text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">Actions</th>
                     )}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup" className="block space-y-2 xl:table-row-group">
                   {visibleGuards.map((g) => (
-                  <tr key={g.id} className="group border-b border-border-subtle last:border-b-0 hover:bg-surface-hover">
-                    <td className="px-4 py-4 align-middle">
+                  <tr key={g.id} role="row" className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-3 xl:table-row xl:rounded-none xl:border-0 xl:border-b xl:border-border-subtle xl:last:border-b-0 xl:hover:bg-surface-hover">
+                    <td role="cell" className="col-span-2 align-middle xl:px-3 xl:py-4">
                       <div className="flex items-center gap-3">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-info-border bg-info-bg text-xs font-black text-info-text">
                           {(g.full_name || g.username || '?').slice(0, 1).toUpperCase()}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-text-primary">{g.full_name || g.username}</p>
+                          <p className="wrap-anywhere font-semibold text-text-primary">{g.full_name || g.username}</p>
                           <p className="mt-0.5 text-xs text-text-tertiary">
                             {g.guard_code ? `Guard ID: ${g.guard_code}` : 'Guard ID pending assignment'}
                           </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-4 align-middle text-sm text-text-secondary">{g.email}</td>
-                    <td className="px-4 py-4 align-middle text-sm tabular-nums text-text-secondary hidden md:table-cell">{g.phone_number || <span className="text-text-tertiary">Not provided</span>}</td>
-                    <td className="px-4 py-4 align-middle text-sm text-text-secondary hidden lg:table-cell">
+                    <td role="cell" className="col-span-2 min-w-0 align-middle text-sm wrap-anywhere text-text-primary xl:px-3 xl:py-4">
+                      <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Email</span>{g.email}
+                    </td>
+                    <td role="cell" className="min-w-0 align-middle text-sm tabular-nums wrap-anywhere text-text-primary xl:px-3 xl:py-4">
+                      <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Phone</span>{g.phone_number || 'Not provided'}
+                    </td>
+                    <td role="cell" className="min-w-0 align-middle text-sm wrap-anywhere text-text-primary xl:px-3 xl:py-4">
+                      <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">License</span>
                       {g.license_number ? (
                         <div>
                           <p>{g.license_number}</p>
@@ -584,7 +589,7 @@ const GuardsTab: FC<{
                       )}
                     </td>
                     {(canManageGuardAccounts || canManageGuardPassword || canDeleteGuardAccounts) && (
-                      <td className="px-4 py-4 align-middle text-right">
+                      <td role="cell" className="col-span-2 border-t border-border-subtle pt-2 align-middle xl:border-0 xl:px-3 xl:py-4 xl:text-right">
                         <button type="button" onClick={() => setSelectedGuard(g)} className="soc-btn soc-btn-neutral min-h-11 px-3" aria-label={`View details for ${g.full_name || g.username}`}>
                           View details
                         </button>
@@ -601,7 +606,7 @@ const GuardsTab: FC<{
                 Showing <span className="font-semibold text-text-primary">{firstVisibleGuard}-{lastVisibleGuard}</span> of{' '}
                 <span className="font-semibold text-text-primary">{filteredGuards.length}</span> guards
               </p>
-              <div className="flex items-center gap-2">
+              {pageCount > 1 && <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
@@ -612,7 +617,7 @@ const GuardsTab: FC<{
                   <ChevronLeft size={16} aria-hidden="true" />
                   Previous
                 </button>
-                <span className="min-w-24 text-center font-semibold text-text-primary" aria-live="polite">
+                <span className="text-center font-semibold text-text-primary" aria-live="polite">
                   Page {currentPage} of {pageCount}
                 </span>
                 <button
@@ -625,7 +630,7 @@ const GuardsTab: FC<{
                   Next
                   <ChevronRight size={16} aria-hidden="true" />
                 </button>
-              </div>
+              </div>}
             </div>
           </>
         )}

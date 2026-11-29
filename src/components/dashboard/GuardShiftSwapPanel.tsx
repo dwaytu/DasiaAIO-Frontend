@@ -183,8 +183,8 @@ const GuardShiftSwapPanel: FC<Props> = ({ currentUserId, currentUserRole, shiftO
         : null
 
   return (
-    <section className="rounded border border-border bg-surface p-4" aria-labelledby="swap-panel-heading">
-      <h2 id="swap-panel-heading" className="text-lg font-bold text-text-primary">
+    <section className="command-panel soc-panel-pad" aria-labelledby="swap-panel-heading">
+      <h2 id="swap-panel-heading" className="soc-section-title">
         Shift Swaps
       </h2>
       <p className="mt-1 text-sm text-text-secondary">
@@ -214,7 +214,7 @@ const GuardShiftSwapPanel: FC<Props> = ({ currentUserId, currentUserRole, shiftO
               value={shiftId}
               onChange={(e) => setShiftId(e.target.value)}
               disabled={submitting || shiftOptions.length === 0}
-              className="mt-1 w-full rounded border border-border bg-background px-3 py-2 text-sm text-text-primary"
+              className="soc-form-control mt-1 w-full"
             >
               <option value="">Select a shift</option>
               {shiftOptions.map((option) => (
@@ -240,7 +240,7 @@ const GuardShiftSwapPanel: FC<Props> = ({ currentUserId, currentUserRole, shiftO
               value={targetId}
               onChange={(e) => setTargetId(e.target.value)}
               placeholder="Guard user ID from Operations Desk"
-              className="mt-1 w-full rounded border border-border bg-background px-3 py-2 text-sm text-text-primary"
+              className="soc-form-control mt-1 w-full"
             />
             <p className="mt-1 text-xs text-text-tertiary">
               Enter the SENTINEL user ID for the guard covering your post. If you do not know it, confirm with Operations Desk or your site supervisor before submitting.
@@ -255,7 +255,7 @@ const GuardShiftSwapPanel: FC<Props> = ({ currentUserId, currentUserRole, shiftO
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Briefly describe the reason"
-              className="mt-1 min-h-[80px] w-full rounded border border-border bg-background px-3 py-2 text-sm text-text-primary"
+              className="soc-form-control mt-1 min-h-[80px] w-full"
             />
           </div>
           <div className="sm:col-span-2 flex items-center gap-3">
@@ -291,7 +291,10 @@ const GuardShiftSwapPanel: FC<Props> = ({ currentUserId, currentUserRole, shiftO
           <p className="mt-2 text-sm text-text-secondary" aria-live="polite">Loading…</p>
         )}
         {error && !loading && (
-          <p className="mt-2 text-sm text-danger-text" role="alert">{error}</p>
+          <div className="mt-2 space-y-2">
+            <p className="text-sm text-danger-text" role="alert">{error}</p>
+            <button type="button" className="soc-btn-secondary" onClick={() => void fetchRequests()}>Retry swap history</button>
+          </div>
         )}
         {!loading && !error && visibleRequests.length === 0 && requestFeedState !== 'ready' && (
           <p className="mt-2 rounded border border-border-subtle bg-surface-elevated p-3 text-sm text-text-secondary">

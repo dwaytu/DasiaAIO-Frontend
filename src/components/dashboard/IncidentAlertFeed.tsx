@@ -27,7 +27,7 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false
         {criticalCount > 0 ? (
           <>
             <h3 className="text-base font-bold uppercase tracking-wide text-danger-text">
-              Needs Attention Now
+              Urgent incidents and alerts
             </h3>
             <p className="text-xs uppercase tracking-[0.16em] text-danger-text/80">
               {criticalCount} critical alert{criticalCount !== 1 ? 's' : ''} active
@@ -54,6 +54,7 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false
               ? (Date.now() - new Date(alert.createdAt).getTime()) / 60000
               : 0
             const isOverdue = ageMinutes > 15
+            const investigating = alert.incidentStatus === 'investigating'
 
             return (
               <article
@@ -82,18 +83,19 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false
                       onClick={() => {
                         void onUpdateStatus(alert.incidentId!, 'investigating')
                       }}
-                      className="soc-btn soc-btn-neutral min-h-11 px-3 text-[10px]"
+                      className="soc-btn-primary min-h-11 px-3"
+                      disabled={investigating}
                       aria-label={`Acknowledge ${alert.title}`}
                     >
                       <Check className="h-4 w-4" aria-hidden="true" />
-                      Acknowledge
+                      {investigating ? 'Acknowledged' : 'Acknowledge'}
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         void onUpdateStatus(alert.incidentId!, 'resolved')
                       }}
-                      className="soc-btn soc-btn-success min-h-11 px-3 text-[10px]"
+                      className={`${investigating ? 'soc-btn-primary' : 'soc-btn-secondary'} min-h-11 px-3`}
                       aria-label={`Resolve ${alert.title}`}
                     >
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />

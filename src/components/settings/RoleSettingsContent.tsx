@@ -21,22 +21,21 @@ export const RoleSettingsContent: FC<RoleSettingsContentProps> = ({ user, compac
     <>
       <RoleComponent user={user} compact={compact} />
       {onViewChange && !compact ? (
-        <div className="mx-auto mt-6 max-w-5xl">
+        <div className="mx-auto mt-4 max-w-5xl sm:mt-5">
           <section className="soc-surface p-4 md:p-6">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="rounded-full border border-border-subtle bg-surface-elevated p-2 text-text-secondary" aria-hidden="true">
                   <MessageSquareText className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-text-primary">Share Feedback</h2>
-                  <p className="text-xs text-text-secondary">Help improve SENTINEL by rating your experience</p>
+                  <h2 className="text-sm font-bold text-text-primary">Feedback</h2>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => onViewChange('feedback')}
-                className="soc-btn inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm"
+                className="soc-btn-secondary"
               >
                 Leave Feedback
               </button>

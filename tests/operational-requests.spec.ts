@@ -242,7 +242,8 @@ test('older requests remain reachable and filters reset pagination', async ({ pa
   await expect(page.getByRole('button', { name: /Service item 101/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Next request page' })).toBeDisabled()
   await page.getByRole('combobox', { name: /^Status/ }).selectOption('completed')
-  await expect(page.getByText('Page 1 of 1 (1 requests)')).toBeVisible()
+  await expect(page.getByText('1 request', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Next request page' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Service item 101/ })).toBeVisible()
 })
 

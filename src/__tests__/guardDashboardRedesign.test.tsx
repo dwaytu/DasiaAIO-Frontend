@@ -291,8 +291,8 @@ describe('guard dashboard redesign tranche', () => {
     renderGuardDashboard('support')
 
     expect(await screen.findByText(/no support tickets/i)).toBeInTheDocument()
-    expect(screen.getByText(/need help\? create a ticket below/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /create ticket/i })).toBeInTheDocument()
+    expect(screen.getByText('Use New Ticket to ask for help.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Ticket' })).toBeInTheDocument()
   })
 
   it('keeps the inbox usable when swap request updates are unavailable', async () => {

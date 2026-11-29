@@ -1,6 +1,6 @@
-import { startTransition, useEffect, useRef, useState } from 'react'
+import { startTransition, useState } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
-import { LayoutDashboard, ClipboardCheck, Calendar, Bell, MoreHorizontal, X } from 'lucide-react'
+import { LayoutDashboard, ClipboardCheck, Calendar, Bell, MoreHorizontal } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useUI } from '../../hooks/useUI'
 import { useLocationConsent } from '../../hooks/useLocationConsent'
@@ -15,6 +15,7 @@ import GuardEmergencyDock from '../guards/GuardEmergencyDock'
 import RequiredPasswordChangeModal from '../auth/RequiredPasswordChangeModal'
 import SentinelModal from '../shared/SentinelModal'
 import ErrorBoundary from '../ErrorBoundary'
+import MobileMoreDrawer from './MobileMoreDrawer'
 import OperationalShell from './OperationalShell'
 
 export default function AppShell() {
@@ -63,28 +64,6 @@ export default function AppShell() {
   const [localLocationConsent, setLocalLocationConsent] = useState(locationConsentPersisted)
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false)
   const [recoveryMenuOpen, setRecoveryMenuOpen] = useState(false)
-  const moreDrawerRef = useRef<HTMLDivElement | null>(null)
-  const previousMoreFocusRef = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    if (!moreDrawerOpen) {
-      if (previousMoreFocusRef.current?.isConnected) {
-        previousMoreFocusRef.current.focus()
-        previousMoreFocusRef.current = null
-      }
-      return
-    }
-
-    previousMoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const firstAction = moreDrawerRef.current?.querySelector<HTMLElement>('button:not([disabled])')
-    firstAction?.focus()
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMoreDrawerOpen(false)
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [moreDrawerOpen])
 
   const normalizedRole = normalizeRole(user?.role)
 
@@ -246,6 +225,8 @@ export default function AppShell() {
 
   return (
     <div
+      id="appshell-workspace"
+      tabIndex={-1}
       className={`h-[100dvh] w-full overflow-hidden bg-background ${isGuard ? 'flex flex-col' : showAppShellMobileNav ? 'pb-24 md:pb-0' : 'pb-4 md:pb-0'}`}
     >
       {isGuard ? (
@@ -500,39 +481,13 @@ export default function AppShell() {
         <>
           {/* More overlay */}
           {moreDrawerOpen ? (
-            <div className="fixed inset-0 z-(--z-overlay) md:hidden" onClick={() => setMoreDrawerOpen(false)}>
-              <div className="absolute inset-0 bg-(--color-overlay) backdrop-blur-[2px]" />
-              <div
-                id="appshell-more-drawer"
-                ref={moreDrawerRef}
-                className="absolute bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] left-2 right-2 max-h-[min(72dvh,36rem)] overflow-y-auto rounded border border-border-elevated bg-surface-elevated p-3 shadow-lg"
-                onClick={e => e.stopPropagation()}
-              >
-                <div className="sticky top-0 z-10 mb-2 flex items-center justify-between bg-surface-elevated px-1 py-1">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">More</span>
-                  <button type="button" onClick={() => setMoreDrawerOpen(false)} className="soc-btn-neutral min-h-11 min-w-11 p-2" aria-label="Close more menu">
-                    <X className="h-4 w-4" aria-hidden="true" />
-                    <span className="sr-only">Close menu</span>
-                  </button>
-                </div>
-                <ul className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-3">
-                  {moreNavItems.map(item => {
-                    const itemRoute = VIEW_TO_ROUTE[item.view] || `/${item.view}`
-                    return (
-                      <li key={item.view}>
-                        <button
-                          type="button"
-                          onClick={() => { navigateWithoutFallback(itemRoute); setMoreDrawerOpen(false) }}
-                          className="soc-btn-neutral min-h-11 w-full px-3 py-2 text-xs"
-                        >
-                          {item.label}
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            </div>
+            <MobileMoreDrawer
+              id="appshell-more-drawer"
+              items={moreNavItems}
+              onNavigate={(view) => navigateWithoutFallback(VIEW_TO_ROUTE[view] || `/${view}`)}
+              onClose={() => setMoreDrawerOpen(false)}
+              restoreFallbackId="appshell-workspace"
+            />
           ) : null}
 
           {/* Bottom tab bar */}
@@ -566,6 +521,7 @@ export default function AppShell() {
                 <button
                   type="button"
                   onClick={() => setMoreDrawerOpen(prev => !prev)}
+                  aria-haspopup="dialog"
                   aria-expanded={moreDrawerOpen}
                   aria-controls="appshell-more-drawer"
                   className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-semibold transition-colors ${

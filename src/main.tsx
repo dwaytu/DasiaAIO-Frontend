@@ -5,7 +5,8 @@ import './index.css'
 import 'leaflet/dist/leaflet.css'
 import { ThemeProvider } from './context/ThemeProvider'
 import { applyPlatformDomAttributes } from './utils/platform'
-import { disableServiceWorkerInDevelopment } from './utils/pushNotifications'
+import { disableServiceWorkerInDevelopment, registerServiceWorker } from './utils/pushNotifications'
+import { requestOfflineReplay } from './utils/offlineQueue'
 
 applyPlatformDomAttributes()
 
@@ -19,6 +20,16 @@ async function bootstrap() {
       </ThemeProvider>
     </React.StrictMode>,
   )
+
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    const prepareOfflineReplay = async () => {
+      await registerServiceWorker()
+      await requestOfflineReplay()
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', () => void requestOfflineReplay())
+    window.addEventListener('online', () => void prepareOfflineReplay())
+    void prepareOfflineReplay()
+  }
 }
 
 void bootstrap()

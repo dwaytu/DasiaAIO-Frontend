@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { CircleCheck, Navigation, Truck, Wrench } from 'lucide-react'
+import { CircleCheck, Navigation, Truck, Wrench, X } from 'lucide-react'
 import type { User } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
@@ -12,6 +12,7 @@ import LoadingSkeleton from './shared/LoadingSkeleton'
 import { getSidebarNav } from '../config/navigation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
 import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import CompactRecord from './shared/CompactRecord'
 
 interface ArmoredCar {
   id: string
@@ -76,13 +77,15 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
   const [activeTab, setActiveTab] = useState<'inventory' | 'trips'>('inventory')
   const [cars, setCars] = useState<ArmoredCar[]>([])
   const [trips, setTrips] = useState<Trip[]>([])
+  const [tripsState, setTripsState] = useState<'loading' | 'unavailable' | 'ready'>('loading')
   const [guards, setGuards] = useState<GuardOption[]>([])
   const [driverAssignments, setDriverAssignments] = useState<DriverAssignment[]>([])
+  const [driverAssignmentsState, setDriverAssignmentsState] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>('')
   const [success, setSuccess] = useState<string>('')
   const [readWarning, setReadWarning] = useState<string>('')
-  const [writeBlockReason, setWriteBlockReason] = useState<string>('')
+  const [inventoryRevision, setInventoryRevision] = useState(0)
   const [selectedDriverByCar, setSelectedDriverByCar] = useState<Record<string, string>>({})
   const [driverActionCarId, setDriverActionCarId] = useState<string>('')
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
@@ -91,16 +94,20 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
     const controller = new AbortController()
     const { signal } = controller
     async function loadInventory() {
+      setLoading(true)
       try {
         const inventory = await fetchJsonOrThrow<ArmoredCar[]>(
           `${API_BASE_URL}/api/armored-cars`,
           { headers: getAuthHeaders(), signal },
           'Failed to fetch cars',
         )
-        if (!signal.aborted) setCars(inventory)
+        if (!signal.aborted) {
+          setCars(inventory)
+          setReadWarning('')
+        }
       } catch (err) {
         if (signal.aborted) return
-        setError(err instanceof Error ? err.message : 'Failed to fetch cars')
+        logError('Failed to fetch cars:', err)
         setReadWarning('Armored-car inventory is currently unavailable.')
       } finally {
         if (!signal.aborted) setLoading(false)
@@ -108,9 +115,14 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
     }
 
     void loadInventory()
-    void fetchTrips(signal)
-    void fetchGuards(signal)
-    void fetchDriverAssignments(signal)
+    return () => controller.abort()
+  }, [inventoryRevision])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetchTrips(controller.signal)
+    void fetchGuards(controller.signal)
+    void fetchDriverAssignments(controller.signal)
     return () => controller.abort()
   }, [])
 
@@ -134,9 +146,15 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
         { headers: getAuthHeaders(), signal },
         'Failed to fetch vehicle drivers',
       )
-      if (!signal?.aborted) setDriverAssignments(data)
+      if (!signal?.aborted) {
+        setDriverAssignments(data)
+        setDriverAssignmentsState('ready')
+      }
     } catch (err) {
-      if (!signal?.aborted) logError('Failed to fetch vehicle drivers:', err)
+      if (!signal?.aborted) {
+        setDriverAssignmentsState('unavailable')
+        logError('Failed to fetch vehicle drivers:', err)
+      }
     }
   }
 
@@ -149,7 +167,6 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
 
     setDriverActionCarId(carId)
     setError('')
-    setWriteBlockReason('')
     try {
       await fetchJsonOrThrow<{ message: string }>(
         `${API_BASE_URL}/api/driver-assignment/assign`,
@@ -165,7 +182,6 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
       await fetchDriverAssignments()
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to assign driver'
-      setWriteBlockReason(message)
       setError(message)
     } finally {
       setDriverActionCarId('')
@@ -175,7 +191,6 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
   const unassignDriver = async (assignment: DriverAssignment) => {
     setDriverActionCarId(assignment.car_id)
     setError('')
-    setWriteBlockReason('')
     try {
       await fetchJsonOrThrow<{ message: string }>(
         `${API_BASE_URL}/api/driver-assignment/${assignment.id}/unassign`,
@@ -189,7 +204,6 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
       await fetchDriverAssignments()
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to unassign driver'
-      setWriteBlockReason(message)
       setError(message)
     } finally {
       setDriverActionCarId('')
@@ -197,15 +211,22 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
   }
 
   const fetchTrips = async (signal?: AbortSignal) => {
+    setTripsState('loading')
     try {
       const data = await fetchJsonOrThrow<Trip[]>(
         `${API_BASE_URL}/api/trips`,
         { headers: getAuthHeaders(), signal },
         'Failed to fetch trips'
       )
-      if (!signal?.aborted) setTrips(data)
+      if (!signal?.aborted) {
+        setTrips(data)
+        setTripsState('ready')
+      }
     } catch (err) {
-      if (!signal?.aborted) logError('Failed to fetch trips:', err)
+      if (!signal?.aborted) {
+        setTripsState('unavailable')
+        logError('Failed to fetch trips:', err)
+      }
     }
   }
 
@@ -222,11 +243,49 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
     }
   }
 
+  const recordStatus = (status: string) => (
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${getStatusColor(status)}`}>
+      {status.replace(/_/g, ' ')}
+    </span>
+  )
+
+  const driverControls = (car: ArmoredCar) => {
+    if (driverAssignmentsState !== 'ready') return (
+      <p className="text-sm text-text-secondary">{driverAssignmentsState === 'loading' ? 'Loading driver assignment...' : 'Driver assignment unavailable'}</p>
+    )
+
+    const assignment = driverAssignments.find((item) => item.car_id === car.id)
+    const isSaving = driverActionCarId === car.id
+    if (assignment) return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="wrap-anywhere">{assignment.guard_name || 'Assigned guard'}</span>
+        <button type="button" className="soc-btn-danger min-h-11" onClick={() => void unassignDriver(assignment)} disabled={isSaving}>
+          {isSaving ? 'Saving...' : 'Unassign'}
+        </button>
+      </div>
+    )
+
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <select aria-label={`Choose driver for ${car.license_plate}`} value={selectedDriverByCar[car.id] || ''}
+          onChange={(event) => setSelectedDriverByCar((previous) => ({ ...previous, [car.id]: event.target.value }))}
+          className="soc-form-control min-h-11 min-w-0 max-w-full flex-1" disabled={isSaving || guards.length === 0}>
+          <option value="">{guards.length ? 'Choose guard' : 'No guards available'}</option>
+          {guards.map((guard) => <option key={guard.id} value={guard.id}>{guard.full_name}</option>)}
+        </select>
+        <button type="button" className="soc-btn-secondary min-h-11" onClick={() => void assignDriver(car.id)} disabled={isSaving || !selectedDriverByCar[car.id]}>
+          {isSaving ? 'Saving...' : 'Assign'}
+        </button>
+      </div>
+    )
+  }
+
 
   const availableCars = cars.filter((c) => c.status === 'available').length
   const allocatedCars = cars.filter((c) => c.status === 'allocated').length
   const maintenanceCars = cars.filter((c) => c.status === 'maintenance').length
   const activeTrips = trips.filter((t) => t.status === 'in_transit').length
+  const inventoryMetric = (value: number) => loading ? 'Loading' : readWarning ? 'Unavailable' : value
 
   return (
     <OperationalShell
@@ -243,39 +302,35 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
     >
 
         {error && (
-          <div className="soc-alert-error mx-8 my-4 font-medium flex items-center justify-between">
-            <span>{error}</span>
+          <div className="soc-alert-error mx-4 my-3 flex items-center justify-between gap-2 p-3 text-sm">
+            <p role="alert">{error}</p>
             <button
-              className="opacity-80 hover:opacity-100"
+              type="button" className="soc-btn-neutral min-w-11" aria-label="Dismiss fleet error"
               onClick={() => setError('')}
             >
-              ✕
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
         )}
         {success && (
-          <div role="status" className="soc-alert-success mx-8 my-4 font-medium flex items-center justify-between">
-            <span>{success}</span>
+          <div className="soc-alert-success mx-4 my-3 flex items-center justify-between gap-2 p-3 text-sm">
+            <p role="status">{success}</p>
             <button
-              className="opacity-80 hover:opacity-100"
+              type="button" className="soc-btn-neutral min-w-11" aria-label="Dismiss fleet notice"
               onClick={() => setSuccess('')}
             >
-              ✕
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
         )}
 
         <div className="flex-1 p-4 md:p-8 overflow-y-auto w-full animate-fade-in">
-          {readWarning ? (
-            <div className="mb-4 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
-              {readWarning}
+          {readWarning && !loading && (
+            <div className="soc-alert-warning mb-4 flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+              <p role="alert">{readWarning}</p>
+              <button type="button" className="soc-btn-secondary" onClick={() => setInventoryRevision((revision) => revision + 1)}>Retry fleet inventory</button>
             </div>
-          ) : null}
-          {writeBlockReason ? (
-            <div className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">
-              Write blocked: {writeBlockReason}
-            </div>
-          ) : null}
+          )}
           <section className="soc-surface mb-6 p-4 md:p-5">
             <OperationalPageHeader
               eyebrow="Fleet command"
@@ -288,11 +343,11 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
             <div className="mt-4">
               <OperationalSummaryBand
                 items={[
-                  { label: 'Fleet total', value: cars.length, detail: 'Registered vehicles', tone: 'info', icon: Truck },
-                  { label: 'Available', value: availableCars, detail: 'Ready for assignment', tone: 'success', icon: CircleCheck },
-                  { label: 'Assigned', value: allocatedCars, tone: 'info', icon: Navigation },
-                  { label: 'Maintenance', value: maintenanceCars, detail: 'Unavailable for assignment', tone: maintenanceCars > 0 ? 'warning' : 'neutral', icon: Wrench },
-                  { label: 'Active trips', value: activeTrips, detail: 'Currently in transit', tone: activeTrips > 0 ? 'info' : 'neutral', icon: Navigation },
+                  { label: 'Fleet total', value: inventoryMetric(cars.length), tone: 'info', icon: Truck },
+                  { label: 'Available', value: inventoryMetric(availableCars), tone: 'success', icon: CircleCheck },
+                  { label: 'Assigned', value: inventoryMetric(allocatedCars), tone: 'info', icon: Navigation },
+                  { label: 'Maintenance', value: inventoryMetric(maintenanceCars), tone: maintenanceCars > 0 ? 'warning' : 'neutral', icon: Wrench },
+                  { label: 'Active trips', value: tripsState === 'ready' ? activeTrips : tripsState === 'loading' ? 'Loading' : 'Unavailable', tone: activeTrips > 0 ? 'info' : 'neutral', icon: Navigation },
                 ]}
               />
             </div>
@@ -303,6 +358,8 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
             {(['inventory', 'trips'] as const).map((tab) => (
               <button
                 key={tab}
+                type="button"
+                aria-pressed={activeTab === tab}
                 className={`rounded-md px-4 py-2 text-sm font-semibold uppercase tracking-wide whitespace-nowrap transition-all duration-300 ${
                   activeTab === tab
                     ? 'bg-(--color-info-bg) text-(--color-info-text) border border-(--color-info-border)'
@@ -324,11 +381,23 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
                 <h2 className="text-lg md:text-xl font-bold text-text-primary mb-4 md:mb-6 pb-3 border-b border-border">Vehicle Inventory</h2>
                 {loading ? (
                   <LoadingSkeleton variant="table" />
-                ) : cars.length === 0 ? (
+                ) : readWarning ? null : cars.length === 0 ? (
                   <EmptyState icon={Truck} title="No vehicles in fleet" subtitle="Use the Management panel to register vehicles" />
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[600px]">
+                  <>
+                  {driverAssignmentsState === 'unavailable' && <button type="button" className="soc-btn-secondary mb-3" onClick={() => {
+                    setDriverAssignmentsState('loading')
+                    void fetchDriverAssignments()
+                  }}>Retry driver assignments</button>}
+                  <ul className="space-y-2 lg:hidden" aria-label="Vehicle inventory">
+                    {cars.map((car) => (
+                      <CompactRecord key={car.id} title={`A/C ${car.license_plate}`} status={recordStatus(car.status)} fields={[
+                        { label: 'Plate number', value: car.plate_number || 'Not provided' },
+                      ]} actions={driverControls(car)} />
+                    ))}
+                  </ul>
+                  <div className="hidden overflow-x-auto lg:block">
+                    <table className="w-full">
                       <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
                         <tr>
                           <th className="px-4 py-3.5 text-left">A/C number</th>
@@ -343,64 +412,17 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{car.license_plate}</td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{car.plate_number || 'Not provided'}</td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                              {(() => {
-                                const assignment = driverAssignments.find((item) => item.car_id === car.id)
-                                const isSaving = driverActionCarId === car.id
-
-                                if (assignment) {
-                                  return (
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span>{assignment.guard_name || 'Assigned guard'}</span>
-                                      <button
-                                        type="button"
-                                        className="rounded border border-danger-border px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-danger-text hover:bg-danger-bg disabled:opacity-60"
-                                        onClick={() => unassignDriver(assignment)}
-                                        disabled={isSaving}
-                                      >
-                                        {isSaving ? 'Saving...' : 'Unassign'}
-                                      </button>
-                                    </div>
-                                  )
-                                }
-
-                                return (
-                                  <div className="flex items-center gap-2">
-                                    <select
-                                      aria-label={`Choose driver for ${car.license_plate}`}
-                                      value={selectedDriverByCar[car.id] || ''}
-                                      onChange={(event) => setSelectedDriverByCar((previous) => ({ ...previous, [car.id]: event.target.value }))}
-                                      className="h-9 min-w-44 rounded-md border border-border-subtle bg-surface px-2.5 text-xs text-text-primary focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
-                                      disabled={isSaving}
-                                    >
-                                      <option value="">Choose guard...</option>
-                                      {guards.map((guard) => (
-                                        <option key={guard.id} value={guard.id}>
-                                          {guard.full_name}
-                                        </option>
-                                      ))}
-                                    </select>
-                                    <button
-                                      type="button"
-                                      className="soc-btn soc-btn-secondary h-9 px-3 text-xs font-semibold"
-                                      onClick={() => assignDriver(car.id)}
-                                      disabled={isSaving || !selectedDriverByCar[car.id]}
-                                    >
-                                      {isSaving ? 'Saving...' : 'Assign'}
-                                    </button>
-                                  </div>
-                                )
-                              })()}
+                              {driverControls(car)}
                             </td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                              <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${getStatusColor(car.status)}`}>
-                                {car.status}
-                              </span>
+                              {recordStatus(car.status)}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                  </>
                 )}
               </div>
             </div>
@@ -410,11 +432,27 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
           {activeTab === 'trips' && (
             <div className="table-glass rounded p-4 md:p-6">
               <h2 className="text-lg md:text-xl font-bold text-text-primary mb-4 md:mb-6 pb-3 border-b border-border">Trip History</h2>
-              {trips.length === 0 ? (
+              {tripsState === 'loading' ? <LoadingSkeleton variant="table" /> : tripsState === 'unavailable' ? (
+                <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                  <p role="alert">Trip history is unavailable.</p>
+                  <button type="button" className="soc-btn-secondary" onClick={() => void fetchTrips()}>Retry trip history</button>
+                </div>
+              ) : trips.length === 0 ? (
                 <div className="text-center py-8 text-text-secondary text-sm md:text-base">No trips recorded</div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[900px]">
+                <>
+                <ul className="space-y-2 lg:hidden" aria-label="Trip history">
+                  {trips.map((trip) => (
+                    <CompactRecord key={trip.id} title={trip.vehicle_number || trip.car_id} status={recordStatus(trip.status)} fields={[
+                      { label: 'Assigned bank', value: trip.client_site_name || 'Not recorded' },
+                      { label: 'Driver', value: trip.driver_name || 'Not recorded' },
+                      { label: 'Dispatch', value: trip.start_time ? new Date(trip.start_time).toLocaleString() : 'Not recorded' },
+                      { label: 'Return', value: trip.end_time ? new Date(trip.end_time).toLocaleString() : 'Not recorded' },
+                    ]} />
+                  ))}
+                </ul>
+                <div className="hidden overflow-x-auto lg:block">
+                  <table className="w-full">
                     <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
                       <tr>
                         <th className="px-4 py-3.5 text-left">Vehicle</th>
@@ -434,15 +472,14 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
                         <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary lg:table-cell">{trip.start_time ? new Date(trip.start_time).toLocaleString() : 'Not recorded'}</td>
                         <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary lg:table-cell">{trip.end_time ? new Date(trip.end_time).toLocaleString() : 'In transit'}</td>
                         <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                          <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${getStatusColor(trip.status)}`}>
-                              {trip.status}
-                            </span>
+                          {recordStatus(trip.status)}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </div>
           )}

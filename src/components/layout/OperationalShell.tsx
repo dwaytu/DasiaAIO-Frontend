@@ -1,5 +1,5 @@
 import { CSSProperties, FC, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, Calendar, ClipboardCheck, Command, LayoutDashboard, MoreHorizontal, X } from 'lucide-react'
+import { Bell, Calendar, ClipboardCheck, Command, LayoutDashboard, MoreHorizontal } from 'lucide-react'
 import Sidebar, { SidebarItem } from '../Sidebar'
 import Header from '../shared/Header'
 import CommandPalette from '../shared/CommandPalette'
@@ -7,6 +7,7 @@ import KeyboardShortcutsDialog, { type KeyboardShortcut } from '../shared/Keyboa
 import type { User } from '../../context/AuthContext'
 import { getMobileBottomNavViews } from '../../config/navigation'
 import ErrorBoundary from '../ErrorBoundary'
+import MobileMoreDrawer from './MobileMoreDrawer'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'dasi.sidebar.collapsed'
 
@@ -58,8 +59,6 @@ const OperationalShell: FC<OperationalShellProps> = ({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false)
   const [tacticalAlertActive, setTacticalAlertActive] = useState(false)
-  const moreDrawerRef = useRef<HTMLDivElement | null>(null)
-  const previousMoreFocusRef = useRef<HTMLElement | null>(null)
   const pendingGoSequenceRef = useRef<number | null>(null)
   const shortcutProcessingRef = useRef(false)
   const isElevatedRole = user.role !== 'guard'
@@ -107,26 +106,6 @@ const OperationalShell: FC<OperationalShellProps> = ({
       // Ignore storage failures (private mode, restricted context) and keep in-memory behavior.
     }
   }, [sidebarCollapsed])
-
-  useEffect(() => {
-    if (!moreDrawerOpen) {
-      if (previousMoreFocusRef.current?.isConnected) {
-        previousMoreFocusRef.current.focus()
-        previousMoreFocusRef.current = null
-      }
-      return
-    }
-
-    previousMoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const firstAction = moreDrawerRef.current?.querySelector<HTMLElement>('button:not([disabled])')
-    firstAction?.focus()
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMoreDrawerOpen(false)
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [moreDrawerOpen])
 
   useEffect(() => {
     const clearPendingSequence = () => {
@@ -267,10 +246,10 @@ const OperationalShell: FC<OperationalShellProps> = ({
             isElevatedRole
               ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-6'
               : 'pb-[calc(2rem+env(safe-area-inset-bottom,0px))]'
-          } md:p-6`}
+          } md:p-6 xl:px-(--space-8)`}
         >
           {error && (
-            <div className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm font-medium text-danger-text">{error}</div>
+            <div role="alert" className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm font-medium text-danger-text">{error}</div>
           )}
           <ErrorBoundary key={activeView} sectionLabel={title} inline>{children}</ErrorBoundary>
         </div>
@@ -282,44 +261,12 @@ const OperationalShell: FC<OperationalShellProps> = ({
       {isElevatedRole ? (
         <>
           {moreDrawerOpen ? (
-            <div className="fixed inset-0 z-(--z-overlay) md:hidden" onClick={() => setMoreDrawerOpen(false)}>
-              <div className="absolute inset-0 bg-(--color-overlay) backdrop-blur-[2px]" />
-              <div
-                id="operational-more-drawer"
-                ref={moreDrawerRef}
-                className="absolute bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] left-2 right-2 max-h-[min(72dvh,36rem)] overflow-y-auto rounded border border-border-elevated bg-surface-elevated p-3 shadow-lg"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="sticky top-0 z-10 mb-2 flex items-center justify-between bg-surface-elevated px-1 py-1">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">More</span>
-                  <button
-                    type="button"
-                    onClick={() => setMoreDrawerOpen(false)}
-                    className="soc-btn-neutral min-h-11 min-w-11 p-2"
-                    aria-label="Close more menu"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                    <span className="sr-only">Close menu</span>
-                  </button>
-                </div>
-                <ul className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-3">
-                  {moreNavItems.map((item) => (
-                    <li key={item.view}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onNavigate(item.view)
-                          setMoreDrawerOpen(false)
-                        }}
-                        className="soc-btn-neutral min-h-11 w-full px-3 py-2 text-xs"
-                      >
-                        {item.label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+            <MobileMoreDrawer
+              id="operational-more-drawer"
+              items={moreNavItems}
+              onNavigate={onNavigate}
+              onClose={() => setMoreDrawerOpen(false)}
+            />
           ) : null}
 
           <nav
@@ -350,6 +297,7 @@ const OperationalShell: FC<OperationalShellProps> = ({
                 <button
                   type="button"
                   onClick={() => setMoreDrawerOpen((prev) => !prev)}
+                  aria-haspopup="dialog"
                   aria-expanded={moreDrawerOpen}
                   aria-controls="operational-more-drawer"
                   className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-semibold transition-colors ${

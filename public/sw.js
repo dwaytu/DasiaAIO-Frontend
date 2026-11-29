@@ -202,10 +202,22 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Background sync: replay queued offline actions when connectivity returns
+let replayComplete = Promise.resolve();
+
+function scheduleReplay() {
+  replayComplete = replayComplete.catch(() => undefined).then(replayQueue);
+  return replayComplete;
+}
+
 self.addEventListener('sync', (event) => {
   if (event.tag === 'sentinel-action-queue') {
-    event.waitUntil(replayQueue());
+    event.waitUntil(scheduleReplay());
+  }
+});
+
+self.addEventListener('message', (event) => {
+  if (event.origin === self.location.origin && event.data?.type === 'sentinel-action-queue') {
+    event.waitUntil(scheduleReplay());
   }
 });
 

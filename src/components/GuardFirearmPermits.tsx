@@ -10,6 +10,7 @@ import { ROUTES } from '../router/routes'
 import { can } from '../utils/permissions'
 import GuardSearchSelect, { type GuardSearchOption } from './shared/GuardSearchSelect'
 import SearchableSelect from './shared/SearchableSelect'
+import CompactRecord from './shared/CompactRecord'
 import { loadFirearmInventory } from '../utils/firearmInventory'
 
 const PERMITS_PATH = '/api/guard-firearm-permits'
@@ -85,6 +86,14 @@ const GuardFirearmPermits: FC<Props> = ({ user, onLogout, onViewChange, activeVi
     }
   }
 
+  const permitStatus = (permit: Permit) => (
+    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${getStatusBadgeColor(permit.status)}`}>
+      {permit.status}
+    </span>
+  )
+
+  const permitDate = (value: string) => new Date(value).toLocaleDateString('en-PH', { timeZone: MANILA_TIME_ZONE })
+
   return (
     <OperationalShell
       user={user}
@@ -100,14 +109,15 @@ const GuardFirearmPermits: FC<Props> = ({ user, onLogout, onViewChange, activeVi
     >
 
         {loading ? (
-          <div className="flex-1 flex items-center justify-center text-center">
+          <div role="status" className="flex-1 flex items-center justify-center text-center">
             <div className="text-info-text text-lg font-medium">Loading permits...</div>
           </div>
         ) : (
           <div className="flex-1 space-y-4 p-4 md:p-8 overflow-y-auto w-full animate-fade-in">
             {readWarning ? (
-              <div role="alert" className="mb-4 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
-                {readWarning}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
+                <p role="alert">{readWarning}</p>
+                <button type="button" className="soc-btn-secondary" onClick={() => setPermitRevision((revision) => revision + 1)}>Retry permits</button>
               </div>
             ) : null}
             {recorded && <p role="status" className="rounded border border-success-border bg-success-bg p-3 text-sm text-success-text">Permit record saved.</p>}
@@ -123,7 +133,7 @@ const GuardFirearmPermits: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                       type="button"
                       aria-expanded={showRecordForm}
                       aria-controls="record-permit"
-                      className="soc-btn-primary min-h-11 px-4"
+                      className={showRecordForm ? 'soc-btn-secondary' : 'soc-btn-primary'}
                       onClick={() => { setRecorded(false); setShowRecordForm((open) => !open) }}
                     >
                       {showRecordForm ? 'Close form' : 'Record issued permit'}
@@ -131,7 +141,7 @@ const GuardFirearmPermits: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                   )}
                 </div>
                 {!readWarning && permits.length > 0 && (
-                  <div className="mt-4 flex flex-wrap gap-3">
+                  <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                     <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-text-primary">
                       Search permits
                       <input type="search" className="soc-form-control min-h-11" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Guard ID, firearm ID, or permit type" />
@@ -161,8 +171,19 @@ const GuardFirearmPermits: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                 )}
               </div>
               {readWarning ? null : matchingPermits.length > 0 ? (
-                <div className="soc-scroll-area flex-1 min-h-0 overflow-auto">
-                  <table className="w-full border-collapse">
+                <>
+                <ul className="space-y-2 p-3 xl:hidden" aria-label="Permit records">
+                  {matchingPermits.map((permit) => (
+                    <CompactRecord key={permit.id} title={permit.permitType} status={permitStatus(permit)} fields={[
+                      { label: 'Guard ID', value: permit.guardId },
+                      { label: 'Firearm ID', value: permit.firearmId || 'Not recorded' },
+                      { label: 'Issued', value: permitDate(permit.issuedDate) },
+                      { label: 'Expires', value: permitDate(permit.expiryDate) },
+                    ]} />
+                  ))}
+                </ul>
+                <div className="soc-scroll-area hidden min-h-0 flex-1 overflow-auto xl:block">
+                  <table className="w-full border-collapse [&_td]:wrap-anywhere">
                     <thead className="thead-glass">
                       <tr>
                         <th className="px-4 py-3 text-left font-semibold text-text-primary border-b-2 border-border text-sm uppercase tracking-wider">Guard ID</th>
@@ -179,20 +200,19 @@ const GuardFirearmPermits: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                           <td className="px-4 py-3 text-text-primary">{p.guardId}</td>
                           <td className="px-4 py-3 text-text-primary">{p.firearmId || '—'}</td>
                           <td className="px-4 py-3 text-text-primary">{p.permitType}</td>
-                          <td className="px-4 py-3 text-text-primary">{new Date(p.issuedDate).toLocaleDateString('en-PH', { timeZone: MANILA_TIME_ZONE })}</td>
+                          <td className="px-4 py-3 text-text-primary">{permitDate(p.issuedDate)}</td>
                           <td className={`px-4 py-3 ${p.status === 'expired' ? 'text-danger-text font-semibold' : 'text-text-primary'}`}>
-                            {new Date(p.expiryDate).toLocaleDateString('en-PH', { timeZone: MANILA_TIME_ZONE })}
+                            {permitDate(p.expiryDate)}
                           </td>
                           <td className="px-4 py-3">
-                            <span className={`inline-block px-3 py-1 rounded-full text-sm font-semibold ${getStatusBadgeColor(p.status)}`}>
-                              {p.status}
-                            </span>
+                            {permitStatus(p)}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+                </>
               ) : (
                 <div className="space-y-2 px-6 py-8 text-center text-sm text-text-secondary">
                   <p>{permits.length ? 'No permits match these filters.' : 'No guard firearm permits have been recorded.'}</p>

@@ -7,6 +7,7 @@ import { getSidebarNav } from '../../config/navigation'
 import type { User } from '../../context/AuthContext'
 import OperationalShell from '../layout/OperationalShell'
 import EmptyState from '../shared/EmptyState'
+import CompactRecord from '../shared/CompactRecord'
 
 type FeedbackRecord = {
   id: string
@@ -83,6 +84,12 @@ function RatingStars({ rating }: { rating: number }) {
   )
 }
 
+const feedbackRole = (record: FeedbackRecord) => (
+  <span className={`inline-flex rounded border px-2 py-0.5 text-xs font-semibold ${roleBadgeTone(record.user_role)}`}>
+    {normalizeRoleLabel(record.user_role)}
+  </span>
+)
+
 const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewChange, activeView }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [records, setRecords] = useState<FeedbackRecord[]>([])
@@ -117,8 +124,8 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
       }
 
       const payload = await response.json()
-      const parsedRecords = Array.isArray(payload) ? payload : []
-      setRecords(parsedRecords)
+      if (!Array.isArray(payload)) throw new Error('Feedback records are unavailable.')
+      if (!signal?.aborted) setRecords(payload)
     } catch (fetchError) {
       if (fetchError instanceof DOMException && fetchError.name === 'AbortError') {
         return
@@ -127,7 +134,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
       setError(sanitizeErrorMessage(fetchError instanceof Error ? fetchError.message : 'Unable to load feedback records.'))
       setRecords([])
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }, [])
 
@@ -141,18 +148,8 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
   }, [loadFeedback])
 
   const totalSubmissions = records.length
-  const averageRating = useMemo(() => {
-    if (records.length === 0) {
-      return 0
-    }
-
-    const total = records.reduce((sum, record) => {
-      const safeRating = Number.isFinite(record.rating) ? Math.max(1, Math.min(5, record.rating)) : 0
-      return sum + safeRating
-    }, 0)
-
-    return total / records.length
-  }, [records])
+  const validRatings = records.filter(({ rating }) => Number.isFinite(rating) && rating >= 1 && rating <= 5)
+  const averageRating = validRatings.length ? validRatings.reduce((sum, { rating }) => sum + rating, 0) / validRatings.length : null
 
   return (
     <OperationalShell
@@ -181,6 +178,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
             </div>
             <button
               type="button"
+              disabled={loading}
               onClick={() => {
                 void loadFeedback()
               }}
@@ -192,14 +190,13 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
           </div>
         </header>
 
-        <section className="grid gap-3 sm:grid-cols-2" aria-label="Feedback summary">
+        {!loading && !error && <section className="grid grid-cols-2 gap-3" aria-label="Feedback summary">
           <article className="rounded border border-border-subtle bg-surface-elevated p-4">
             <div className="flex items-center gap-2 text-text-secondary">
               <Star className="h-4 w-4" aria-hidden="true" />
               <p className="text-xs font-semibold uppercase tracking-wide">Average Rating</p>
             </div>
-            <p className="mt-2 text-3xl font-bold text-text-primary">{averageRating.toFixed(1)}</p>
-            <p className="text-xs text-text-secondary">Across all feedback submissions</p>
+            <p className="mt-2 text-lg font-bold tabular-nums text-text-primary sm:text-2xl">{averageRating === null ? 'No ratings yet' : `${averageRating.toFixed(1)} / 5`}</p>
           </article>
 
           <article className="rounded border border-border-subtle bg-surface-elevated p-4">
@@ -207,10 +204,9 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
               <Users className="h-4 w-4" aria-hidden="true" />
               <p className="text-xs font-semibold uppercase tracking-wide">Total Submissions</p>
             </div>
-            <p className="mt-2 text-3xl font-bold text-text-primary">{totalSubmissions}</p>
-            <p className="text-xs text-text-secondary">Collected responses</p>
+            <p className="mt-2 text-lg font-bold tabular-nums text-text-primary sm:text-2xl">{totalSubmissions}</p>
           </article>
-        </section>
+        </section>}
 
         {loading ? (
           <section className="command-panel soc-panel-pad" aria-live="polite">
@@ -250,7 +246,17 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
 
         {!loading && !error && records.length > 0 ? (
           <section className="command-panel overflow-hidden p-0">
-            <div className="overflow-x-auto">
+            <ul className="space-y-2 p-3 lg:hidden" aria-label="Feedback submissions">
+              {records.map((record) => (
+                <CompactRecord key={record.id} title={record.user_name || 'Unknown user'} status={feedbackRole(record)} fields={[
+                  { label: 'Rating', value: Number.isFinite(record.rating) ? `${record.rating}/5` : 'Not recorded' },
+                  { label: 'Submitted', value: formatDateTime(record.created_at) },
+                ]}>
+                  <p className="whitespace-pre-wrap wrap-anywhere text-sm text-text-secondary">{record.comments?.trim() || 'No comment provided.'}</p>
+                </CompactRecord>
+              ))}
+            </ul>
+            <div className="hidden lg:block">
               <table className="min-w-full border-collapse">
                 <thead className="bg-surface-elevated">
                   <tr>
@@ -266,16 +272,14 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
                     <tr key={record.id} className="border-b border-border-subtle align-top last:border-b-0">
                       <td className="px-4 py-3 text-sm text-text-primary">{record.user_name || 'Unknown user'}</td>
                       <td className="px-4 py-3 text-sm">
-                        <span className={`inline-flex rounded border px-2 py-0.5 text-xs font-semibold ${roleBadgeTone(record.user_role)}`}>
-                          {normalizeRoleLabel(record.user_role)}
-                        </span>
+                        {feedbackRole(record)}
                       </td>
                       <td className="px-4 py-3 text-sm text-text-primary">
                         <RatingStars rating={record.rating} />
                       </td>
                       <td className="px-4 py-3 text-sm text-text-secondary">
                         {record.comments?.trim() ? (
-                          <p className="max-w-xl whitespace-pre-wrap">{record.comments.trim()}</p>
+                          <p className="max-w-xl whitespace-pre-wrap wrap-anywhere">{record.comments.trim()}</p>
                         ) : (
                           <p className="italic text-text-tertiary">No comment provided.</p>
                         )}

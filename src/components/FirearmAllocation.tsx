@@ -1,5 +1,5 @@
 import { useEffect, useState, FC } from 'react'
-import { CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, PackageCheck, Plus, Search, ShieldCheck, Users, X } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, PackageCheck, Plus, ShieldCheck, Users, X } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { logError } from '../utils/logger'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
@@ -7,6 +7,7 @@ import OperationalShell from './layout/OperationalShell'
 import { getSidebarNav } from '../config/navigation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
 import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import CompactRecord from './shared/CompactRecord'
 import SentinelModal from './shared/SentinelModal'
 import GuardSearchSelect, { type GuardSearchOption } from './shared/GuardSearchSelect'
 
@@ -85,6 +86,8 @@ const FirearmAllocation: FC<Props> = ({ user, onLogout, onViewChange, activeView
   const [firearms, setFirearms] = useState<Firearm[]>([])
   const [loading, setLoading] = useState(true)
   const [registerLoading, setRegisterLoading] = useState(false)
+  const [registerError, setRegisterError] = useState('')
+  const [registerRevision, setRegisterRevision] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showAllocateForm, setShowAllocateForm] = useState(false)
   const [error, setError] = useState('')
@@ -130,7 +133,7 @@ const FirearmAllocation: FC<Props> = ({ user, onLogout, onViewChange, activeView
     const controller = new AbortController()
     void fetchAllocations(controller.signal)
     return () => controller.abort()
-  }, [currentPage, search, statusFilter, startDate, endDate])
+  }, [currentPage, search, statusFilter, startDate, endDate, registerRevision])
 
   const initializeData = async (signal?: AbortSignal) => {
     setLoading(true)
@@ -201,9 +204,10 @@ const FirearmAllocation: FC<Props> = ({ user, onLogout, onViewChange, activeView
       if (signal?.aborted) return
       setAllocations(data.allocations || [])
       setTotalAllocations(data.total || 0)
+      setRegisterError('')
     } catch (err) {
       if (!signal?.aborted) {
-        setError(err instanceof Error ? err.message : 'Failed to load firearm allocations')
+        setRegisterError(err instanceof Error ? err.message : 'Failed to load firearm allocations')
         logError('Error fetching firearm allocations:', err)
       }
     } finally {
@@ -299,8 +303,28 @@ const FirearmAllocation: FC<Props> = ({ user, onLogout, onViewChange, activeView
     return 'soc-status-neutral'
   }
 
+  const recordFirearm = (allocation: Allocation) =>
+    [allocation.firearmSerialNumber, allocation.firearmModel].filter(Boolean).join(' - ') || 'Unknown firearm'
+
+  const recordStatus = (allocation: Allocation) => (
+    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusClass(allocation.status)}`}>
+      {allocationStatusLabel(allocation.status)}
+    </span>
+  )
+
+  const returnAction = (allocation: Allocation) => allocation.status.toLowerCase() === 'active' ? (
+    <button
+      type="button"
+      onClick={() => setReturnCandidate(allocation)}
+      disabled={returningId === allocation.id}
+      className="soc-btn-secondary min-h-11 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      <CheckCircle2 size={15} aria-hidden="true" />
+      {returningId === allocation.id ? 'Returning...' : 'Return'}
+    </button>
+  ) : null
+
   const renderAllocationRow = (allocation: Allocation) => {
-    const isActive = allocation.status.toLowerCase() === 'active'
     const originLabel = ORIGIN_LABELS[allocation.recordOrigin ?? 'unknown']
 
     return (
@@ -310,26 +334,14 @@ const FirearmAllocation: FC<Props> = ({ user, onLogout, onViewChange, activeView
           {originLabel ? <p className="text-xs text-text-secondary">{originLabel}</p> : null}
         </td>
         <td className="px-4 py-3 text-text-primary">
-          {[allocation.firearmSerialNumber, allocation.firearmModel].filter(Boolean).join(' - ') || 'Unknown firearm'}
+          {recordFirearm(allocation)}
         </td>
         <td className="px-4 py-3 text-text-secondary">{formatDate(allocation.returnDate)}</td>
         <td className="px-4 py-3">
-          <span className={`inline-block rounded-full px-3 py-1 text-sm font-semibold ${statusClass(allocation.status)}`}>
-            {allocationStatusLabel(allocation.status)}
-          </span>
+          {recordStatus(allocation)}
         </td>
         <td className="px-4 py-3 text-right">
-          {isActive ? (
-            <button
-              type="button"
-              onClick={() => setReturnCandidate(allocation)}
-              disabled={returningId === allocation.id}
-              className="soc-btn inline-flex min-h-11 items-center gap-2 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <CheckCircle2 size={15} aria-hidden="true" />
-              {returningId === allocation.id ? 'Returning...' : 'Return'}
-            </button>
-          ) : <span className="text-xs text-text-tertiary">No action</span>}
+          {returnAction(allocation) ?? <span className="text-xs text-text-tertiary">No action</span>}
         </td>
       </tr>
     )
@@ -385,10 +397,44 @@ const FirearmAllocation: FC<Props> = ({ user, onLogout, onViewChange, activeView
           </SentinelModal>
 
           <section className="table-glass animate-section-enter rounded p-4 md:p-6"><div className="mb-4 flex items-start gap-3 border-b border-border-subtle pb-4"><PackageCheck className="h-5 w-5 text-info-text" aria-hidden="true" /><div><h3 className="text-lg font-bold text-text-primary">Allocation register</h3><p className="text-sm text-text-secondary">Search custody records by guard, Guard ID, firearm serial number, or issue date.</p></div></div>
-            <form onSubmit={applySearch} className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-5"><label className="md:col-span-2"><span className="sr-only">Search allocations</span><div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" aria-hidden="true" /><input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="soc-form-control w-full pl-10" placeholder="Guard, Guard ID, or serial" /></div></label><select value={statusFilter} onChange={(event) => { setCurrentPage(1); setStatusFilter(event.target.value) }} className="soc-form-control" aria-label="Filter allocations by status"><option value="">All statuses</option><option value="active">Active</option><option value="returned">Returned</option><option value="imported">Imported records</option></select><input type="date" value={startDate} onChange={(event) => { setCurrentPage(1); setStartDate(event.target.value) }} className="soc-form-control" aria-label="Allocation date from" /><input type="date" value={endDate} onChange={(event) => { setCurrentPage(1); setEndDate(event.target.value) }} className="soc-form-control" aria-label="Allocation date to" /><div className="flex gap-2 md:col-start-4 md:col-span-2 md:justify-end"><button type="submit" className="soc-btn soc-btn-neutral">Search</button><button type="button" onClick={clearFilters} className="soc-btn soc-btn-neutral">Clear</button></div></form>
-            {!registerLoading && allocations.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table aria-label="Allocation register" className="w-full min-w-[840px] border-collapse">
+            <form onSubmit={applySearch} className="mb-4 grid grid-cols-2 gap-2 xl:grid-cols-5" aria-label="Allocation filters">
+              <label className="col-span-2 min-w-0">
+                <span className="soc-form-label">Search allocations</span>
+                <input type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="soc-form-control w-full" placeholder="Guard, Guard ID, or serial" />
+              </label>
+              <label className="col-span-2 min-w-0 xl:col-span-1">
+                <span className="soc-form-label">Status</span>
+                <select value={statusFilter} onChange={(event) => { setCurrentPage(1); setStatusFilter(event.target.value) }} className="soc-form-control w-full" aria-label="Filter allocations by status">
+                  <option value="">All statuses</option><option value="active">Active</option><option value="returned">Returned</option><option value="imported">Imported records</option>
+                </select>
+              </label>
+              <label className="min-w-0">
+                <span className="soc-form-label">From</span>
+                <input type="date" value={startDate} onChange={(event) => { setCurrentPage(1); setStartDate(event.target.value) }} className="soc-form-control min-w-0 w-full" aria-label="Allocation date from" />
+              </label>
+              <label className="min-w-0">
+                <span className="soc-form-label">To</span>
+                <input type="date" value={endDate} onChange={(event) => { setCurrentPage(1); setEndDate(event.target.value) }} className="soc-form-control min-w-0 w-full" aria-label="Allocation date to" />
+              </label>
+              <div className="col-span-2 flex flex-wrap gap-2 xl:col-start-4 xl:justify-end">
+                <button type="submit" className="soc-btn-secondary">Search</button>
+                <button type="button" onClick={clearFilters} className="soc-btn-neutral">Clear</button>
+              </div>
+            </form>
+            {!registerLoading && !registerError && allocations.length > 0 ? (
+              <>
+              <ul className="space-y-2 lg:hidden" aria-label="Allocation register">
+                {allocations.map((allocation) => (
+                  <CompactRecord key={allocation.id} title={allocation.guardName || 'Unknown guard'} status={recordStatus(allocation)} fields={[
+                    { label: 'Firearm / serial', value: recordFirearm(allocation) },
+                    { label: 'Return date', value: formatDate(allocation.returnDate) },
+                  ]} actions={returnAction(allocation)}>
+                    {allocation.recordOrigin === 'imported' && <p className="text-xs text-text-secondary">Imported record</p>}
+                  </CompactRecord>
+                ))}
+              </ul>
+              <div className="hidden overflow-x-auto lg:block">
+                <table aria-label="Allocation register" className="w-full border-collapse">
                   <thead className="thead-glass">
                     <tr>
                       <th scope="col" className="px-4 py-3 text-left text-sm font-semibold uppercase tracking-wider">Guard</th>
@@ -403,15 +449,30 @@ const FirearmAllocation: FC<Props> = ({ user, onLogout, onViewChange, activeView
                   </tbody>
                 </table>
               </div>
+              </>
             ) : null}
             {registerLoading ? (
               <p className="py-4 text-sm text-text-secondary" role="status">Loading allocation register...</p>
+            ) : registerError ? (
+              <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                <p role="alert">{registerError}</p>
+                <button type="button" className="soc-btn-secondary" onClick={() => setRegisterRevision((revision) => revision + 1)}>Retry register</button>
+              </div>
             ) : allocations.length === 0 ? (
               <p className="py-8 text-center text-text-secondary">
                 No allocation records match the selected filters.
               </p>
             ) : null}
-            <div className="mt-4 flex flex-col gap-3 border-t border-border-subtle pt-4 text-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between"><p>Showing <span className="font-semibold text-text-primary">{firstVisible}-{lastVisible}</span> of <span className="font-semibold text-text-primary">{totalAllocations}</span> records</p><div className="flex items-center gap-2"><button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={currentPage === 1} className="soc-btn soc-btn-neutral min-h-10 disabled:opacity-60" aria-label="Previous allocation page"><ChevronLeft size={16} aria-hidden="true" />Previous</button><span className="min-w-24 text-center font-semibold text-text-primary" aria-live="polite">Page {currentPage} of {pageCount}</span><button type="button" onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))} disabled={currentPage === pageCount} className="soc-btn soc-btn-neutral min-h-10 disabled:opacity-60" aria-label="Next allocation page">Next<ChevronRight size={16} aria-hidden="true" /></button></div></div>
+            {!registerLoading && !registerError && totalAllocations > 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4 text-sm text-text-secondary">
+                <p>Showing <span className="font-semibold text-text-primary">{firstVisible}-{lastVisible}</span> of <span className="font-semibold text-text-primary">{totalAllocations}</span> records</p>
+                {pageCount > 1 && <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={currentPage === 1} className="soc-btn-secondary" aria-label="Previous allocation page"><ChevronLeft size={16} aria-hidden="true" />Previous</button>
+                  <span className="font-semibold text-text-primary" aria-live="polite">Page {currentPage} of {pageCount}</span>
+                  <button type="button" onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))} disabled={currentPage === pageCount} className="soc-btn-secondary" aria-label="Next allocation page">Next<ChevronRight size={16} aria-hidden="true" /></button>
+                </div>}
+              </div>
+            )}
           </section>
         </div>
       )}

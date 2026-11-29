@@ -124,6 +124,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
 
   const listRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLDivElement>(null)
+  const categoryRef = useRef<HTMLSelectElement>(null)
 
   const fetchTickets = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
@@ -138,12 +139,13 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
         },
         'Unable to load support tickets',
       )
+      if (signal?.aborted) return
       setTickets(Array.isArray(data.tickets) ? data.tickets : [])
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       setError(sanitizeErrorMessage(err instanceof Error ? err.message : 'Failed to load tickets.'))
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }, [userId])
 
@@ -201,6 +203,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
     setSubmitError('')
     setSubmitSuccess('')
     setView('create')
+    requestAnimationFrame(() => categoryRef.current?.focus())
   }
 
   const switchToList = () => {
@@ -208,6 +211,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
     setSubmitSuccess('')
     setSelectedTicket(null)
     setView('list')
+    requestAnimationFrame(() => listRef.current?.focus())
   }
 
   const switchToDetail = (ticket: SupportTicket) => {
@@ -226,7 +230,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
             <button
               type="button"
               onClick={switchToCreate}
-              className="soc-btn soc-btn-primary min-h-11 px-4 py-2 text-sm font-semibold text-white"
+              className="soc-btn-primary min-h-11 px-4 py-2"
             >
               New Ticket
             </button>
@@ -310,11 +314,11 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
           ) : error ? (
             <DashboardCard>
               <div className="flex flex-col items-center gap-3 py-8">
-                <p className="text-sm text-danger">{error}</p>
+                <p className="text-sm text-danger-text" role="alert">{error}</p>
                 <button
                   type="button"
                   onClick={() => fetchTickets()}
-                  className="min-h-11 rounded bg-info px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-info/90"
+                  className="soc-btn-secondary"
                 >
                   Retry
                 </button>
@@ -324,9 +328,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
             <EmptyState
               icon={MessageSquare}
               title="No support tickets"
-              subtitle={canCreate ? 'Need help? Create a ticket below.' : 'This guard has no recorded tickets.'}
-              actionLabel={canCreate ? 'Create Ticket' : undefined}
-              onAction={canCreate ? switchToCreate : undefined}
+              subtitle={canCreate ? 'Use New Ticket to ask for help.' : 'This guard has no recorded tickets.'}
             />
           ) : (
             <ul className="space-y-3" role="list">
@@ -376,6 +378,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                 </label>
                 <select
                   id="ticket-category"
+                  ref={categoryRef}
                   value={category}
                   onChange={(e) => setCategory(e.target.value as Category)}
                   onBlur={() => setTouched((p) => ({ ...p, category: true }))}

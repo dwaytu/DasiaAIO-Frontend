@@ -70,7 +70,7 @@ export function useOpsSummary() {
         read('firearm-allocations/overdue', ['overdueAllocations', 'allocations'], labels[4]),
         read('trips', ['trips'], labels[5]),
         read('armored-cars', ['armored_cars', 'vehicles'], labels[6]),
-        read('guard-firearm-permits/expiring', ['permits'], labels[7]),
+        read('guard-firearm-permits/expiring', ['expiringPermits', 'permits'], labels[7]),
       ] as const)
 
       if (signal?.aborted) return

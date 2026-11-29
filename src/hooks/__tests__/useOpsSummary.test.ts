@@ -44,6 +44,22 @@ describe('useOpsSummary', () => {
     expect(result.current.error).toContain('Operational summary is incomplete')
   })
 
+  it('accepts the backend permit response and clears the warning after a successful retry', async () => {
+    let available = false
+    mockedFetchJsonOrThrow.mockImplementation(async (url) => {
+      if (!String(url).endsWith('/guard-firearm-permits/expiring')) return []
+      if (!available) throw new Error('Permits unavailable')
+      return { total: 1, expiringPermits: [{ status: 'active' }] }
+    })
+
+    const { result } = renderHook(() => useOpsSummary())
+    await waitFor(() => expect(result.current.degradedSources).toEqual(['expiring guard permits']))
+    available = true
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.summary.expiringGuardPermits).toBe(1)
+    expect(result.current.degradedSources).toEqual([])
+  })
+
   it('keeps the last trip count when a successful HTTP response has an invalid payload', async () => {
     let malformed = false
     mockedFetchJsonOrThrow.mockImplementation(async (url) => {

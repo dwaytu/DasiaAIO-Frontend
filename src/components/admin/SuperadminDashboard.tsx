@@ -57,6 +57,7 @@ type MissionField = 'mission-name' | 'mission-date' | 'mission-start-time' | 'mi
   | 'mission-firearm' | 'mission-vehicle' | `mission-guard-${number}`
 type MissionFieldErrors = Partial<Record<MissionField, string>>
 
+const SCHEDULE_PAGE_SIZE = 10
 const scheduleDetailTime = new Intl.DateTimeFormat('en-PH', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: MANILA_TIME_ZONE,
 })
@@ -307,6 +308,10 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const [error, setError] = useState<string>('')
   const [activeSection, setActiveSection] = useState<'inbox' | 'dashboard' | 'approvals' | 'requests' | 'schedule' | 'missions' | 'analytics' | 'trips' | 'audit-log' | 'manage' | 'operations-map'>('dashboard')
   const [shifts, setShifts] = useState<OpsShift[]>([])
+  const [schedulePage, setSchedulePage] = useState(1)
+  const schedulePageCount = Math.max(1, Math.ceil(shifts.length / SCHEDULE_PAGE_SIZE))
+  const schedulePageStart = (schedulePage - 1) * SCHEDULE_PAGE_SIZE
+  const visibleShifts = shifts.slice(schedulePageStart, schedulePageStart + SCHEDULE_PAGE_SIZE)
   const [shiftsLoading, setShiftsLoading] = useState<boolean>(false)
   const [missions, setMissions] = useState<any[]>([])
   const [missionsLoading, setMissionsLoading] = useState<boolean>(false)
@@ -520,6 +525,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       const roster = await fetchOpsShifts('all', signal)
       if (signal?.aborted) return
       setShifts(roster)
+      setSchedulePage((page) => Math.min(page, Math.max(1, Math.ceil(roster.length / SCHEDULE_PAGE_SIZE))))
       setError('')
     } catch (err) {
       if (signal?.aborted) return
@@ -1636,7 +1642,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   {shifts.length > 0 ? (
                   <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-auto">
                     <ul className="divide-y divide-border-subtle lg:hidden" aria-label="Guard schedules">
-                      {shifts.map((shift) => (
+                      {visibleShifts.map((shift) => (
                         <li key={shift.id} className="space-y-2 px-4 py-3">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0 break-words">
@@ -1681,19 +1687,19 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                         </tr>
                       </thead>
                       <tbody>
-                        {shifts.map((shift: any) => (
+                        {visibleShifts.map((shift) => (
                           <tr key={shift.id} className="border-b border-border-subtle/80 transition-colors hover:bg-surface-hover/50">
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
                               <div className="font-medium">{shift.guard_name || shift.guard_username}</div>
                               <div className="text-xs text-text-tertiary">{shift.guard_username}</div>
                             </td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.client_site}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.start_time).toLocaleDateString([], { timeZone: MANILA_TIME_ZONE })}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE })}</td>
-                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{new Date(shift.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE })}</td>
+                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.start_time ? new Date(shift.start_time).toLocaleDateString([], { timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
+                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.start_time ? new Date(shift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
+                            <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{shift.end_time ? new Date(shift.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                              <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${shiftStatusTone(shift.status)}`}>
-                                {shiftStatusLabel(shift.status)}
+                              <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${shiftStatusTone(shift.status ?? 'scheduled')}`}>
+                                {shiftStatusLabel(shift.status ?? 'scheduled')}
                               </span>
                               {shift.coverage_needed && <p className="mt-1 text-xs font-semibold text-warning-text">Coverage needed</p>}
                             </td>
@@ -1719,6 +1725,16 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   </div>
                 ) : (
                   <EmptyState icon={CalendarX2} title="No schedules found" subtitle="No assignments match the current roster. Create a schedule to assign a guard to a client site." />
+                )}
+                {schedulePageCount > 1 && !shiftsLoading && (
+                  <nav aria-label="Guard schedule pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm text-text-secondary">
+                    <span role="status">Showing {schedulePageStart + 1}–{schedulePageStart + visibleShifts.length} of {shifts.length} schedules</span>
+                    <div className="flex items-center gap-2">
+                      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={schedulePage === 1} onClick={() => setSchedulePage((page) => Math.max(1, page - 1))}>Previous</button>
+                      <span>Page {schedulePage} of {schedulePageCount}</span>
+                      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={schedulePage === schedulePageCount} onClick={() => setSchedulePage((page) => Math.min(schedulePageCount, page + 1))}>Next</button>
+                    </div>
+                  </nav>
                 )}
               </section>
 

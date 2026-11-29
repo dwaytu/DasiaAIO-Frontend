@@ -1,4 +1,4 @@
-import { FC, useCallback, useEffect, useMemo, useState } from 'react'
+import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { OperationalEventProvider } from '../../context/OperationalEventContext'
 import { ClipboardCheck, ShieldAlert, Siren, TimerReset, UserRoundCheck, Wrench } from 'lucide-react'
 import SectionPanel from './SectionPanel'
@@ -77,6 +77,9 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
   const guardAbsencePredictionState = useGuardAbsencePrediction()
   const vehicleMaintenancePredictionState = useVehicleMaintenancePrediction()
   const [clock, setClock] = useState(() => new Date())
+  const manualRefresh = useRef<AbortController | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [lastRefresh, setLastRefresh] = useState('')
   const [dismissedFeedIds, setDismissedFeedIds] = useState<Set<string>>(new Set())
   const [dismissedSosIds, setDismissedSosIds] = useState<Set<string>>(new Set())
 
@@ -101,6 +104,33 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
     incidentsState.loading &&
     predictiveAlertsState.loading
 
+  const unavailableSources = [
+    ...summaryState.degradedSources,
+    ...(shiftsState.error && !summaryState.degradedSources.includes('shift coverage') ? ['today’s shifts'] : []),
+    ...(incidentsState.error ? ['incidents'] : []),
+    ...(assetsState.error ? ['asset inventory'] : []),
+  ]
+
+  useEffect(() => () => manualRefresh.current?.abort(), [])
+
+  const refreshCommandData = async () => {
+    if (manualRefresh.current) return
+    const controller = new AbortController()
+    manualRefresh.current = controller
+    setRefreshing(true)
+    await Promise.allSettled([
+      summaryState.refresh(controller.signal),
+      shiftsState.refresh(),
+      assetsState.refresh(controller.signal),
+      incidentsState.refresh(controller.signal),
+      serviceState.refresh(controller.signal),
+    ])
+    manualRefresh.current = null
+    if (controller.signal.aborted) return
+    setLastRefresh(new Date().toLocaleTimeString())
+    setRefreshing(false)
+  }
+
   useEffect(() => {
     const timer = window.setInterval(() => setClock(new Date()), 1000)
     return () => window.clearInterval(timer)
@@ -121,7 +151,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
       ]
 
       for (const refreshTask of refreshTasks) {
-        if (isCancelled) return
+        if (isCancelled || manualRefresh.current) return
         try {
           await Promise.resolve(refreshTask())
         } catch {
@@ -467,6 +497,25 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
             isDegraded={summaryState.degraded || Boolean(incidentsState.error || shiftsState.error)}
             clearLabel="No incident or coverage alerts in this summary"
           />
+          {(unavailableSources.length > 0 || refreshing || lastRefresh) && (
+            <div className="flex flex-wrap items-center gap-3 rounded border border-border bg-surface-elevated p-3 text-sm text-text-secondary">
+              <div role="status" aria-live="polite">
+                {refreshing ? <p>Refreshing command data…</p> : (
+                  <>
+                    {unavailableSources.length > 0 && (
+                      <p className="text-warning-text">Could not load {unavailableSources.join(', ')}.</p>
+                    )}
+                    {lastRefresh && (
+                      <p>{unavailableSources.length > 0 ? 'Refresh finished' : 'Command data refreshed'} at {lastRefresh}.</p>
+                    )}
+                  </>
+                )}
+              </div>
+              <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={refreshing} onClick={() => { void refreshCommandData() }}>
+                {refreshing ? 'Refreshing…' : 'Refresh command data'}
+              </button>
+            </div>
+          )}
           {canManageCoverage && (
             <div className="grid items-start gap-3 xl:grid-cols-2">
               <div id="command-post-checks" tabIndex={-1} className="scroll-mt-4">
@@ -665,14 +714,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
         </div>
       </SectionPanel>
 
-      {(summaryState.error || shiftsState.error || assetsState.error || incidentsState.error) && (
-        <div className="flex flex-wrap items-center gap-3 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
-          <p role="status">Command center loaded with partial data. Last service check: {serviceState.services.lastChecked}.</p>
-          <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => {
-            void Promise.allSettled([summaryState.refresh(), shiftsState.refresh(), assetsState.refresh(), incidentsState.refresh()])
-          }}>Refresh command data</button>
-        </div>
-      )}
       </section>
     </OperationalEventProvider>
   )

@@ -56,7 +56,8 @@ const SentinelModal = ({
     const getFocusableElements = () => {
       if (!panelRef.current) return []
       return Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (element) => !element.hasAttribute('aria-hidden'),
+        (element) => !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+          (element.checkVisibility?.({ visibilityProperty: true }) ?? true),
       )
     }
 
@@ -91,7 +92,11 @@ const SentinelModal = ({
       const firstElement = focusableElements[0]
       const lastElement = focusableElements[focusableElements.length - 1]
 
-      if (event.shiftKey && document.activeElement === firstElement) {
+      if (!focusableElements.includes(document.activeElement as HTMLElement)) {
+        event.preventDefault()
+        const nextElement = event.shiftKey ? lastElement : firstElement
+        nextElement.focus()
+      } else if (event.shiftKey && document.activeElement === firstElement) {
         event.preventDefault()
         lastElement.focus()
       } else if (!event.shiftKey && document.activeElement === lastElement) {
@@ -130,7 +135,7 @@ const SentinelModal = ({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`soc-modal-panel soc-modal-surface mx-1 flex w-full max-h-[85vh] flex-col ${SIZE_CLASS[size]} border border-border-elevated shadow-2xl sm:mx-4`}
+        className={`soc-modal-panel soc-modal-surface mx-1 flex w-full max-h-[85dvh] flex-col ${SIZE_CLASS[size]} border border-border-elevated shadow-2xl sm:mx-4`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

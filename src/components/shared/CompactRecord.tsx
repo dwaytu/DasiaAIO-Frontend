@@ -15,7 +15,7 @@ export default function CompactRecord({ title, status, fields, children, actions
         <p className="min-w-0 font-semibold wrap-anywhere text-text-primary">{title}</p>
         {status}
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm min-[360px]:grid-cols-2">
         {fields.map(({ label, value }) => (
           <div key={label} className="min-w-0">
             <dt className="text-xs text-text-secondary">{label}</dt>

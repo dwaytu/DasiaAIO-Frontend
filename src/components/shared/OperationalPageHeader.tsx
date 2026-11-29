@@ -2,7 +2,7 @@ import { FC, ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 
 interface OperationalPageHeaderProps {
-  eyebrow: string
+  eyebrow?: string
   title: string
   description: string
   icon?: LucideIcon
@@ -19,22 +19,22 @@ const OperationalPageHeader: FC<OperationalPageHeaderProps> = ({
   status,
 }) => {
   return (
-    <header className="animate-section-enter border-b border-border-subtle pb-4">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+    <header className="animate-section-enter border-b border-border-subtle pb-4 sm:pb-5">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           {Icon ? (
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-info-border bg-info-bg text-info-text sm:h-10 sm:w-10">
+            <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent-bg text-accent-text sm:inline-flex">
               <Icon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
             </span>
           ) : null}
           <div className="min-w-0">
-            <p className="soc-kicker">{eyebrow}</p>
-            <h2 className="mt-1 text-xl font-bold leading-tight text-text-primary sm:text-2xl">{title}</h2>
+            {eyebrow ? <p className="soc-label mb-1">{eyebrow}</p> : null}
+            <h2 className="text-xl font-bold leading-tight text-text-primary sm:text-2xl">{title}</h2>
             <p className="mt-1 max-w-3xl text-sm text-text-secondary">{description}</p>
             {status ? <div className="mt-3 flex flex-wrap items-center gap-2">{status}</div> : null}
           </div>
         </div>
-        {actions ? <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto lg:justify-end" aria-label={`${title} actions`}>{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap items-center gap-2 md:shrink-0 md:justify-end" role="group" aria-label={`${title} actions`}>{actions}</div> : null}
       </div>
     </header>
   )

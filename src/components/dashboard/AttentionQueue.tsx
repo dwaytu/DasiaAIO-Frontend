@@ -49,7 +49,7 @@ const priorityConfig: Record<AttentionPriority, {
 const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false, clearLabel }) => {
   return (
     <section
-      className="animate-section-enter border-b border-border-subtle pb-4"
+      className="animate-section-enter command-panel soc-panel-pad"
       aria-labelledby="attention-queue-title"
     >
       <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -62,18 +62,15 @@ const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false, cl
               </span>
             ) : null}
           </div>
-          <p className="soc-body mt-1 text-text-secondary">
-            Review the highest-priority operational items first.
-          </p>
         </div>
         <span className={`text-xs font-medium ${isDegraded ? 'text-warning-text' : 'text-text-tertiary'}`}>
-          {isDegraded ? 'Operational data incomplete' : 'Live operational queue'}
+          {isDegraded ? 'Operational data incomplete' : 'Current operational queue'}
         </span>
       </div>
 
       {items.length === 0 ? (
         isDegraded ? (
-          <div className="flex items-center gap-3 border border-warning-border bg-warning-bg/20 px-4 py-3 text-sm text-warning-text" role="status">
+          <div className="flex items-center gap-3 rounded-md border border-warning-border bg-warning-bg/20 px-3 py-3 text-sm text-warning-text" role="status">
             <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-semibold">Operational status cannot be verified</p>
@@ -81,7 +78,7 @@ const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false, cl
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-3 border border-success-border bg-success-bg/20 px-4 py-3 text-sm text-success-text">
+          <div className="flex items-center gap-3 rounded-md bg-surface-elevated px-3 py-3 text-sm text-text-secondary">
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-semibold">{clearLabel ?? 'No immediate action required'}</p>
@@ -104,7 +101,7 @@ const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false, cl
               const isUrgent = item.priority === 'urgent' || item.tone === 'danger'
 
               return (
-                <li key={item.id} className={`flex min-w-0 flex-col border px-3 py-3 sm:flex-row sm:items-start sm:gap-3 ${config.row}`}>
+                <li key={item.id} className={`flex min-w-0 flex-col justify-between rounded-md border p-3 sm:flex-row sm:items-start sm:gap-3 ${config.row}`}>
                   <div className="flex min-w-0 items-start gap-3">
                     <span className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${config.icon}`}>
                       <Icon className="h-4 w-4" aria-hidden="true" />
@@ -113,7 +110,7 @@ const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false, cl
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-text-primary">{item.title}</p>
                         <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${config.badge}`}>
-                          {isUrgent ? <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-danger motion-safe:animate-ping" aria-hidden="true" /> : null}
+                          {isUrgent ? <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-danger" aria-hidden="true" /> : null}
                           {config.label}
                         </span>
                       </div>
@@ -124,7 +121,7 @@ const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false, cl
                     <button
                       type="button"
                       onClick={item.onAction}
-                      className={`${isUrgent ? 'soc-btn soc-btn-primary' : 'soc-btn-neutral'} mt-3 inline-flex min-h-10 w-full shrink-0 items-center justify-center gap-1 px-3 text-xs sm:mt-0 sm:w-auto`}
+                      className={`${isUrgent ? 'soc-btn soc-btn-primary' : 'soc-btn-neutral'} mt-3 inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-1 px-3 text-xs sm:mt-0 sm:w-auto`}
                       aria-label={`${item.actionLabel}: ${item.title}`}
                     >
                       {item.actionLabel}

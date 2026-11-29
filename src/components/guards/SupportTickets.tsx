@@ -1,11 +1,12 @@
 import { FC, FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MessageSquare } from 'lucide-react'
+import { ArrowLeft, ChevronRight, MessageSquare } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthToken } from '../../utils/api'
 import { sanitizeErrorMessage } from '../../utils/sanitize'
 import DashboardCard from '../dashboard/ui/DashboardCard'
 import SectionHeader from '../dashboard/ui/SectionHeader'
 import EmptyState from '../shared/EmptyState'
+import LoadingSkeleton from '../shared/LoadingSkeleton'
 
 interface SupportTicket {
   id: string
@@ -89,7 +90,7 @@ function StatusTimeline({ status }: { status: string }) {
         {steps.map((step, i) => {
           const active = i <= activeIndex
           return (
-            <li key={step} className="mb-4 ml-4 last:mb-0">
+            <li key={step} className="mb-4 ml-4 last:mb-0" aria-current={i === activeIndex ? 'step' : undefined}>
               <div
                 className={`absolute -left-[9px] h-4 w-4 rounded-full border-2 ${
                   active ? 'border-success-text bg-success-bg' : 'border-border-subtle bg-surface'
@@ -98,6 +99,7 @@ function StatusTimeline({ status }: { status: string }) {
               />
               <p className={`text-sm font-medium ${active ? 'text-text-primary' : 'text-text-tertiary'}`}>
                 {step}
+                {i === activeIndex && <span className="ml-2 text-xs text-text-secondary">Current step</span>}
               </p>
             </li>
           )
@@ -159,11 +161,17 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
   const subjectInvalid = touched.subject && !subject.trim()
   const descriptionInvalid = touched.description && description.trim().length < 10
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setTouched({ category: true, subject: true, description: true })
 
-    if (!canCreate || !category || !subject.trim() || description.trim().length < 10) return
+    if (!canCreate) return
+    if (!category || !subject.trim() || description.trim().length < 10) {
+      const invalidField = !category ? 'category' : !subject.trim() ? 'subject' : 'description'
+      const form = e.currentTarget
+      requestAnimationFrame(() => form.querySelector<HTMLElement>(`#ticket-${invalidField}`)?.focus())
+      return
+    }
 
     setSubmitting(true)
     setSubmitError('')
@@ -238,9 +246,10 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
             <button
               type="button"
               onClick={switchToList}
-              className="min-h-11 rounded border border-border bg-surface px-4 py-2 text-sm font-semibold text-text-primary transition-colors hover:bg-surface-elevated"
+              className="soc-btn-neutral"
             >
-              Back to List
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Back to tickets
             </button>
           )
         }
@@ -248,15 +257,6 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
 
       {view === 'detail' && selectedTicket ? (
         <div ref={detailRef} tabIndex={-1} aria-label="Ticket detail">
-          <button
-            type="button"
-            onClick={switchToList}
-            className="mb-4 inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-surface px-3 py-2 text-sm font-semibold text-text-primary transition-colors hover:bg-surface-elevated"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Back to tickets
-          </button>
-
           <DashboardCard>
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -270,11 +270,11 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                 </span>
               </div>
 
-              <h3 className="text-base font-semibold text-text-primary">
+              <h3 className="wrap-anywhere text-base font-semibold text-text-primary">
                 {stripCategoryPrefix(selectedTicket.subject)}
               </h3>
 
-              <p className="text-sm text-text-secondary whitespace-pre-wrap">{selectedTicket.message}</p>
+              <p className="whitespace-pre-wrap wrap-anywhere text-sm text-text-secondary">{selectedTicket.message}</p>
 
               <div className="flex flex-wrap gap-4 text-xs text-text-tertiary">
                 <span>Created: {formatDate(selectedTicket.created_at)}</span>
@@ -284,7 +284,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
               </div>
 
               {selectedTicket.status.toLowerCase() === 'resolved' && (
-                <div className="rounded border border-success-border bg-success-bg px-4 py-2 text-sm text-success-text" role="status">
+                <div className="soc-alert-success" role="status">
                   This ticket has been resolved.
                 </div>
               )}
@@ -296,25 +296,17 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
       ) : view === 'list' ? (
         <div ref={listRef} tabIndex={-1} aria-label="Ticket list">
           {submitSuccess && (
-            <div className="mb-4 rounded border border-success-border bg-success-bg px-4 py-2 text-sm text-success-text" role="status">
+            <div className="soc-alert-success mb-4" role="status">
               {submitSuccess}
             </div>
           )}
 
           {loading ? (
-            <div className="space-y-3" aria-busy="true" aria-label="Loading tickets">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="animate-pulse rounded border border-border-subtle bg-surface-elevated p-4">
-                  <div className="mb-2 h-4 w-2/3 rounded bg-border-subtle" />
-                  <div className="mb-2 h-3 w-full rounded bg-border-subtle" />
-                  <div className="h-3 w-1/4 rounded bg-border-subtle" />
-                </div>
-              ))}
-            </div>
+            <LoadingSkeleton variant="table" />
           ) : error ? (
             <DashboardCard>
-              <div className="flex flex-col items-center gap-3 py-8">
-                <p className="text-sm text-danger-text" role="alert">{error}</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="soc-alert-error flex-1" role="alert">{error}</p>
                 <button
                   type="button"
                   onClick={() => fetchTickets()}
@@ -331,7 +323,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
               subtitle={canCreate ? 'Use New Ticket to ask for help.' : 'This guard has no recorded tickets.'}
             />
           ) : (
-            <ul className="space-y-3" role="list">
+            <ul className="space-y-2" aria-label="Support tickets">
               {tickets.map((ticket) => {
                 const cat = extractCategory(ticket.subject)
                 const displaySubject = stripCategoryPrefix(ticket.subject)
@@ -340,21 +332,24 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                     <button
                       type="button"
                       onClick={() => switchToDetail(ticket)}
-                      className="w-full cursor-pointer rounded border border-border-subtle bg-surface-elevated p-4 text-left transition-colors hover:bg-surface"
+                      className="flex w-full items-start gap-3 rounded-lg border border-border bg-surface p-3 text-left transition-colors hover:border-border-elevated hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                     >
-                      <div className="mb-1 flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold text-text-primary">{displaySubject}</h3>
-                        {cat && (
-                          <span className="rounded border border-border-subtle bg-surface px-2 py-0.5 text-xs text-text-secondary">
-                            {cat}
+                      <span className="min-w-0 flex-1 space-y-2">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="wrap-anywhere text-sm font-semibold text-text-primary">{displaySubject}</span>
+                          {cat && (
+                            <span className="rounded border border-border-subtle bg-surface px-2 py-0.5 text-xs text-text-secondary">
+                              {cat}
+                            </span>
+                          )}
+                          <span className={`rounded px-2 py-0.5 text-xs font-semibold ${statusBadgeClasses(ticket.status)}`}>
+                            {statusLabel(ticket.status)}
                           </span>
-                        )}
-                        <span className={`rounded px-2 py-0.5 text-xs font-semibold ${statusBadgeClasses(ticket.status)}`}>
-                          {statusLabel(ticket.status)}
                         </span>
-                      </div>
-                      <p className="text-xs text-text-secondary">{truncateMessage(ticket.message)}</p>
-                      <p className="mt-2 text-xs text-text-tertiary">{formatDate(ticket.created_at)}</p>
+                        <span className="block wrap-anywhere text-sm text-text-secondary">{truncateMessage(ticket.message)}</span>
+                        <time className="block text-xs tabular-nums text-text-secondary" dateTime={ticket.created_at}>{formatDate(ticket.created_at)}</time>
+                      </span>
+                      <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
                     </button>
                   </li>
                 )
@@ -367,13 +362,13 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
           <form onSubmit={handleSubmit} noValidate>
             <div className="space-y-4">
               {submitError && (
-                <div className="rounded border border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger-text" role="alert">
+                <div className="soc-alert-error" role="alert">
                   {submitError}
                 </div>
               )}
 
               <div>
-                <label htmlFor="ticket-category" className="mb-1 block text-sm font-semibold text-text-primary">
+                <label htmlFor="ticket-category" className="soc-form-label">
                   Category <span aria-hidden="true">*</span>
                 </label>
                 <select
@@ -385,7 +380,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                   aria-required="true"
                   aria-invalid={categoryInvalid || undefined}
                   aria-describedby={categoryInvalid ? 'category-error' : undefined}
-                  className={`min-h-11 w-full rounded border bg-surface px-3 py-2 text-sm text-text-primary transition-colors ${categoryInvalid ? 'border-danger-border' : 'border-border'}`}
+                  className="soc-form-control w-full aria-invalid:border-danger-border"
                 >
                   <option value="">Select a category</option>
                   {CATEGORIES.map((c) => (
@@ -393,12 +388,12 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                   ))}
                 </select>
                 {categoryInvalid && (
-                  <p id="category-error" className="mt-1 text-xs text-danger">Please select a category.</p>
+                  <p id="category-error" className="mt-1 text-sm text-danger-text">Please select a category.</p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="ticket-subject" className="mb-1 block text-sm font-semibold text-text-primary">
+                <label htmlFor="ticket-subject" className="soc-form-label">
                   Subject <span aria-hidden="true">*</span>
                 </label>
                 <input
@@ -410,15 +405,15 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                   aria-required="true"
                   aria-invalid={subjectInvalid || undefined}
                   aria-describedby={subjectInvalid ? 'subject-error' : undefined}
-                  className={`min-h-11 w-full rounded border bg-surface px-3 py-2 text-sm text-text-primary transition-colors ${subjectInvalid ? 'border-danger-border' : 'border-border'}`}
+                  className="soc-form-control w-full aria-invalid:border-danger-border"
                 />
                 {subjectInvalid && (
-                  <p id="subject-error" className="mt-1 text-xs text-danger">Subject is required.</p>
+                  <p id="subject-error" className="mt-1 text-sm text-danger-text">Subject is required.</p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="ticket-description" className="mb-1 block text-sm font-semibold text-text-primary">
+                <label htmlFor="ticket-description" className="soc-form-label">
                   Description <span aria-hidden="true">*</span>
                 </label>
                 <textarea
@@ -430,10 +425,10 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                   aria-required="true"
                   aria-invalid={descriptionInvalid || undefined}
                   aria-describedby={descriptionInvalid ? 'description-error' : undefined}
-                  className={`min-h-11 w-full rounded border bg-surface px-3 py-2 text-sm text-text-primary transition-colors ${descriptionInvalid ? 'border-danger-border' : 'border-border'}`}
+                  className="soc-form-control w-full aria-invalid:border-danger-border"
                 />
                 {descriptionInvalid && (
-                  <p id="description-error" className="mt-1 text-xs text-danger">Description must be at least 10 characters.</p>
+                  <p id="description-error" className="mt-1 text-sm text-danger-text">Description must be at least 10 characters.</p>
                 )}
               </div>
 

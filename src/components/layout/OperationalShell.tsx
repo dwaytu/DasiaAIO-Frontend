@@ -1,13 +1,12 @@
 import { CSSProperties, FC, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, Calendar, ClipboardCheck, Command, LayoutDashboard, MoreHorizontal } from 'lucide-react'
+import { Search } from 'lucide-react'
 import Sidebar, { SidebarItem } from '../Sidebar'
 import Header from '../shared/Header'
 import CommandPalette from '../shared/CommandPalette'
 import KeyboardShortcutsDialog, { type KeyboardShortcut } from '../shared/KeyboardShortcutsDialog'
 import type { User } from '../../context/AuthContext'
-import { getMobileBottomNavViews } from '../../config/navigation'
 import ErrorBoundary from '../ErrorBoundary'
-import MobileMoreDrawer from './MobileMoreDrawer'
+import MobileBottomNavigation from './MobileBottomNavigation'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'dasi.sidebar.collapsed'
 
@@ -62,23 +61,6 @@ const OperationalShell: FC<OperationalShellProps> = ({
   const pendingGoSequenceRef = useRef<number | null>(null)
   const shortcutProcessingRef = useRef(false)
   const isElevatedRole = user.role !== 'guard'
-  const mobileBottomTabs = useMemo(() => {
-    const tabs = [
-      { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { key: 'approvals', label: 'Approvals', icon: ClipboardCheck },
-      { key: 'schedule', label: 'Schedule', icon: Calendar },
-      { key: 'inbox', label: 'Alerts', icon: Bell },
-    ]
-
-    const visibleViews = getMobileBottomNavViews(navItems)
-    return tabs.filter((tab) => visibleViews.includes(tab.key))
-  }, [navItems])
-
-  const moreNavItems = useMemo(() => {
-    const bottomTabKeys = new Set(mobileBottomTabs.map((tab) => tab.key))
-    return navItems.filter((item) => !bottomTabKeys.has(item.view))
-  }, [mobileBottomTabs, navItems])
-
   const keyboardShortcuts = useMemo<KeyboardShortcut[]>(() => {
     const preferredRoutes = [
       { key: 'd', views: ['dashboard'], label: 'Dashboard' },
@@ -226,17 +208,18 @@ const OperationalShell: FC<OperationalShellProps> = ({
           onNavigateToProfile={() => onNavigate('profile')}
           onNavigateToSettings={() => onNavigate('settings')}
           rightSlot={rightSlot}
-          commandPaletteTrigger={
+          commandPaletteTrigger={isElevatedRole ? (
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
-              className="hidden min-h-9 items-center gap-1.5 rounded-md border border-border-subtle bg-surface px-2 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary lg:inline-flex"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border border-border-subtle bg-surface px-2 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary motion-reduce:transition-none"
               aria-label="Open command palette"
+              aria-haspopup="dialog"
             >
-              <Command className="h-3.5 w-3.5" aria-hidden="true" />
-              <kbd className="font-sans text-[10px]">Ctrl K</kbd>
+              <Search className="h-4 w-4" aria-hidden="true" />
+              <kbd className="hidden font-sans text-[11px] lg:inline" aria-hidden="true">Ctrl K</kbd>
             </button>
-          }
+          ) : null}
           tacticalAlertActive={tacticalAlertActive}
           onNavigateToTacticalAlert={() => onNavigate('operations-map')}
         />
@@ -259,58 +242,14 @@ const OperationalShell: FC<OperationalShellProps> = ({
       {keyboardHelpOpen ? <KeyboardShortcutsDialog shortcuts={keyboardShortcuts} onClose={() => setKeyboardHelpOpen(false)} /> : null}
 
       {isElevatedRole ? (
-        <>
-          {moreDrawerOpen ? (
-            <MobileMoreDrawer
-              id="operational-more-drawer"
-              items={moreNavItems}
-              onNavigate={onNavigate}
-              onClose={() => setMoreDrawerOpen(false)}
-            />
-          ) : null}
-
-          <nav
-            aria-label="Mobile navigation"
-            className="fixed bottom-0 left-0 right-0 z-(--z-mobile-nav) border-t border-border-elevated bg-surface/95 px-2 pb-[calc(0.25rem+env(safe-area-inset-bottom,0px))] pt-1 backdrop-blur-md md:hidden"
-          >
-            <ul className="grid grid-cols-5 gap-0.5">
-              {mobileBottomTabs.map((tab) => {
-                const Icon = tab.icon
-                const isActive = activeView === tab.key
-                return (
-                  <li key={tab.key}>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(tab.key)}
-                      aria-current={isActive ? 'page' : undefined}
-                      className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-semibold transition-colors ${
-                        isActive ? 'text-[var(--color-info)]' : 'text-text-secondary'
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                      {tab.label}
-                    </button>
-                  </li>
-                )
-              })}
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setMoreDrawerOpen((prev) => !prev)}
-                  aria-haspopup="dialog"
-                  aria-expanded={moreDrawerOpen}
-                  aria-controls="operational-more-drawer"
-                  className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-semibold transition-colors ${
-                    moreDrawerOpen ? 'text-[var(--color-info)]' : 'text-text-secondary'
-                  }`}
-                >
-                  <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
-                  More
-                </button>
-              </li>
-            </ul>
-          </nav>
-        </>
+        <MobileBottomNavigation
+          items={navItems}
+          activeView={activeView}
+          onNavigate={onNavigate}
+          drawerId="operational-more-drawer"
+          drawerOpen={moreDrawerOpen}
+          onDrawerOpenChange={setMoreDrawerOpen}
+        />
       ) : null}
     </div>
   )

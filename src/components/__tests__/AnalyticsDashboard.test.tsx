@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AnalyticsDashboard from '../AnalyticsDashboard'
 import { fetchJsonOrThrow } from '../../utils/api'
@@ -9,7 +9,7 @@ jest.mock('../../config', () => ({
 
 jest.mock('../layout/OperationalShell', () => ({
   __esModule: true,
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({ title, children }: { title: string; children: React.ReactNode }) => <main><h1>{title}</h1>{children}</main>,
 }))
 
 jest.mock('../../config/navigation', () => ({
@@ -87,7 +87,7 @@ jest.mock('../../utils/api', () => ({
   getAuthHeaders: jest.fn(() => ({ Authorization: 'Bearer test-token' })),
 }))
 
-describe('AnalyticsDashboard printing', () => {
+describe('AnalyticsDashboard', () => {
   afterEach(() => {
     jest.restoreAllMocks()
   })
@@ -115,6 +115,7 @@ describe('AnalyticsDashboard printing', () => {
   })
 
   it('puts reporting context, operational summary, and controls before the charts', async () => {
+    const user = userEvent.setup()
     render(
       <AnalyticsDashboard
         user={{ id: 'admin-1', email: 'admin@example.com', username: 'admin', role: 'admin' }}
@@ -124,7 +125,8 @@ describe('AnalyticsDashboard printing', () => {
       />,
     )
 
-    expect(await screen.findByRole('heading', { name: 'Analytics overview' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Operational snapshot' })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(screen.getByText('Missions this month')).toBeInTheDocument()
     expect(screen.getByText('Active custody')).toBeInTheDocument()
     expect(screen.getByLabelText('Reporting period')).toBeInTheDocument()
@@ -132,10 +134,16 @@ describe('AnalyticsDashboard printing', () => {
     expect(screen.getByText('Resource Availability')).toBeInTheDocument()
     expect(document.querySelector('.analytics-print-heading')).toHaveTextContent('SENTINEL Operational Analytics')
 
-    const evaluationChart = screen.getByRole('img', { name: /4\.36\/5 · 11 evaluations/ })
+    const evaluationChart = screen.getByRole('img', { name: /Guard Evaluation Trend line chart, 3 recorded dates/ })
     const [first, second, third] = Array.from(evaluationChart.querySelectorAll('circle'), (point) => Number(point.getAttribute('cx')))
     expect(third - second).toBeCloseTo(16 * (second - first))
-    expect(screen.getByRole('img', { name: /1 attended · 2 scheduled/ })).toBeInTheDocument()
+    const evaluationDisclosure = screen.getByText('for Guard Evaluation Trend').closest('summary')
+    expect(evaluationDisclosure).not.toBeNull()
+    await user.click(evaluationDisclosure!)
+    const evaluationTable = screen.getByRole('table', { name: 'Guard Evaluation Trend data' })
+    expect(within(evaluationTable).getByRole('rowheader', { name: '2026-09-01' })).toBeInTheDocument()
+    expect(within(evaluationTable).getByRole('cell', { name: '4.36/5 · 11 evaluations' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /Guard Attendance Trend line chart, 1 recorded date/ })).toBeInTheDocument()
   })
 
   it('gives a live-service recovery hint instead of a local development port', async () => {
@@ -153,6 +161,46 @@ describe('AnalyticsDashboard printing', () => {
     expect(await screen.findByText('Failed to load analytics data')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('Analytics could not be refreshed.')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Analytics' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Reporting period')).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Print analytics report' })).toBeDisabled()
     expect(screen.queryByText(/running on port 5000/i)).not.toBeInTheDocument()
+  })
+
+  it('distinguishes missing analytics from recorded zero counts', async () => {
+    const baseline = await jest.mocked(fetchJsonOrThrow)('', {}, '')
+    const data = baseline as {
+      overview: Record<string, number>
+      resource_utilization: Record<string, number>
+      attendance_analytics: Record<string, number>
+    }
+    jest.mocked(fetchJsonOrThrow).mockResolvedValueOnce({
+      ...data,
+      overview: { ...data.overview, total_missions: 0, total_vehicles: 0, deployed_vehicles: 0 },
+      resource_utilization: { ...data.resource_utilization, vehicles_deployed: 0, vehicles_available: 0, vehicles_unavailable: 0 },
+      attendance_analytics: { ...data.attendance_analytics, unresolved_shifts: 0 },
+      evaluation_analytics: undefined,
+      evaluation_trend: undefined,
+    })
+
+    render(
+      <AnalyticsDashboard
+        user={{ id: 'admin-1', email: 'admin@example.com', username: 'admin', role: 'admin' }}
+        onLogout={jest.fn()}
+        onViewChange={jest.fn()}
+        activeView="analytics"
+      />,
+    )
+
+    expect(await screen.findByText('Evaluation summary and distribution unavailable.')).toBeInTheDocument()
+    expect(screen.getByText('Evaluation trend unavailable.')).toBeInTheDocument()
+    expect(screen.getByText('Overall mission completion unavailable')).toBeInTheDocument()
+    expect(screen.getByText('0 active / 0 total')).toBeInTheDocument()
+    expect(screen.getByText('Utilization rate unavailable')).toBeInTheDocument()
+    const attendanceOutcomes = screen.getByText('Awaiting review').closest('dl')
+    expect(attendanceOutcomes).not.toBeNull()
+    expect(within(attendanceOutcomes!).getByText('0')).toBeInTheDocument()
+    expect(within(attendanceOutcomes!).getAllByText('Unavailable')).toHaveLength(3)
+    expect(screen.queryByRole('img', { name: /Guard Evaluation Distribution/ })).not.toBeInTheDocument()
   })
 })

@@ -280,6 +280,18 @@ test('keeps the current post and pending post check actionable together on a sho
   await expect(reply).toBeInViewport({ ratio: 1 })
   await sos.click({ trial: true })
   await page.screenshot({ path: testInfo.outputPath('guard-post-check-short.png') })
+
+  await page.setViewportSize({ width: 640, height: 320 })
+  await expect(duty.getByText(check.siteName, { exact: true }).first()).toBeInViewport({ ratio: 1 })
+  await sos.click({ trial: true })
+  const contacts = page.getByRole('navigation', { name: 'Emergency contacts' }).getByRole('link')
+  for (const contact of await contacts.all()) {
+    const bounds = await contact.boundingBox()
+    expect(bounds?.width).toBeGreaterThanOrEqual(44)
+    expect(bounds?.height).toBeGreaterThanOrEqual(44)
+    await contact.click({ trial: true })
+  }
+  await page.screenshot({ path: testInfo.outputPath('guard-post-check-landscape.png') })
 })
 
 test.describe('Guard Dashboard UX Regression', () => {

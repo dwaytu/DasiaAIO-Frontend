@@ -61,7 +61,8 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
       onLogoClick={() => onViewChange('dashboard')}
     >
       <div className="mx-auto w-full max-w-5xl space-y-5">
-        <div className="command-panel soc-panel-pad max-w-lg space-y-2">
+        <section className="command-panel soc-panel-pad space-y-3" aria-label="Ticket owner filter">
+          <div className="max-w-lg">
           <SearchableSelect
             id="ticket-owner"
             label="View tickets for"
@@ -81,14 +82,15 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
               })),
             ]}
           />
+          </div>
           {loadingRoster && <p className="text-sm text-text-secondary" role="status">Loading guard roster…</p>}
           {error && (
             <div className="space-y-2">
-              <p className="text-sm text-danger-text" role="alert">{error}</p>
+              <p className="soc-alert-error text-sm" role="alert">{error} You can still view your tickets.</p>
               <button type="button" className="soc-btn-secondary" onClick={() => setRosterVersion((version) => version + 1)}>Retry roster</button>
             </div>
           )}
-        </div>
+        </section>
         <SupportTickets key={guardId || user.id} userId={guardId || user.id} canCreate={!guardId} />
       </div>
     </OperationalShell>

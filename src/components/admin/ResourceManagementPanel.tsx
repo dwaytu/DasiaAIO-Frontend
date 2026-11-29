@@ -500,16 +500,17 @@ const GuardsTab: FC<{
         )}
 
         {guards.length > 0 && (
-          <form onSubmit={handleSearch} className="mb-4 flex flex-col gap-2 sm:flex-row" role="search">
-            <label htmlFor="guard-roster-search" className="sr-only">Search guard roster</label>
-            <input
-              id="guard-roster-search"
-              type="search"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Search by name, Guard ID, phone, email, or license"
-              className="soc-input min-h-11 flex-1"
-            />
+          <form onSubmit={handleSearch} className="mb-4 flex flex-wrap items-end gap-2 border-b border-border-subtle pb-4" role="search">
+            <label className="min-w-0 basis-full sm:flex-1 sm:basis-64">
+              <span className="soc-form-label">Search guard roster</span>
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Name, Guard ID, phone, email, or license"
+                className="soc-field"
+              />
+            </label>
             <button type="submit" className="soc-btn soc-btn-primary min-h-11">
               <Search size={16} aria-hidden="true" />
               Search
@@ -525,16 +526,7 @@ const GuardsTab: FC<{
         {guards.length === 0 ? (
           <EmptyState icon={Users} title="No guards registered" subtitle="New accounts appear here as soon as they are registered." />
         ) : filteredGuards.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-            <Search size={28} className="text-text-tertiary" aria-hidden="true" />
-            <div>
-              <p className="font-semibold text-text-primary">No guards match your search</p>
-              <p className="mt-1 text-sm text-text-secondary">Try a Guard ID, name, email, phone number, or license.</p>
-            </div>
-            <button type="button" onClick={clearSearch} className="soc-btn soc-btn-neutral">
-              Clear search
-            </button>
-          </div>
+          <EmptyState icon={Search} title="No guards match your search" subtitle="Try a Guard ID, name, email, phone number, or license." actionLabel="Clear search" onAction={clearSearch} />
         ) : (
           <>
             <div className="xl:rounded-md xl:border xl:border-border-subtle">

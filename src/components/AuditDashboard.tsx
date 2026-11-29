@@ -1,11 +1,14 @@
-import { FormEvent, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { FormEvent, useEffect, useMemo, useState, Fragment, type CSSProperties } from 'react'
 import { ChevronDown, ChevronRight, FileSearch, Filter } from 'lucide-react'
 import type { User } from '../context/AuthContext'
 import OperationalShell from './layout/OperationalShell'
 import { getSidebarNav } from '../config/navigation'
 import EmptyState from './shared/EmptyState'
-import { AuditLogFilters, useAuditLogs } from '../hooks/useAuditLogs'
-import { AuditAnomalyRecord, useAuditIntelligence, UserActivityResponse } from '../hooks/useAuditIntelligence'
+import LoadingSkeleton from './shared/LoadingSkeleton'
+import CompactRecord from './shared/CompactRecord'
+import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import { type AuditLogEntry, AuditLogFilters, useAuditLogs } from '../hooks/useAuditLogs'
+import { useAuditIntelligence, type UserActivityResponse } from '../hooks/useAuditIntelligence'
 
 interface AuditDashboardProps {
   user: User
@@ -38,11 +41,6 @@ const formatDateTime = (value?: string) => {
     dateStyle: 'medium',
     timeStyle: 'short',
   })
-}
-
-const truncate = (value: string, max = 120) => {
-  if (value.length <= max) return value
-  return `${value.slice(0, max)}...`
 }
 
 const inferSeverity = (log: { result: string; action_key: string }): 'high' | 'medium' | 'low' => {
@@ -162,6 +160,48 @@ const relatedRecordLabel = (metadata?: Record<string, unknown> | null) => {
 
 const auditSourceLabel = (source?: string | null) => source === 'capstone_seed' ? 'Scenario activity' : source || 'Runtime'
 
+function AuditRecordDetails({ log, id, onInspect }: { log: AuditLogEntry; id: string; onInspect: (actorId: string) => void }) {
+  const metadata = metadataString(log.metadata)
+  const fields = [
+    { label: 'Action key', value: log.action_key },
+    { label: 'Module', value: sentenceCase(log.entity_type) },
+    { label: 'Result', value: sentenceCase(log.result) },
+    { label: 'Source IP', value: log.source_ip || 'Unavailable' },
+    { label: 'User agent', value: log.user_agent || 'Unknown client' },
+    { label: 'Details', value: log.reason || 'None recorded' },
+    { label: 'Actor ID', value: log.actor_user_id || 'Unavailable' },
+    { label: 'Actor email', value: log.actor_email || 'Unavailable' },
+    { label: 'Related record', value: relatedRecordLabel(log.metadata) || log.entity_id || 'Unavailable' },
+    { label: 'Record source', value: auditSourceLabel(log.source) },
+    { label: 'Scenario time', value: formatDateTime(log.scenario_occurred_at || log.created_at) },
+  ]
+
+  return (
+    <div id={id} className="space-y-3 border-t border-border-subtle pt-3 text-sm">
+      <details>
+        <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus">Technical details</summary>
+        <dl className="mt-2 grid gap-3 sm:grid-cols-2">
+          {fields.map(({ label, value }) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-xs font-semibold text-text-secondary">{label}</dt>
+              <dd className="mt-0.5 wrap-anywhere text-text-primary">{value}</dd>
+            </div>
+          ))}
+          {metadata && (
+            <div className="min-w-0 sm:col-span-2">
+              <dt className="text-xs font-semibold text-text-secondary">Audit metadata</dt>
+              <dd><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap wrap-anywhere rounded border border-border-subtle bg-surface p-2 font-mono text-xs text-text-secondary">{metadata}</pre></dd>
+            </div>
+          )}
+        </dl>
+      </details>
+      {log.actor_user_id && (
+        <button type="button" onClick={() => onInspect(log.actor_user_id || '')} className="soc-btn-secondary">Inspect Actor Activity</button>
+      )}
+    </div>
+  )
+}
+
 export default function AuditDashboard({ user, onLogout, onViewChange, activeView }: AuditDashboardProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [filters, setFilters] = useState<AuditLogFilters>({ ...DEFAULT_FILTERS })
@@ -169,20 +209,17 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [windowHours, setWindowHours] = useState<number>(24)
-  const [selectedActorId, setSelectedActorId] = useState<string>('')
-  const [userActivity, setUserActivity] = useState<UserActivityResponse | null>(null)
+  const [selectedActor, setSelectedActor] = useState<{ id: string; name: string } | null>(null)
+  const [actorReport, setActorReport] = useState<{ actor: typeof selectedActor; activity: UserActivityResponse | null } | null>(null)
   const [filtersExpanded, setFiltersExpanded] = useState(false)
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null)
 
   const { logs, meta, loading, error, fetchLogs } = useAuditLogs()
-  const {
-    loading: intelligenceLoading,
-    error: intelligenceError,
-    fetchAnomalies,
-    fetchUserActivity,
-  } = useAuditIntelligence()
+  const { fetchAnomalies, fetchUserActivity } = useAuditIntelligence()
 
-  const [anomalies, setAnomalies] = useState<AuditAnomalyRecord[]>([])
+  const [anomalyReport, setAnomalyReport] = useState<{ windowHours: number; count: number | null } | null>(null)
+  const anomalyCount = anomalyReport?.windowHours === windowHours ? anomalyReport.count : undefined
+  const userActivity = actorReport?.actor === selectedActor ? actorReport?.activity : undefined
 
   useEffect(() => {
     fetchLogs(filters).catch(() => undefined)
@@ -195,11 +232,11 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
       try {
         const response = await fetchAnomalies(windowHours)
         if (!disposed) {
-          setAnomalies(Array.isArray(response.anomalies) ? response.anomalies : [])
+          setAnomalyReport({ windowHours, count: Array.isArray(response.anomalies) ? response.anomalies.length : null })
         }
       } catch {
         if (!disposed) {
-          setAnomalies([])
+          setAnomalyReport({ windowHours, count: null })
         }
       }
     }
@@ -216,22 +253,19 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
   }, [fetchAnomalies, windowHours])
 
   useEffect(() => {
-    if (!selectedActorId) {
-      setUserActivity(null)
-      return
-    }
+    if (!selectedActor) return
 
     let disposed = false
 
     const loadActivity = async () => {
       try {
-        const response = await fetchUserActivity(selectedActorId, 72, 500)
+        const response = await fetchUserActivity(selectedActor.id, 72, 500)
         if (!disposed) {
-          setUserActivity(response)
+          setActorReport({ actor: selectedActor, activity: response })
         }
       } catch {
         if (!disposed) {
-          setUserActivity(null)
+          setActorReport({ actor: selectedActor, activity: null })
         }
       }
     }
@@ -241,7 +275,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
     return () => {
       disposed = true
     }
-  }, [fetchUserActivity, selectedActorId])
+  }, [fetchUserActivity, selectedActor])
 
   const summary = useMemo(() => {
     const failedCount = logs.filter((log) => log.result === 'failed').length
@@ -250,16 +284,15 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
     return {
       totalEvents: meta?.total ?? logs.length,
       failedCount,
-      anomalyCount: anomalies.length,
       uniqueActors,
     }
-  }, [anomalies.length, logs, meta?.total])
+  }, [logs, meta?.total])
 
   const heatmapCells = useMemo(() => {
     const buckets = new Array(24).fill(0)
 
-    if (userActivity?.heatmap?.length) {
-      for (const cell of userActivity.heatmap) {
+    if (selectedActor) {
+      for (const cell of userActivity?.heatmap ?? []) {
         if (cell.hour >= 0 && cell.hour <= 23) {
           buckets[cell.hour] = cell.count
         }
@@ -275,12 +308,12 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
     }
 
     return buckets
-  }, [logs, userActivity?.heatmap])
+  }, [logs, selectedActor, userActivity?.heatmap])
   const busiestHour = Math.max(...heatmapCells, 1)
 
   const timeline = useMemo(() => {
-    if (userActivity?.timeline?.length) {
-      return userActivity.timeline.slice(-20).reverse()
+    if (selectedActor) {
+      return userActivity?.timeline?.slice(-20).reverse() ?? []
     }
 
     return logs
@@ -294,7 +327,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
         reason: log.reason || undefined,
         timestamp: log.created_at,
       }))
-  }, [logs, userActivity?.timeline])
+  }, [logs, selectedActor, userActivity?.timeline])
 
   const operationalStory = useMemo(() => {
     return timeline.slice(0, 8).map((entry, index) => {
@@ -312,11 +345,11 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
     if (filters.actorRole) count++
     if (filters.entityId) count++
     if (filters.source) count++
-    if (dateFrom) count++
-    if (dateTo) count++
-    if (windowHours !== 24) count++
+    if (filters.from) count++
+    if (filters.to) count++
+    if (filters.search) count++
     return count
-  }, [filters.status, filters.resourceType, filters.actionType, filters.actorRole, filters.entityId, filters.source, dateFrom, dateTo, windowHours])
+  }, [filters.status, filters.resourceType, filters.actionType, filters.actorRole, filters.entityId, filters.source, filters.from, filters.to, filters.search])
 
   const updateFilters = (partial: Partial<AuditLogFilters>) => {
     setFilters((previous) => ({
@@ -335,9 +368,9 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
     setSearchDraft('')
     setDateFrom('')
     setDateTo('')
+    setWindowHours(24)
     setFilters({ ...DEFAULT_FILTERS })
-    setSelectedActorId('')
-    setUserActivity(null)
+    setSelectedActor(null)
   }
 
   const totalPages = useMemo(() => {
@@ -346,6 +379,12 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
   }, [meta])
 
   const currentPage = meta?.page ?? 1
+  const inspectActor = (actorId: string) => {
+    const entry = logs.find((log) => log.actor_user_id === actorId)
+    setSelectedActor({ id: actorId, name: entry?.actor_name || entry?.actor_email || 'Selected actor' })
+  }
+  const activityPending = selectedActor ? userActivity === undefined : !meta && !error
+  const activityUnavailable = selectedActor ? userActivity === null : Boolean(error) && logs.length === 0
 
   const homeView = 'dashboard'
   const navItems = getSidebarNav(user.role, { homeView })
@@ -363,7 +402,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
       onMenuClose={() => setMobileMenuOpen(false)}
       onLogoClick={() => onViewChange(homeView)}
     >
-    <section className="flex-1 p-4 md:p-8 overflow-y-auto w-full animate-fade-in motion-reduce:animate-none space-y-4" aria-labelledby="audit-intel-title">
+    <section className="min-w-0 w-full space-y-4" aria-labelledby="audit-intel-title">
 
       {/* Hero: Summary Stats */}
       <section className="command-panel soc-panel-pad" aria-label="Audit intelligence summary">
@@ -392,28 +431,17 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <div className="rounded border border-info-border bg-info-bg px-4 py-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Total Events</p>
-            <p className="text-2xl font-black text-text-primary">{summary.totalEvents}</p>
-          </div>
-          <div className="rounded border border-danger-border bg-danger-bg px-4 py-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Failed Actions</p>
-            <p className="text-2xl font-black text-text-primary">{summary.failedCount}</p>
-          </div>
-          <div className="rounded border border-warning-border bg-warning-bg px-4 py-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Anomalies</p>
-            <p className="text-2xl font-black text-text-primary">{summary.anomalyCount}</p>
-          </div>
-          <div className="rounded border border-success-border bg-success-bg px-4 py-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Active Actors</p>
-            <p className="text-2xl font-black text-text-primary">{summary.uniqueActors}</p>
-          </div>
-        </div>
+        {!meta && !error ? <LoadingSkeleton variant="kpi" /> : <OperationalSummaryBand items={[
+          { label: 'Matching events', value: meta ? summary.totalEvents : 'Unavailable', detail: 'Across result pages', tone: 'info' },
+          { label: 'Failed actions', value: meta ? summary.failedCount : 'Unavailable', detail: 'On this page', tone: summary.failedCount ? 'danger' : 'neutral' },
+          { label: 'Anomalies', value: anomalyCount === undefined ? 'Checking…' : anomalyCount ?? 'Unavailable', detail: `Last ${windowHours} hours`, tone: anomalyCount ? 'warning' : 'neutral' },
+          { label: 'Active actors', value: meta ? summary.uniqueActors : 'Unavailable', detail: 'On this page', tone: 'neutral' },
+        ]} />}
       </section>
 
       {/* Search Bar */}
-      <form onSubmit={applySearch} className="w-full" aria-label="Audit search">
+      <form onSubmit={applySearch} className="command-panel soc-panel-pad w-full" aria-label="Audit search">
+        <label className="soc-form-label" htmlFor="audit-search">Search audit logs</label>
         <div className="flex items-center gap-2">
           <input
             id="audit-search"
@@ -422,7 +450,6 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
             onChange={(event) => setSearchDraft(event.target.value)}
             placeholder="Search actions, actors, IPs..."
             className="soc-form-control min-w-0 flex-1"
-            aria-label="Search audit logs"
           />
           <button
             type="submit"
@@ -454,13 +481,13 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
         {filtersExpanded && (
           <div id="audit-filter-panel" className="border-t border-border-subtle px-4 pb-4 pt-3">
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4" role="group" aria-label="Audit filters">
-              <label htmlFor="audit-status" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-status" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 Status
                 <select
                   id="audit-status"
                   value={filters.status || 'all'}
                   onChange={(event) => updateFilters({ status: event.target.value === 'all' ? undefined : event.target.value })}
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 >
                   <option value="all">All</option>
                   <option value="success">Success</option>
@@ -468,7 +495,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                 </select>
               </label>
 
-              <label htmlFor="audit-module" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-module" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 Module
                 <input
                   id="audit-module"
@@ -476,17 +503,17 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                   value={filters.resourceType || ''}
                   onChange={(event) => updateFilters({ resourceType: event.target.value || undefined })}
                   placeholder="attendance, incident, request"
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 />
               </label>
 
-              <label htmlFor="audit-role" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-role" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 Actor role
                 <select
                   id="audit-role"
                   value={filters.actorRole || 'all'}
                   onChange={(event) => updateFilters({ actorRole: event.target.value === 'all' ? undefined : event.target.value })}
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 >
                   <option value="all">All roles</option>
                   <option value="guard">Guard</option>
@@ -496,13 +523,13 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                 </select>
               </label>
 
-              <label htmlFor="audit-action" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-action" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 Action
                 <select
                   id="audit-action"
                   value={filters.actionType || 'all'}
                   onChange={(event) => updateFilters({ actionType: event.target.value === 'all' ? undefined : event.target.value })}
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 >
                   <option value="all">All actions</option>
                   <option value="AUTH_LOGIN">Login</option>
@@ -517,7 +544,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                 </select>
               </label>
 
-              <label htmlFor="audit-related-record" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-related-record" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 Related record
                 <input
                   id="audit-related-record"
@@ -525,17 +552,17 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                   value={filters.entityId || ''}
                   onChange={(event) => updateFilters({ entityId: event.target.value || undefined })}
                   placeholder="Record ID"
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 />
               </label>
 
-              <label htmlFor="audit-source" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-source" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 Record source
                 <select
                   id="audit-source"
                   value={filters.source || 'all'}
                   onChange={(event) => updateFilters({ source: event.target.value === 'all' ? undefined : event.target.value })}
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 >
                   <option value="all">All sources</option>
                   <option value="runtime">Runtime</option>
@@ -543,35 +570,35 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                 </select>
               </label>
 
-              <label htmlFor="audit-date-from" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-date-from" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 From
                 <input
                   id="audit-date-from"
                   type="datetime-local"
                   value={dateFrom}
                   onChange={(event) => setDateFrom(event.target.value)}
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 />
               </label>
 
-              <label htmlFor="audit-date-to" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-date-to" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 To
                 <input
                   id="audit-date-to"
                   type="datetime-local"
                   value={dateTo}
                   onChange={(event) => setDateTo(event.target.value)}
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 />
               </label>
 
-              <label htmlFor="audit-window" className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              <label htmlFor="audit-window" className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-text-primary">
                 Anomaly Window
                 <select
                   id="audit-window"
                   value={windowHours}
                   onChange={(event) => setWindowHours(Number(event.target.value))}
-                  className="rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                  className="soc-form-control w-full min-w-0"
                 >
                   <option value={12}>Last 12h</option>
                   <option value={24}>Last 24h</option>
@@ -595,250 +622,119 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
       </div>
 
       {/* Error Alert */}
-      {(error || intelligenceError) ? (
-        <div role="alert" className="rounded border border-danger-border bg-danger-bg/40 px-4 py-3 text-sm text-danger-text">
-          {error || intelligenceError}
-        </div>
-      ) : null}
 
       {/* Main Content: Timeline + Sidebar */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
 
-        {/* Left: Log Timeline */}
-        <div className="table-glass flex min-w-0 flex-col gap-3 self-start rounded p-4">
+        <section className="command-panel soc-panel-pad flex min-w-0 flex-col gap-3 self-start" aria-labelledby="audit-records-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="soc-section-title">Activity</h3>
-            <span className="text-xs text-text-tertiary">
-              Page {currentPage} of {totalPages}
-              {meta ? ` · ${meta.total} entries` : ''}
-            </span>
+            <h3 id="audit-records-title" className="soc-section-title">Activity</h3>
+            {meta && !error && <p className="text-sm text-text-secondary" role="status">{meta.total} {meta.total === 1 ? 'entry' : 'entries'}</p>}
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden max-h-[32rem] overflow-y-auto xl:block">
-            <table className="w-full table-fixed text-xs">
-              <thead className="thead-glass sticky top-0 z-10">
-                <tr className="border-b border-border-subtle text-text-tertiary">
-                  <th className="px-2 py-2 text-left" scope="col">Date and time</th>
-                  <th className="px-2 py-2 text-left" scope="col">Performed by</th>
-                  <th className="px-2 py-2 text-left" scope="col">Activity</th>
-                  <th className="px-2 py-2 text-left" scope="col">Affected record</th>
-                  <th className="px-2 py-2 text-left" scope="col">Outcome</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.length === 0 && !loading ? (
-                  <tr>
-                    <td colSpan={5}>
-                      <EmptyState icon={FileSearch} title="No audit entries found" subtitle="Audit trail will build as system events occur" />
-                    </td>
-                  </tr>
-                ) : (
-                  logs.map((log) => {
-                    const isExpanded = expandedRowId === log.id
-                    return (
-                      <tr key={log.id} className="group" role="row">
-                        <td colSpan={5} className="p-0">
-                          <button
-                            type="button"
-                            className="grid w-full min-w-0 grid-cols-5 border-b border-border-subtle text-left hover:bg-surface-hover [&>span]:min-w-0 [&>span]:wrap-anywhere"
-                            onClick={() => setExpandedRowId(isExpanded ? null : log.id)}
-                            aria-expanded={isExpanded}
-                            aria-controls={`audit-detail-${log.id}`}
-                          >
-                            <span className="px-2 py-2 text-text-primary">{formatDateTime(log.created_at)}</span>
-                            <span className="px-2 py-2 text-text-primary">
+          {error && (
+            <p className="soc-alert-error" role="alert">
+              {error} {logs.length > 0 ? 'Showing the last loaded results.' : ''}
+            </p>
+          )}
+          {logs.length === 0 ? (
+            loading || (!meta && !error) ? <LoadingSkeleton variant="table" /> : !error && (
+              <EmptyState
+                icon={FileSearch}
+                title={activeFilterCount > 0 ? 'No audit entries match these filters' : 'No audit entries yet'}
+                subtitle={activeFilterCount > 0 ? 'Change your search or reset the filters.' : 'The audit trail will build as system events occur.'}
+              />
+            )
+          ) : (
+            <>
+              <div className="hidden overflow-x-auto xl:block">
+                <table aria-labelledby="audit-records-title" className="w-full border-collapse text-left text-sm">
+                  <thead className="thead-glass">
+                    <tr className="border-b border-border-subtle text-text-secondary">
+                      <th className="px-2 py-3" scope="col">Date and time</th>
+                      <th className="px-2 py-3" scope="col">Performed by</th>
+                      <th className="px-2 py-3" scope="col">Activity</th>
+                      <th className="px-2 py-3" scope="col">Affected record</th>
+                      <th className="px-2 py-3" scope="col">Outcome</th>
+                      <th className="px-2 py-3" scope="col">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logs.map((log) => {
+                      const expanded = expandedRowId === log.id
+                      const detailsId = `audit-detail-${log.id}`
+                      const activity = formatAuditAction(log.action_key, log.entity_type)
+                      return (
+                        <Fragment key={log.id}>
+                          <tr className="border-b border-border-subtle text-text-primary hover:bg-surface-hover [&>td]:px-2 [&>td]:py-2 [&>td]:align-top">
+                            <td className="tabular-nums"><time dateTime={log.created_at}>{formatDateTime(log.created_at)}</time></td>
+                            <td className="wrap-anywhere">
                               <span className="font-semibold">{log.actor_name || log.actor_email || 'System'}</span>
-                              <span className="block text-text-tertiary">{log.actor_role || 'automated'}</span>
-                            </span>
-                            <span className="px-2 py-2 text-text-primary">
-                              <span className="font-medium">{formatAuditAction(log.action_key, log.entity_type)}</span>
-                            </span>
-                            <span className="px-2 py-2">
-                              <span className="text-text-secondary">{relatedRecordLabel(log.metadata) || sentenceCase(log.entity_type)}</span>
-                            </span>
-                            <span className="px-2 py-2">
-                              <span className={`soc-status-neutral ${statusTone[log.result] || ''}`}>
-                                {log.result}
-                              </span>
-                            </span>
-                          </button>
-
-                          {isExpanded && (
-                            <div
-                              id={`audit-detail-${log.id}`}
-                              className="border-b border-border-subtle bg-surface-elevated px-4 py-3 animate-fade-in motion-reduce:animate-none"
-                            >
-                              <details className="text-xs">
-                                <summary className="cursor-pointer font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">Technical details</summary>
-                              <div className="mt-3 grid gap-3 md:grid-cols-3">
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Action Key</p>
-                                  <p className="text-text-primary font-mono mt-0.5">{log.action_key}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Module</p>
-                                  <p className="text-text-primary mt-0.5">{sentenceCase(log.entity_type)}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Result</p>
-                                  <p className="text-text-primary mt-0.5">{log.result}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Source IP</p>
-                                  <p className="text-text-primary mt-0.5">{log.source_ip || 'n/a'}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">User Agent</p>
-                                  <p className="text-text-primary mt-0.5 break-all">{log.user_agent || 'unknown client'}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Details</p>
-                                  <p className="text-text-primary mt-0.5">{log.reason || '—'}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Actor ID</p>
-                                  <p className="text-text-primary mt-0.5 font-mono">{log.actor_user_id || 'n/a'}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Actor Email</p>
-                                  <p className="text-text-primary mt-0.5">{log.actor_email || 'n/a'}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Related record</p>
-                                  <p className="text-text-primary mt-0.5 break-all">{relatedRecordLabel(log.metadata) || log.entity_id || 'n/a'}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Record source</p>
-                                  <p className="text-text-primary mt-0.5">{auditSourceLabel(log.source)}</p>
-                                </div>
-                                <div>
-                                  <p className="text-text-tertiary font-semibold uppercase tracking-wide">Scenario time</p>
-                                  <p className="text-text-primary mt-0.5">{formatDateTime(log.scenario_occurred_at || log.created_at)}</p>
-                                </div>
-                                {metadataString(log.metadata) && (
-                                  <div className="md:col-span-3">
-                                    <p className="text-text-tertiary font-semibold uppercase tracking-wide">Audit metadata</p>
-                                    <pre className="mt-0.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-text-secondary">{metadataString(log.metadata)}</pre>
-                                  </div>
-                                )}
-                                <div>
-                                  <button
-                                    type="button"
-                                    className="mt-3 rounded-md border border-border-subtle bg-background px-3 py-1.5 text-xs font-semibold text-text-secondary hover:bg-surface-hover"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      setSelectedActorId(log.actor_user_id || '')
-                                    }}
-                                  >
-                                    Inspect Actor Activity
-                                  </button>
-                                </div>
-                              </div>
-                              </details>
-                            </div>
+                              <span className="block text-xs text-text-secondary">{log.actor_role || 'automated'}</span>
+                            </td>
+                            <td className="wrap-anywhere">{activity}</td>
+                            <td className="wrap-anywhere">{relatedRecordLabel(log.metadata) || sentenceCase(log.entity_type)}</td>
+                            <td><span className={`soc-status-neutral ${statusTone[log.result] || ''}`}>{sentenceCase(log.result)}</span></td>
+                            <td>
+                              <button
+                                type="button"
+                                className="soc-btn-neutral"
+                                onClick={() => setExpandedRowId(expanded ? null : log.id)}
+                                aria-expanded={expanded}
+                                aria-controls={expanded ? detailsId : undefined}
+                                aria-label={`${expanded ? 'Hide' : 'View'} details for ${activity}`}
+                              >
+                                {expanded ? 'Hide' : 'View'}
+                              </button>
+                            </td>
+                          </tr>
+                          {expanded && (
+                            <tr><td colSpan={6} className="bg-surface-elevated px-3 pb-3"><AuditRecordDetails log={log} id={detailsId} onInspect={inspectActor} /></td></tr>
                           )}
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Card View */}
-          <div className="space-y-2 xl:hidden">
-            {logs.length === 0 && !loading ? (
-              <EmptyState icon={FileSearch} title="No audit entries found" subtitle="Audit trail will build as system events occur" />
-            ) : (
-              logs.map((log) => {
-                const isExpanded = expandedRowId === log.id
-                const severity = inferSeverity(log)
-                return (
-                  <article
-                    key={log.id}
-                    className="rounded border border-border-subtle bg-surface-elevated p-3"
-                  >
-                    <button
-                      type="button"
-                      className="flex min-h-11 w-full items-start justify-between text-left"
-                      onClick={() => setExpandedRowId(isExpanded ? null : log.id)}
-                      aria-expanded={isExpanded}
-                      aria-controls={`audit-card-detail-${log.id}`}
+                        </Fragment>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <ul className="space-y-2 xl:hidden" aria-labelledby="audit-records-title">
+                {logs.map((log) => {
+                  const expanded = expandedRowId === log.id
+                  const detailsId = `audit-card-detail-${log.id}`
+                  const activity = formatAuditAction(log.action_key, log.entity_type)
+                  const severity = inferSeverity(log)
+                  return (
+                    <CompactRecord
+                      key={log.id}
+                      title={activity}
+                      status={<span className={`soc-status-neutral ${statusTone[log.result] || ''}`}>{sentenceCase(log.result)}</span>}
+                      fields={[
+                        { label: 'Performed by', value: log.actor_name || log.actor_email || 'System' },
+                        { label: 'Date and time', value: <time className="tabular-nums" dateTime={log.created_at}>{formatDateTime(log.created_at)}</time> },
+                        { label: 'Affected record', value: relatedRecordLabel(log.metadata) || sentenceCase(log.entity_type) },
+                        { label: 'Severity', value: <span className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${severityTone[severity]}`}>{severity}</span> },
+                      ]}
                     >
-                      <div className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold wrap-anywhere text-text-primary">
-                          {formatAuditAction(log.action_key, log.entity_type)}
-                        </span>
-                        <p className="mt-0.5 text-xs wrap-anywhere text-text-secondary">
-                          {log.actor_name || log.actor_email || 'System'} · {formatDateTime(log.created_at)}
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${severityTone[severity]}`}>
-                            {severity}
-                          </span>
-                          <span className={`soc-status-neutral ${statusTone[log.result] || ''}`}>
-                            {log.result}
-                          </span>
-                        </div>
-                      </div>
-                      {isExpanded
-                        ? <ChevronDown className="ml-2 h-4 w-4 shrink-0 text-text-tertiary" aria-hidden="true" />
-                        : <ChevronRight className="ml-2 h-4 w-4 shrink-0 text-text-tertiary" aria-hidden="true" />}
-                    </button>
-
-                    {isExpanded && (
-                      <div id={`audit-card-detail-${log.id}`} className="mt-3 border-t border-border-subtle pt-3 space-y-2 text-xs animate-fade-in motion-reduce:animate-none">
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <p className="text-text-tertiary font-semibold uppercase tracking-wide">Module</p>
-                            <p className="text-text-primary mt-0.5">{sentenceCase(log.entity_type)}</p>
-                          </div>
-                          <div>
-                            <p className="text-text-tertiary font-semibold uppercase tracking-wide">Source IP</p>
-                            <p className="text-text-primary mt-0.5">{log.source_ip || 'n/a'}</p>
-                          </div>
-                          <div className="col-span-2">
-                            <p className="text-text-tertiary font-semibold uppercase tracking-wide">User Agent</p>
-                            <p className="text-text-primary mt-0.5 break-all">{truncate(log.user_agent || 'unknown', 80)}</p>
-                          </div>
-                          <div className="col-span-2">
-                            <p className="text-text-tertiary font-semibold uppercase tracking-wide">Related record</p>
-                            <p className="text-text-primary mt-0.5 break-all">{relatedRecordLabel(log.metadata) || log.entity_id || 'n/a'}</p>
-                          </div>
-                          <div>
-                            <p className="text-text-tertiary font-semibold uppercase tracking-wide">Record source</p>
-                            <p className="text-text-primary mt-0.5">{auditSourceLabel(log.source)}</p>
-                          </div>
-                          <div>
-                            <p className="text-text-tertiary font-semibold uppercase tracking-wide">Scenario time</p>
-                            <p className="text-text-primary mt-0.5">{formatDateTime(log.scenario_occurred_at || log.created_at)}</p>
-                          </div>
-                          {log.reason && (
-                            <div className="col-span-2">
-                              <p className="text-text-tertiary font-semibold uppercase tracking-wide">Details</p>
-                              <p className="text-text-primary mt-0.5">{log.reason}</p>
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          className="rounded-md border border-border-subtle bg-background px-3 py-1.5 text-xs font-semibold text-text-secondary hover:bg-surface-hover"
-                          onClick={() => setSelectedActorId(log.actor_user_id || '')}
-                        >
-                          Inspect Actor Activity
-                        </button>
-                      </div>
-                    )}
-                  </article>
-                )
-              })
-            )}
-          </div>
+                      <button
+                        type="button"
+                        className="soc-btn-neutral"
+                        onClick={() => setExpandedRowId(expanded ? null : log.id)}
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? detailsId : undefined}
+                        aria-label={`${expanded ? 'Hide' : 'View'} details for ${activity}`}
+                      >
+                        {expanded ? 'Hide details' : 'View details'}
+                      </button>
+                      {expanded && <AuditRecordDetails log={log} id={detailsId} onInspect={inspectActor} />}
+                    </CompactRecord>
+                  )
+                })}
+              </ul>
+            </>
+          )}
 
           {/* Pagination */}
-          <nav className="flex flex-wrap items-center justify-between gap-2 pt-2" aria-label="Audit log pagination">
+          {meta && !error && <nav className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2" aria-label="Audit log pagination">
             <button
               type="button"
               onClick={() => updateFilters({ page: Math.max(1, (filters.page || 1) - 1) })}
@@ -858,14 +754,25 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
             >
               Next
             </button>
-          </nav>
-        </div>
+          </nav>}
+        </section>
 
         {/* Right: Sidebar */}
         <div className="space-y-4">
-          <section aria-labelledby="audit-hourly-activity" className="rounded border border-border-subtle bg-surface-elevated p-4">
+          <section aria-labelledby="audit-hourly-activity" className="command-panel soc-panel-pad">
             <h3 id="audit-hourly-activity" className="soc-section-title">Activity Heatmap (Hour of Day)</h3>
-            <div className="mt-3 grid grid-cols-6 gap-1">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="wrap-anywhere text-sm text-text-secondary">
+                {selectedActor ? `${selectedActor.name} · Last 72 hours` : 'Activity on this page'}
+              </p>
+              {selectedActor && <button type="button" className="soc-btn-neutral" onClick={() => setSelectedActor(null)}>Show page activity</button>}
+            </div>
+            {activityPending ? <div className="mt-3"><LoadingSkeleton variant="table" /></div> : activityUnavailable ? (
+              <div className="mt-3 space-y-2">
+                <p role="status" className="text-sm text-text-secondary">Hourly activity is unavailable.</p>
+                {selectedActor && <button type="button" className="soc-btn-secondary" onClick={() => inspectActor(selectedActor.id)}>Retry actor activity</button>}
+              </div>
+            ) : <div className="mt-3 grid grid-cols-6 gap-1">
               {heatmapCells.map((count, hour) => (
                   <div
                     key={hour}
@@ -877,14 +784,14 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                     <div className="text-xs">{count}</div>
                   </div>
               ))}
-            </div>
+            </div>}
           </section>
 
-          <section className="rounded border border-border-subtle bg-surface-elevated p-4">
+          <section className="command-panel soc-panel-pad">
             <h3 className="soc-section-title">Operational Story View</h3>
             <ol className="mt-3 space-y-1 text-xs text-text-secondary">
               {operationalStory.length === 0 ? (
-                <li>No story events available.</li>
+                <li>{activityPending ? 'Loading activity…' : activityUnavailable ? 'Activity is unavailable.' : 'No activity in this view.'}</li>
               ) : (
                 operationalStory.map((storyLine) => (
                   <li key={storyLine} className="rounded-md border border-border-subtle bg-background px-2 py-1">{storyLine}</li>
@@ -896,8 +803,8 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
       </div>
 
       {/* Loading Indicator */}
-      {(loading || intelligenceLoading) ? (
-        <p className="text-xs text-text-tertiary" role="status" aria-live="polite">Refreshing intelligence streams...</p>
+      {loading && logs.length > 0 ? (
+        <p className="text-sm text-text-secondary" role="status">Refreshing activity. Showing the last loaded results.</p>
       ) : null}
     </section>
     </OperationalShell>

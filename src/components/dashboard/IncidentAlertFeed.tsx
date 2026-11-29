@@ -1,8 +1,11 @@
 import { FC } from 'react'
-import { Check, CheckCircle2 } from 'lucide-react'
+import { Check, CheckCircle2, Siren } from 'lucide-react'
 import { OpsAlert } from './OpsAlertFeed'
 import { useOperationalEvent } from '../../context/OperationalEventContext'
 import EventTimestamp from './EventTimestamp'
+import EmptyState from '../shared/EmptyState'
+import LoadingSkeleton from '../shared/LoadingSkeleton'
+import StatusBadge from './ui/StatusBadge'
 
 interface IncidentAlertFeedProps {
   alerts: OpsAlert[]
@@ -11,10 +14,16 @@ interface IncidentAlertFeedProps {
   onUpdateStatus?: (incidentId: string, status: 'investigating' | 'resolved') => Promise<void>
 }
 
-const toneClass: Record<OpsAlert['severity'], string> = {
-  critical: 'critical-glow border-danger-border bg-danger-bg text-danger-text',
-  warning: 'status-bar-warning border-warning-border bg-warning-bg text-warning-text',
-  info: 'status-bar-info border-info-border bg-info-bg text-info-text',
+const severityTone = {
+  critical: 'danger',
+  warning: 'warning',
+  info: 'analytics',
+} as const
+
+const severityBorder: Record<OpsAlert['severity'], string> = {
+  critical: 'border-l-danger',
+  warning: 'border-l-warning',
+  info: 'border-l-info',
 }
 
 const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false, error, onUpdateStatus }) => {
@@ -23,33 +32,23 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false
 
   return (
     <section className="command-panel soc-panel-pad" aria-label="Incident alert feed">
-      <div className="mb-4 border-b border-border-subtle pb-3">
-        {criticalCount > 0 ? (
-          <>
-            <h3 className="text-base font-bold uppercase tracking-wide text-danger-text">
-              Urgent incidents and alerts
-            </h3>
-            <p className="text-xs uppercase tracking-[0.16em] text-danger-text/80">
-              {criticalCount} critical alert{criticalCount !== 1 ? 's' : ''} active
-            </p>
-          </>
-        ) : (
-          <>
-            <h3 className="text-base font-bold uppercase tracking-wide text-text-primary">Incident Alert Feed</h3>
-            <p className="text-xs uppercase tracking-[0.16em] text-text-tertiary">
-              {error ? 'Incident feed unavailable' : loading ? 'Checking incidents' : 'No critical alerts'}
-            </p>
-          </>
-        )}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+        <h3 className="soc-section-title">{criticalCount > 0 ? 'Urgent incidents and alerts' : 'Incident Alert Feed'}</h3>
+        {criticalCount > 0 && <StatusBadge label={`${criticalCount} critical`} tone="danger" />}
       </div>
 
+      {error && (
+        <p className="mb-3 rounded-lg border border-warning-border bg-warning-bg p-3 text-sm text-warning-text" role="status">
+          Incidents could not be refreshed.{alerts.length > 0 ? ' Showing the last loaded alerts.' : ''}
+        </p>
+      )}
       <div className="max-h-[26rem] min-h-0 space-y-2 overflow-y-auto pr-1">
         {alerts.length === 0 ? (
-          <p className="rounded border border-border-subtle bg-surface-elevated p-3 text-sm text-text-secondary" role="status">
-            {error ? 'Incidents could not be refreshed.' : loading ? 'Loading incidents…' : 'No active incidents.'}
-          </p>
+          error ? null : loading ? <LoadingSkeleton variant="table" /> : (
+            <EmptyState icon={Siren} title="No active incidents" subtitle="Incidents will appear here when reported." />
+          )
         ) : (
-          alerts.map((alert, index) => {
+          alerts.map((alert) => {
             const ageMinutes = alert.createdAt
               ? (Date.now() - new Date(alert.createdAt).getTime()) / 60000
               : 0
@@ -59,22 +58,23 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false
             return (
               <article
                 key={alert.id}
-                className={`soc-animated-entry rounded border p-3 transition-colors motion-reduce:transition-none ${toneClass[alert.severity]} ${selectedEventId === (alert.incidentId ?? alert.id) ? 'ring-2 ring-info' : ''} ${isOverdue ? 'border-2' : ''}`}
-                style={{ animationDelay: `${index * 60}ms` }}
+                className={`rounded-lg border border-l-4 border-border bg-surface p-3 ${severityBorder[alert.severity]} ${selectedEventId === (alert.incidentId ?? alert.id) ? 'ring-2 ring-info' : ''}`}
               >
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em]">Severity: {alert.severity}</p>
+                  <StatusBadge label={`Severity: ${alert.severity}`} tone={severityTone[alert.severity]} />
+                  {investigating && <StatusBadge label="Investigating" tone="analytics" />}
+                  {isOverdue && <StatusBadge label="Reported over 15 min ago" tone="warning" />}
                   <EventTimestamp timestamp={alert.createdAt} label="Reported" showSeconds />
                 </div>
                 <button
                   type="button"
-                  className="mt-1 min-h-11 w-full break-words text-left text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
+                  className="mt-1 min-h-11 w-full wrap-anywhere text-left text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                   onClick={() => selectEvent({ id: alert.incidentId ?? alert.id, type: alert.incidentId ? 'incident' : 'alert', title: alert.title })}
                   aria-pressed={selectedEventId === (alert.incidentId ?? alert.id)}
                 >
                   {alert.title}
                 </button>
-                <p className="mt-1 text-xs opacity-90">{alert.detail}</p>
+                <p className="wrap-anywhere text-sm text-text-secondary">{alert.detail}</p>
 
                 {alert.incidentId && onUpdateStatus && (
                   <div className="mt-2 flex flex-wrap gap-2">

@@ -8,6 +8,7 @@ type PaletteCommand = {
   label: string
   group: 'Navigation' | 'Quick Actions'
   view: string
+  searchTerms?: string
 }
 
 interface CommandPaletteProps {
@@ -16,20 +17,14 @@ interface CommandPaletteProps {
   onClose: () => void
 }
 
-const navigationCommands: PaletteCommand[] = [
-  { id: 'dashboard', label: 'Dashboard', group: 'Navigation', view: 'dashboard' },
-  { id: 'approvals', label: 'Approvals', group: 'Navigation', view: 'approvals' },
-  { id: 'schedule', label: 'Schedule', group: 'Navigation', view: 'schedule' },
-  { id: 'fleet', label: 'Fleet', group: 'Navigation', view: 'armored-cars' },
-  { id: 'firearms', label: 'Firearms', group: 'Navigation', view: 'firearms' },
-  { id: 'incidents', label: 'Incidents', group: 'Navigation', view: 'operations-map' },
-  { id: 'maps', label: 'Maps', group: 'Navigation', view: 'operations-map' },
-]
+const navigationAliases: Record<string, string> = {
+  'armored-cars': 'fleet',
+  'operations-map': 'incidents maps',
+}
 
 const quickActions: PaletteCommand[] = [
-  { id: 'dispatch-guard', label: 'Dispatch Guard', group: 'Quick Actions', view: 'schedule' },
-  { id: 'firearm-return', label: 'Log Firearm Return', group: 'Quick Actions', view: 'allocation' },
-  { id: 'patrol-check-in', label: 'Trigger Patrol Check-in', group: 'Quick Actions', view: 'mission' },
+  { id: 'dispatch-guard', label: 'Open Schedule to dispatch a guard', group: 'Quick Actions', view: 'schedule', searchTerms: 'dispatch guard' },
+  { id: 'firearm-return', label: 'Open Assign Equipment to log a return', group: 'Quick Actions', view: 'allocation', searchTerms: 'log firearm return' },
 ]
 
 const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose }) => {
@@ -38,14 +33,23 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
   const titleId = useId()
   const panelRef = useRef<HTMLElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const resultsRef = useRef<HTMLDivElement | null>(null)
   useOverlayFocus(panelRef, inputRef, onClose)
 
   const commands = useMemo(() => {
     const availableViews = new Set(navItems.map((item) => item.view))
-    const nav = navigationCommands.filter((command) => availableViews.has(command.view) || command.view === 'dashboard')
-    const all = [...nav, ...quickActions]
+    const navigationCommands: PaletteCommand[] = navItems.map(({ view, label }) => ({
+      id: view,
+      label,
+      group: 'Navigation',
+      view,
+      searchTerms: navigationAliases[view],
+    }))
+    const all = [...navigationCommands, ...quickActions.filter((command) => availableViews.has(command.view))]
     const normalized = query.trim().toLowerCase()
-    return normalized ? all.filter((command) => command.label.toLowerCase().includes(normalized)) : all
+    return normalized
+      ? all.filter((command) => `${command.label} ${command.searchTerms ?? ''}`.toLowerCase().includes(normalized))
+      : all
   }, [navItems, query])
 
   useEffect(() => {
@@ -59,12 +63,12 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown' && commands.length > 0) {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && commands.length > 0) {
       event.preventDefault()
-      setActiveIndex((index) => Math.min(index + 1, commands.length - 1))
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      setActiveIndex((index) => Math.max(index - 1, 0))
+      const offset = event.key === 'ArrowDown' ? 1 : -1
+      const nextIndex = Math.max(0, Math.min(activeIndex + offset, commands.length - 1))
+      setActiveIndex(nextIndex)
+      resultsRef.current?.querySelector<HTMLButtonElement>(`[data-command-index="${nextIndex}"]`)?.scrollIntoView({ block: 'nearest' })
     } else if (event.key === 'Enter') {
       event.preventDefault()
       runCommand(commands[activeIndex])
@@ -76,27 +80,31 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
       <section
         ref={panelRef}
         tabIndex={-1}
-        className="w-full max-w-xl overflow-hidden rounded-lg border border-border-elevated bg-surface shadow-2xl"
+        className="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border-elevated bg-surface shadow-2xl"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <h2 id={titleId} className="sr-only">Command palette</h2>
-        <label className="flex items-center gap-3 border-b border-border-subtle px-4 py-3">
+        <h2 id={titleId} className="shrink-0 border-b border-border-subtle px-4 py-3 text-base font-semibold text-text-primary">Command palette</h2>
+        <label className="flex shrink-0 items-center gap-3 border-b border-border-subtle px-4 py-3">
           <Search className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
           <input
             ref={inputRef}
             value={query}
-            onChange={(event) => { setQuery(event.target.value); setActiveIndex(0) }}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setActiveIndex(0)
+              if (resultsRef.current) resultsRef.current.scrollTop = 0
+            }}
             onKeyDown={handleKeyDown}
             className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-tertiary"
-            placeholder="Type a command, guard name, or page... (Esc to close)"
-            aria-label="Type a command, guard name, or page"
+            placeholder="Search pages and shortcuts"
+            aria-label="Search pages and shortcuts"
           />
           <kbd className="hidden rounded border border-border-subtle bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold text-text-secondary sm:block">Esc</kbd>
         </label>
-        <div className="max-h-[min(56dvh,28rem)] overflow-y-auto p-2">
+        <div ref={resultsRef} className="min-h-0 max-h-[min(48dvh,28rem)] overflow-y-auto overscroll-contain p-2">
           {(['Navigation', 'Quick Actions'] as const).map((group) => {
             const groupCommands = commands.filter((command) => command.group === group)
             if (groupCommands.length === 0) return null
@@ -109,6 +117,7 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
                     <button
                       key={command.id}
                       type="button"
+                      data-command-index={commandIndex}
                       onMouseEnter={() => setActiveIndex(commandIndex)}
                       onClick={() => runCommand(command)}
                       className={`flex min-h-11 w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring) ${
@@ -123,7 +132,10 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
               </div>
             )
           })}
-          {commands.length === 0 ? <p className="px-3 py-6 text-center text-sm text-text-secondary">No matching commands.</p> : null}
+          {commands.length === 0 ? <p className="px-3 py-6 text-center text-sm text-text-secondary" role="status">No matching pages or shortcuts.</p> : null}
+        </div>
+        <div className="flex shrink-0 justify-end border-t border-border-subtle px-3 py-2">
+          <button type="button" className="soc-btn-neutral min-h-11" onClick={onClose}>Close command palette</button>
         </div>
       </section>
     </div>

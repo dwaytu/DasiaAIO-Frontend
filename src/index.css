@@ -146,7 +146,7 @@
 
   --color-role-guard-bg: color-mix(in srgb, #0891b2 16%, var(--color-surface));
   --color-role-guard-border: color-mix(in srgb, #0891b2 35%, var(--color-border));
-  --color-role-guard-text: #0e7490;
+  --color-role-guard-text: #155e75;
 
   --color-role-default-bg: color-mix(in srgb, #64748b 14%, var(--color-surface));
   --color-role-default-border: color-mix(in srgb, #64748b 32%, var(--color-border));
@@ -216,10 +216,10 @@
 
 .dark {
   color-scheme: dark;
-  --color-background: #060a10;
-  --color-surface: #0C1017;
-  --color-surface-elevated: #111827;
-  --color-surface-hover: #1A2332;
+  --color-background: #0b111a;
+  --color-surface: #111925;
+  --color-surface-elevated: #182333;
+  --color-surface-hover: #223047;
 
   --color-text-primary: #e5e7eb;
   --color-text-secondary: #9ca3af;
@@ -530,7 +530,7 @@
   }
 
   .soc-body {
-    font-size: 13px;
+    font-size: 0.875rem;
     line-height: 1.45;
   }
 
@@ -574,12 +574,26 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-card);
     background: var(--color-surface);
-    box-shadow: var(--shadow-bento);
   }
 
   /* Standard inset for content panels. Edge-to-edge tables and split panels opt out. */
   .soc-panel-pad {
     padding: var(--space-4);
+  }
+
+  .soc-register-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .soc-register-table th[scope='col'] {
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-elevated);
+    color: var(--color-text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    text-align: start;
   }
 
   @media (min-width: 768px) {
@@ -830,26 +844,42 @@
     color: var(--color-danger-text);
   }
 
-  .soc-field {
-    width: 100%;
+  .soc-field,
+  .soc-form-control {
     min-height: 2.75rem;
     border: 1px solid var(--color-control-border);
     border-radius: var(--radius-control);
-    background: var(--color-background);
+    background: var(--color-surface);
     color: var(--color-text-primary);
     padding: 0.65rem 0.75rem;
     font-size: 0.875rem;
     line-height: 1.35;
+    transition: border-color 160ms ease, background-color 160ms ease;
   }
 
-  .soc-field::placeholder {
+  .soc-field { width: 100%; }
+
+  .soc-field::placeholder,
+  .soc-form-control::placeholder {
     color: var(--color-text-tertiary);
   }
 
-  .soc-field:focus-visible {
-    border-color: var(--color-info);
+  .soc-field:focus-visible,
+  .soc-form-control:focus-visible {
+    border-color: var(--color-focus-ring);
     outline: 2px solid var(--color-focus-ring);
     outline-offset: 1px;
+  }
+
+  .soc-field[aria-invalid='true'],
+  .soc-form-control[aria-invalid='true'] {
+    border-color: var(--color-danger);
+  }
+
+  .soc-field:disabled,
+  .soc-form-control:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
   }
 
   input.geofence-radius-input {
@@ -1502,37 +1532,12 @@
     isolation: isolate;
   }
 
-  .soc-form-control {
-    min-height: 2.75rem;
-    border: 1px solid var(--color-control-border);
-    border-radius: var(--radius-control);
-    background: var(--color-surface);
-    color: var(--color-text-primary);
-    padding: 0.65rem 0.8rem;
-    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
-  }
-
   .soc-form-label {
     display: block;
     margin-bottom: 0.35rem;
     color: var(--color-text-primary);
     font-size: 0.875rem;
     font-weight: 700;
-  }
-
-  .soc-form-control::placeholder {
-    color: var(--color-text-tertiary);
-  }
-
-  .soc-form-control:focus {
-    border-color: var(--color-focus-ring);
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: 1px;
-  }
-
-  .soc-form-control:disabled {
-    cursor: not-allowed;
-    opacity: 0.65;
   }
 
   /* Every modal surface is fully opaque so underlying dashboards cannot reduce readability. */
@@ -1557,6 +1562,10 @@
   .guard-sticky-main {
     padding-bottom: var(--space-4);
     scroll-padding-bottom: var(--space-2);
+  }
+
+  .guard-mission-header {
+    padding-block: calc(var(--space-3) + env(safe-area-inset-top, 0px)) var(--space-3);
   }
 
   .guard-workspace-overlay {
@@ -1637,6 +1646,40 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
+  }
+
+  @media (orientation: landscape) and (min-width: 620px) and (max-height: 420px) {
+    .guard-mission-header {
+      padding-block: calc(var(--space-1) + env(safe-area-inset-top, 0px)) var(--space-1);
+    }
+
+    .guard-mission-identity {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-3);
+    }
+
+    .guard-sticky-main { padding-top: var(--space-2); }
+    .guard-duty-panel { padding-top: var(--space-2); }
+    .guard-duty-assignment {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: baseline;
+      column-gap: var(--space-4);
+    }
+
+    .guard-contact-panel:has(.guard-contact-links) {
+      display: grid;
+      grid-template-columns: 2.75rem minmax(0, 1fr);
+      align-items: center;
+      gap: var(--space-1);
+    }
+
+    .guard-contact-panel:has(.guard-contact-links) .guard-contact-toggle { justify-content: center; }
+    .guard-contact-panel:has(.guard-contact-links) .guard-contact-title,
+    .guard-contact-panel:has(.guard-contact-links) .guard-contact-chevron { display: none; }
+    .guard-contact-panel .guard-contact-links { margin-block: var(--space-1); }
+    .guard-sticky-inner { padding: var(--space-1); }
   }
 
   /* Status badge styles for shift swap requests */

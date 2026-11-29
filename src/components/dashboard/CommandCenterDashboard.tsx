@@ -333,6 +333,8 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
     ? 'High'
     : triageDegraded ? 'Unavailable' : operationalAlertCount > 0 ? 'Medium' : 'Low'
   const canManageCoverage = can(user?.role, 'manage_schedules')
+  const canReviewApprovals = can(user?.role, 'approve_guards')
+  const canViewAudit = can(user?.role, 'view_audit_logs')
 
   useEffect(() => {
     const active = Boolean(sosIncident) || incidentAlerts.some((incident) => incident.severity === 'critical' || incident.isPanic)
@@ -409,7 +411,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
       })
     }
 
-    if (summary.pendingGuardApprovals > 0) {
+    if (canReviewApprovals && summary.pendingGuardApprovals > 0) {
       items.push({
         id: 'pending-guard-approvals',
         title: `${summary.pendingGuardApprovals} guard approval${summary.pendingGuardApprovals === 1 ? '' : 's'} pending`,
@@ -449,7 +451,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
     return items
       .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority])
       .slice(0, 6)
-  }, [activeIncidents, canManageCoverage, displayShifts, incidentAlerts, onNavigate, summary.expiringGuardPermits, summary.guardsAbsentToday, summary.overdueFirearmReturns, summary.pendingGuardApprovals, summary.vehiclesInMaintenance])
+  }, [activeIncidents, canManageCoverage, canReviewApprovals, displayShifts, incidentAlerts, onNavigate, summary.expiringGuardPermits, summary.guardsAbsentToday, summary.overdueFirearmReturns, summary.pendingGuardApprovals, summary.vehiclesInMaintenance])
 
   if (isBootstrapping) {
     return (
@@ -480,12 +482,18 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
             </div>
           )}
           {canManageCoverage && (
-            <nav aria-label="Command follow-up shortcuts" className="flex flex-wrap gap-2">
+            <nav aria-label="Command follow-up shortcuts" className="flex flex-wrap items-center gap-2">
               {urgentAlerts.length > 0 && (
                 <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => focusQueueSection('command-urgent-alerts')}>Urgent alerts</button>
               )}
               <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => focusQueueSection('command-post-checks')}>Post-check follow-up</button>
               <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => focusQueueSection('command-shift-relief')}>Shift relief</button>
+              {canReviewApprovals && onNavigate && (
+                <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => onNavigate('approvals')}>Approvals</button>
+              )}
+              {canViewAudit && onNavigate && (
+                <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => onNavigate('audit')}>Activity history</button>
+              )}
             </nav>
           )}
           <AttentionQueue
@@ -513,7 +521,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
             </div>
           )}
           {canManageCoverage && (
-            <div className="grid items-start gap-3 xl:grid-cols-2">
+            <div className="grid items-start gap-3 md:grid-cols-2">
               <div id="command-post-checks" tabIndex={-1} className="scroll-mt-4">
                 <PostCheckOperations followUpOnly />
               </div>
@@ -533,12 +541,13 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
           vehiclesDeployed={missionCountKnown ? summary.activeArmoredCarTrips : null}
         />
 
-      <section className="animate-section-enter soc-surface p-4 md:p-5" aria-labelledby="command-center-title">
+      <section className="animate-section-enter command-panel soc-panel-pad" aria-labelledby="command-center-title">
         <SectionHeader
+          id="command-center-title"
           title="Operational status"
-          subtitle="Current system condition, incidents, and the actions available to command staff."
+          subtitle="Service health and current field conditions."
           actions={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge label={`System ${systemStatus}`} tone={systemHealthState === 'operational' ? 'success' : 'warning'} />
               <StatusBadge label={`Threat ${threatLevel}`} tone={threatLevel === 'High' ? 'danger' : threatLevel === 'Low' ? 'success' : 'warning'} />
             </div>
@@ -622,10 +631,8 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
         subtitle="Shift execution, deployment coverage, and staffing follow-up for the current day"
         icon={<TimerReset className="h-4 w-4" aria-hidden="true" />}
       >
-        <div className="mb-6">
-          <GuardDeploymentOverview shifts={displayShifts} />
-        </div>
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <GuardDeploymentOverview shifts={displayShifts} />
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
           <TodaysShiftOperations
             shifts={displayShifts}
             loading={shiftsState.loading}
@@ -653,7 +660,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
 
       <SectionPanel
         title="Detailed Monitoring"
-        subtitle="Live incident feed, severity monitoring, and potential issues that may require attention"
+        subtitle="Incident history, severity breakdown, and risk alerts."
         icon={<Siren className="h-4 w-4" aria-hidden="true" />}
       >
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -683,7 +690,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
               error={predictiveAlertsState.error}
               lastUpdated={predictiveAlertsState.lastUpdated || staleNote}
               title="Operational Risk Alerts"
-              subtitle="Potential issues that may require attention"
             />
           </div>
         </div>
@@ -693,6 +699,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
         title="Asset Monitoring"
         subtitle="Maintenance outlook and firearm readiness across active operations"
         icon={<ShieldAlert className="h-4 w-4" aria-hidden="true" />}
+        collapsible
       >
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
           <VehicleMaintenancePredictionPanel

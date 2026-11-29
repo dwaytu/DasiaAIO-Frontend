@@ -54,28 +54,24 @@ const getSystemTheme = (): Theme => {
   return mediaQuery.matches ? 'dark' : 'light';
 };
 
+function readThemePreference(storageKey: string): Theme | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const savedTheme = localStorage.getItem(storageKey);
+    return savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : null;
+  } catch {
+    return null;
+  }
+}
+
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   children,
   defaultTheme,
   storageKey = 'sentinel-theme',
 }) => {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    if (typeof window === 'undefined') {
-      return defaultTheme || 'dark';
-    }
-
-    try {
-      const savedTheme = localStorage.getItem(storageKey) as Theme | null;
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        return savedTheme;
-      }
-    } catch (error) {
-      console.error('Failed to load theme from localStorage:', error);
-    }
-
-    return defaultTheme || getSystemTheme();
-  });
-  const [isLoading] = useState(false);
+  const [preference, setPreference] = useState<Theme | null>(() => readThemePreference(storageKey));
+  const [systemTheme, setSystemTheme] = useState(getSystemTheme);
+  const theme = preference ?? defaultTheme ?? systemTheme;
 
   /**
    * Apply theme to document root
@@ -95,10 +91,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     // Update meta theme-color for mobile browsers
     const metaThemeColor = document.querySelector('meta[name="theme-color"]');
     if (metaThemeColor) {
-      metaThemeColor.setAttribute(
-        'content',
-        theme === 'dark' ? '#0b1220' : '#f8fafc'
-      );
+      const background = getComputedStyle(root).getPropertyValue('--color-background').trim();
+      metaThemeColor.setAttribute('content', background || (theme === 'dark' ? '#0b1220' : '#f8fafc'));
     }
   }, [theme]);
 
@@ -108,28 +102,25 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
    * (only if they haven't manually set a preference)
    */
   useEffect(() => {
-    const savedTheme = localStorage.getItem(storageKey);
-    
-    // Only listen to system changes if user hasn't manually set a theme
-    if (savedTheme) return;
+    if (preference || defaultTheme) return;
 
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     
     const handleChange = (e: MediaQueryListEvent) => {
-      setThemeState(e.matches ? 'dark' : 'light');
+      setSystemTheme(e.matches ? 'dark' : 'light');
     };
 
     mediaQuery.addEventListener('change', handleChange);
     
     return () => mediaQuery.removeEventListener('change', handleChange);
-  }, [storageKey]);
+  }, [defaultTheme, preference]);
 
   /**
    * Set theme and persist to localStorage
    */
   const setTheme = (newTheme: Theme) => {
+    setPreference(newTheme);
     try {
-      setThemeState(newTheme);
       localStorage.setItem(storageKey, newTheme);
     } catch (error) {
       console.error('Failed to save theme to localStorage:', error);
@@ -147,7 +138,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     theme,
     toggleTheme,
     setTheme,
-    isLoading,
+    isLoading: false,
   };
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

@@ -53,12 +53,11 @@ export default function ToastContainer({ inline = false }: { inline?: boolean })
           <div
             key={toast.id}
             role={isAssertive ? 'alert' : 'status'}
-            aria-live={isAssertive ? 'assertive' : 'polite'}
-            className={`soc-toast pointer-events-auto relative flex w-full min-w-0 max-w-[24rem] items-start gap-3 overflow-hidden border px-3 py-3 pr-12 text-text-primary shadow-lg animate-notification-enter ${BG[toast.type]} ${BORDER[toast.type]}`}
+            className={`soc-toast pointer-events-auto relative flex w-full min-w-0 max-w-[24rem] items-start gap-3 overflow-hidden rounded-lg border px-3 py-3 pr-12 text-text-primary shadow-lg animate-notification-enter ${BG[toast.type]} ${BORDER[toast.type]}`}
           >
             <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${ICON_COLOR[toast.type]}`} aria-hidden="true" />
 
-            <p className={`flex-1 text-sm leading-snug ${inline ? 'max-h-16 overflow-y-auto' : ''}`}>{toast.message}</p>
+            <p className={`min-w-0 flex-1 wrap-anywhere text-sm leading-snug ${inline ? 'max-h-16 overflow-y-auto' : ''}`}>{toast.message}</p>
 
             <button
               type="button"

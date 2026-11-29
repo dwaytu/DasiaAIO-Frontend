@@ -124,7 +124,7 @@ test('analytics print view keeps report content compact and readable', async ({ 
   })
 
   await page.goto('/analytics')
-  await expect(page.getByRole('heading', { name: 'Analytics overview' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Operational snapshot' })).toBeVisible()
 
   await page.emulateMedia({ media: 'print' })
 

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 test.use({ serviceWorkers: 'block' })
 
-test('offline SOS confirms the saved alert before a service worker is available', async ({ page }) => {
+test('offline SOS confirms the save and leaves emergency controls reachable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 720 })
   await page.context().grantPermissions(['geolocation'])
   await page.context().setGeolocation({ latitude: 7.447, longitude: 125.809, accuracy: 10 })
@@ -11,9 +11,31 @@ test('offline SOS confirms the saved alert before a service worker is available'
       ? route.abort('internetdisconnected')
       : route.fulfill({ json: [] }))
   })
+  await expect(page.getByRole('region', { name: 'Guard mission workspace' })).toBeVisible()
   await page.context().setOffline(true)
-  await page.getByRole('button', { name: /Emergency SOS/i }).click({ delay: 1300 })
-  await expect(page.getByRole('status').filter({ hasText: 'SOS waiting to send' })).toBeVisible()
+  await expect(page.getByText('No connection', { exact: true })).toBeVisible()
+  const sos = page.getByRole('button', { name: /Emergency SOS/i })
+  await sos.click({ delay: 1300 })
+  const receipt = page.getByRole('status').filter({ hasText: 'SOS waiting to send' })
+  await expect(receipt).toBeVisible()
+  const contacts = page.getByRole('navigation', { name: 'Emergency contacts' }).getByRole('link')
+  await expect(contacts).not.toHaveCount(0)
+
+  for (const control of [sos, ...await contacts.all()]) {
+    const target = await control.evaluate((element) => {
+      const { left, top, width, height } = element.getBoundingClientRect()
+      return {
+        height,
+        width,
+        reachable: element.contains(document.elementFromPoint(left + width / 2, top + height / 2)),
+      }
+    })
+    expect(target.reachable).toBe(true)
+    expect(target.width).toBeGreaterThanOrEqual(44)
+    expect(target.height).toBeGreaterThanOrEqual(44)
+  }
+
+  await expect(receipt).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('sos-saved-offline.png') })
 })
 
@@ -251,6 +273,22 @@ test('guard can open the shift-swap alias without gaining access to privileged r
   await page.goto('/mdr-import')
   await expect(page).toHaveURL(/\/overview$/)
 })
+
+for (const { role, paths } of [
+  { role: 'supervisor', paths: ['/approvals', '/mdr-import', '/mdr-import/fixture-batch'] },
+  { role: 'admin', paths: ['/audit', '/feedback-dashboard'] },
+] as const) {
+  test(`${role} cannot open routes reserved for higher roles`, async ({ page }) => {
+    await openWorkspace(page, role, paths[0])
+    const denied = page.getByRole('heading', { name: 'Access Denied' })
+    await expect(denied).toBeVisible()
+
+    for (const path of paths.slice(1)) {
+      await page.goto(path)
+      await expect(denied).toBeVisible()
+    }
+  })
+}
 
 test('approval queue distinguishes failed, empty and actionable mobile records', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })

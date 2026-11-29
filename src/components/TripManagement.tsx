@@ -7,6 +7,8 @@ import { MANILA_TIME_ZONE } from '../utils/scheduleDateTime'
 import EmptyState from './shared/EmptyState'
 import SentinelModal from './shared/SentinelModal'
 import LoadingSkeleton from './shared/LoadingSkeleton'
+import CompactRecord from './shared/CompactRecord'
+import StatusBadge from './dashboard/ui/StatusBadge'
 
 function formatTripDateTime(value?: string) {
   return value ? new Date(value).toLocaleString('en-PH', {
@@ -128,18 +130,18 @@ const TripManagement: FC = () => {
     if (isTripInProgress(trip.status)) void updateTripStatus(trip.id, 'completed', trip.status)
   }
 
-  const getStatusColor = (status?: string) => {
+  const getStatusTone = (status?: string) => {
     switch (status) {
       case 'completed':
-        return 'soc-status-success'
+        return 'success'
       case 'in_progress':
       case 'in_transit':
       case 'active':
-        return 'soc-status-info'
+        return 'mission'
       case 'scheduled':
-        return 'soc-status-warning'
+        return 'warning'
       default:
-        return 'bg-surface-hover text-text-primary'
+        return 'default'
     }
   }
 
@@ -155,11 +157,7 @@ const TripManagement: FC = () => {
     </div>
   )
 
-  const tripStatus = (status?: string) => (
-    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${getStatusColor(status)}`}>
-      {status?.replace(/_/g, ' ') || 'unknown'}
-    </span>
-  )
+  const tripStatus = (status?: string) => <StatusBadge label={status?.replace(/_/g, ' ') || 'Status unavailable'} tone={getStatusTone(status)} />
 
   return (
     <div className="space-y-6">
@@ -188,30 +186,29 @@ const TripManagement: FC = () => {
           <>
           <ul className="space-y-2 lg:hidden">
             {trips.map((trip) => (
-              <li key={trip.id} className="space-y-3 rounded-lg border border-border p-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="min-w-0 break-words font-semibold text-text-primary">{trip.destination || 'Destination not recorded'}</h3>
-                  {tripStatus(trip.status)}
-                </div>
-                <dl className="grid grid-cols-2 gap-2 text-sm text-text-secondary">
-                  <div className="min-w-0"><dt>Vehicle</dt><dd className="break-words text-text-primary">{trip.vehicle_model || 'N/A'}{trip.vehicle_plate && ` · ${trip.vehicle_plate}`}</dd></div>
-                  <div className="min-w-0"><dt>Driver</dt><dd className="break-words text-text-primary">{trip.driver_name || 'N/A'}</dd></div>
-                  <div className="col-span-2"><dt>Start time (Manila)</dt><dd className="tabular-nums text-text-primary">{formatTripDateTime(trip.start_time)}</dd></div>
-                </dl>
-                {tripActions(trip)}
-              </li>
+              <CompactRecord key={trip.id}
+                title={trip.destination || 'Destination not recorded'}
+                status={tripStatus(trip.status)}
+                fields={[
+                  { label: 'Start time (Manila)', value: <span className="tabular-nums">{formatTripDateTime(trip.start_time)}</span> },
+                  { label: 'Vehicle', value: [trip.vehicle_model, trip.vehicle_plate].filter(Boolean).join(' · ') || 'Not recorded' },
+                  { label: 'Driver', value: [trip.driver_name, trip.driver_phone].filter(Boolean).join(' · ') || 'Not recorded' },
+                ]}
+                actions={tripActions(trip)}
+              />
             ))}
           </ul>
           <div className="hidden overflow-x-auto lg:block">
-            <table className="w-full border-collapse min-w-full">
+            <table className="soc-register-table">
+              <caption className="sr-only">Active trips</caption>
               <thead className="thead-glass">
                 <tr>
-                  <th className="px-4 py-3 text-left font-semibold text-text-primary border-b-2 border-border text-sm uppercase tracking-wider">Destination</th>
-                  <th className="px-4 py-3 text-left font-semibold text-text-primary border-b-2 border-border text-sm uppercase tracking-wider">Vehicle</th>
-                  <th className="px-4 py-3 text-left font-semibold text-text-primary border-b-2 border-border text-sm uppercase tracking-wider">Driver</th>
-                  <th className="px-4 py-3 text-left font-semibold text-text-primary border-b-2 border-border text-sm uppercase tracking-wider">Start Time (Manila)</th>
-                  <th className="px-4 py-3 text-left font-semibold text-text-primary border-b-2 border-border text-sm uppercase tracking-wider">Status</th>
-                  <th className="px-4 py-3 text-left font-semibold text-text-primary border-b-2 border-border text-sm uppercase tracking-wider">Actions</th>
+                  <th scope="col">Destination</th>
+                  <th scope="col">Vehicle</th>
+                  <th scope="col">Driver</th>
+                  <th scope="col">Start time (Manila)</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>

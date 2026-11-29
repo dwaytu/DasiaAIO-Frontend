@@ -1,5 +1,5 @@
 import { FC, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ClipboardList, LifeBuoy, MapPinned, PackageCheck, Target, type LucideIcon } from 'lucide-react'
+import { ClipboardList, LifeBuoy, MapPin, MapPinned, PackageCheck, Target, type LucideIcon } from 'lucide-react'
 import { API_BASE_URL, detectRuntimePlatform, isAllocationPresentationEnabled } from '../../config'
 import { EMERGENCY_CONTACTS, phoneToTelHref } from '../../constants/emergencyContacts'
 import type { User as AppUser } from '../../context/AuthContext'
@@ -26,6 +26,7 @@ import DashboardCard from '../dashboard/ui/DashboardCard'
 import { GuardInboxPanel } from '../inbox/GuardInboxPanel'
 import ProfileModalContent from '../profile/ProfileModalContent'
 import HeaderGlobalActions from '../shared/HeaderGlobalActions'
+import LoadingSkeleton from '../shared/LoadingSkeleton'
 import OffDutyPanel from './OffDutyPanel'
 import GuardPostChecks from './GuardPostChecks'
 import GuardShiftRelief from './GuardShiftRelief'
@@ -994,9 +995,9 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
     <div className="guard-workspace relative grid h-full w-full grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-background font-sans">
       {!workspaceOverlayOpen && <a href="#maincontent" className="skip-link">Skip to main content</a>}
 
-      <header ref={workspaceHeaderRef} className="sticky top-0 z-(--z-header) shrink-0 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
+      <header ref={workspaceHeaderRef} className="guard-mission-header sticky top-0 z-(--z-header) shrink-0 border-b border-border bg-surface/95 px-4 backdrop-blur">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className="guard-mission-identity min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Field Operations</p>
             <p className="truncate text-lg font-bold text-text-primary">{user.fullName || user.full_name || user.username}</p>
           </div>
@@ -1076,35 +1077,34 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
           ) : null}
 
           {isInitialLoading ? (
-            <div className="space-y-3" aria-live="polite">
-              <div className="h-28 animate-pulse rounded bg-surface-elevated" />
-              <div className="h-24 animate-pulse rounded bg-surface-elevated" />
-              <div className="h-24 animate-pulse rounded bg-surface-elevated" />
-            </div>
+            <LoadingSkeleton variant="card" count={2} />
           ) : null}
 
           <section
             aria-label={isMissionReady ? 'Current duty status' : undefined}
-            className={isMissionReady ? `command-panel space-y-2 p-3 sm:p-4 ${dutyStatusConfig.bannerClass}` : 'contents'}
+            className={isMissionReady ? `guard-duty-panel command-panel space-y-2 p-3 sm:p-4 ${dutyStatusConfig.bannerClass}` : 'contents'}
           >
             {isMissionReady && (
               <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-text-tertiary">Mission</h2>
+                  <h1 className="soc-label">Mission</h1>
                   <span className={`mt-0.5 inline-flex items-center gap-2 text-xl font-bold leading-tight ${dutyStatusConfig.textClass}`}>
-                    {currentShiftCheckedIn ? <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-success" aria-hidden="true" /> : null}
+                    {currentShiftCheckedIn ? <span className="h-2.5 w-2.5 rounded-full bg-success" aria-hidden="true" /> : null}
                     {dutyStatusConfig.label}
                   </span>
                   {currentShift ? (
-                    <div className="mt-1 space-y-0.5">
-                      <p className={`text-lg font-bold ${dutyStatusConfig.textClass}`}>{missionLocation}</p>
-                      <p className={`text-sm font-medium tabular-nums ${dutyStatusConfig.textClass}`}>{missionShiftTime}</p>
+                    <div className="guard-duty-assignment mt-1 space-y-0.5">
+                      <p className="flex items-start gap-2 text-lg font-bold wrap-anywhere text-text-primary">
+                        <MapPin className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{missionLocation}</span>
+                      </p>
+                      <p className="text-sm font-medium tabular-nums text-text-secondary">{missionShiftTime}</p>
                       {currentShiftCheckedIn ? (
                         <p className={`text-sm font-semibold ${dutyStatusConfig.textClass}`}>Elapsed: {missionElapsed}</p>
                       ) : null}
                     </div>
                   ) : (
-                    <p className={`mt-2 text-sm ${dutyStatusConfig.textClass}`}>No shift assigned. Stand by or contact your supervisor.</p>
+                    <p className="mt-2 text-sm text-text-secondary">No shift assigned. Stand by or contact your supervisor.</p>
                   )}
                 </div>
                 {currentShift ? (
@@ -1422,7 +1422,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                       aria-current={isActive ? 'page' : undefined}
                     >
                       <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 max-w-full text-center text-[9px] leading-tight sm:text-xs">{item.label}</span>
+                      <span className="min-w-0 max-w-full text-center text-[10px] leading-tight sm:text-xs">{item.label}</span>
                     </button>
                   </li>
                 )
@@ -1501,7 +1501,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                 ref={incidentDescriptionRef}
                 value={incidentForm.description}
                 onChange={(event) => setIncidentForm((previous) => ({ ...previous, description: event.target.value }))}
-                className="min-h-32 w-full rounded border border-border bg-background px-3 py-2 text-text-primary"
+                className="soc-field min-h-32"
                 placeholder="Describe the situation"
                 required
               />
@@ -1534,7 +1534,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
               </fieldset>
 
               <p className="flex items-center gap-1 text-xs text-text-secondary" aria-live="polite">
-                <span aria-hidden="true">{"\uD83D\uDCCD"}</span>
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {lastKnownLocation
                   ? `Location: ${lastKnownLocation.latitude.toFixed(4)}, ${lastKnownLocation.longitude.toFixed(4)} \u2713`
                   : 'Getting your location\u2026'}

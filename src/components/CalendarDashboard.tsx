@@ -541,6 +541,8 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
     () => selectedDateEvents.filter((event) => getOperationalState(event, todayKey) === 'attention').length,
     [selectedDateEvents, todayKey],
   )
+  const listIsFiltered = filterType !== 'all' || listFilter !== 'all'
+  const agendaIsFiltered = filterType !== 'all' || agendaStateFilter !== 'all'
 
   const getDateKey = (day: number) =>
     `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
@@ -615,7 +617,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
               status={!loading && !error ? <StatusBadge label={`${selectedDateAttentionCount} need attention`} tone={selectedDateAttentionCount > 0 ? 'danger' : 'default'} /> : undefined}
               actions={
                 <>
-                  <LiveFreshnessPill updatedAt={lastRefreshAt} label="Calendar feed" />
+                  {!error && <LiveFreshnessPill updatedAt={lastRefreshAt} label="Calendar feed" />}
                   <button
                     onClick={() => {
                       void fetchAllEvents()
@@ -623,7 +625,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                     className="soc-btn-secondary self-start sm:self-auto"
                     disabled={loading}
                   >
-                    Refresh
+                    {error ? 'Retry calendar' : 'Refresh'}
                   </button>
                 </>
               }
@@ -655,23 +657,21 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
             </section>
           )}
 
-          {/* Legend */}
-          <div className="mb-5 space-y-3">
-            <div className="inline-flex gap-1 rounded-md border border-border bg-surface p-1" role="group" aria-label="Calendar view">
-              <button type="button" aria-pressed={viewMode === 'calendar'} onClick={() => setViewMode('calendar')} className={viewMode === 'calendar' ? 'soc-btn soc-btn-primary min-h-10 px-3 text-xs' : 'soc-btn soc-btn-neutral min-h-10 px-3 text-xs'}>Calendar</button>
-              <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} className={viewMode === 'list' ? 'soc-btn soc-btn-primary min-h-10 px-3 text-xs' : 'soc-btn soc-btn-neutral min-h-10 px-3 text-xs'}>List</button>
-            </div>
-            <div className="flex items-center justify-between gap-2 md:hidden">
+          <div className="command-panel soc-panel-pad mb-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex gap-1 rounded-md border border-border bg-surface p-1" role="group" aria-label="Calendar view">
+                <button type="button" aria-pressed={viewMode === 'calendar'} onClick={() => setViewMode('calendar')} className={viewMode === 'calendar' ? 'soc-btn soc-btn-primary min-h-11 px-3 text-xs' : 'soc-btn soc-btn-neutral min-h-11 px-3 text-xs'}>Calendar</button>
+                <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} className={viewMode === 'list' ? 'soc-btn soc-btn-primary min-h-11 px-3 text-xs' : 'soc-btn soc-btn-neutral min-h-11 px-3 text-xs'}>List</button>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen((prev) => !prev)}
                 aria-expanded={mobileFiltersOpen}
                 aria-controls="calendar-filter-legend"
-                className="soc-btn-neutral text-xs"
+                className="soc-btn-neutral text-xs md:hidden"
               >
                 {mobileFiltersOpen ? 'Hide filters' : 'Show filters'}
               </button>
-              <StatusBadge label={`Attention ${selectedDateAttentionCount}`} tone={selectedDateAttentionCount > 0 ? 'danger' : 'success'} />
             </div>
 
             <div
@@ -687,7 +687,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                       key={key}
                       onClick={() => setFilterType(f => f === key ? 'all' : key)}
                       aria-pressed={isActive}
-                      className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                      className={`flex min-h-11 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
                         isActive
                           ? `${c.bg} ${c.border} ${c.text}`
                           : 'bg-surface border-border text-text-secondary'
@@ -717,15 +717,16 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
           </div>
 
           {viewMode === 'list' ? (
-            <section className="soc-surface p-4 md:p-6" aria-live="polite" aria-label="Schedule list">
+            <section className="soc-surface p-4 md:p-6" aria-labelledby="calendar-list-title">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-bold text-text-primary">Schedule list</h2>
-                  <p className="mt-1 text-sm text-text-secondary">{listEvents.length} matching scheduled item{listEvents.length === 1 ? '' : 's'}.</p>
+                  <h2 id="calendar-list-title" className="soc-section-title">Schedule list</h2>
+                  {!loading && !error && <p className="mt-1 text-sm text-text-secondary" role="status">{listEvents.length} matching scheduled item{listEvents.length === 1 ? '' : 's'}.</p>}
                 </div>
                 {listFilter !== 'all' ? <button type="button" className="soc-btn soc-btn-neutral min-h-10 px-3 text-xs" onClick={() => setListFilter('all')}>Show all scheduled items</button> : null}
               </div>
-              <div className="mt-5 space-y-6">
+              {loading && listEvents.length === 0 && <div className="mt-4"><LoadingSkeleton variant="table" /></div>}
+              {listEvents.length > 0 && <div className="mt-4 space-y-5">
                 {Object.entries(listEventsByDate).map(([date, dayEvents]) => (
                   <section key={date} aria-labelledby={`schedule-date-${date}`}>
                     <h3 id={`schedule-date-${date}`} className="border-b border-border-subtle pb-2 text-sm font-semibold text-text-primary">{formatDate(date)}</h3>
@@ -738,18 +739,18 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                           <article key={event.id} className={`rounded-lg border bg-surface p-4 ${isOverlapping ? 'border-warning-border' : 'border-border-subtle'}`}>
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                               <div className="min-w-0">
-                                <p className="font-semibold text-text-primary">{event.title}</p>
-                                <p className="mt-1 break-words text-sm text-text-secondary">
+                                <p className="text-sm font-semibold tabular-nums text-text-primary">
                                   {shift ? formatShiftTimeRange(shift) : `${formatTime(event.startTime)}`}
                                 </p>
-                                {shift ? <p className="mt-1 break-words text-sm text-text-secondary">{shift.guardName || 'Unassigned'} · {shift.clientSite}</p> : null}
+                                <p className="mt-1 wrap-anywhere text-sm text-text-secondary">{event.title}</p>
+                                {shift && (isAdmin || shift.guardName) ? <p className="mt-1 wrap-anywhere text-sm text-text-secondary">{shift.guardName || 'Unassigned'}</p> : null}
                               </div>
                               <div className="flex flex-wrap gap-2">
                                 {shift && isOvernightShift(shift) ? <StatusBadge label="Overnight shift" tone="warning" /> : null}
                                 {isOverlapping ? <StatusBadge label="Overlapping shifts" tone="warning" /> : null}
                                 {shift && !shift.guardId && !shift.guardName ? <StatusBadge label="Unassigned" tone="danger" /> : null}
                                 <StatusBadge label={TYPE_LABELS[event.type]} tone="analytics" />
-                                <button type="button" className="soc-btn soc-btn-neutral min-h-10 px-3 text-xs" onClick={(click) => { setSelectedDate(event.date); openEventDetails(event, click.currentTarget) }}>View shift</button>
+                                <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs" onClick={(click) => { setSelectedDate(event.date); openEventDetails(event, click.currentTarget) }}>{isShift ? 'View shift' : 'View event'}</button>
                                 {shift && !shift.guardId && !shift.guardName && isAdmin ? <button type="button" className="soc-btn soc-btn-primary min-h-10 px-3 text-xs" onClick={() => onViewChange?.('schedule')}>Assign guard</button> : null}
                               </div>
                             </div>
@@ -759,8 +760,8 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                     </div>
                   </section>
                 ))}
-              </div>
-              {!loading && listEvents.length === 0 ? <div className="mt-4"><EmptyState icon={Calendar} title="No scheduled items" subtitle="Try another event filter." /></div> : null}
+              </div>}
+              {!loading && !error && listEvents.length === 0 ? <div className="mt-4"><EmptyState icon={Calendar} title={listIsFiltered ? 'No scheduled items match these filters' : 'No scheduled items'} subtitle={listIsFiltered ? 'Try another event filter.' : 'Assignments will appear here when scheduled.'} /></div> : null}
             </section>
           ) : <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-4">
             {/* Keep the seven-day month grid wide enough to read at desktop resolutions. */}
@@ -806,6 +807,14 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                       <button
                         key={dateKey}
                         onClick={() => setSelectedDate(dateKey)}
+                        aria-current={isToday ? 'date' : undefined}
+                        aria-pressed={isSelected}
+                        aria-label={[
+                          formatDate(dateKey),
+                          `${dayEvents.length} scheduled`,
+                          ...(dayHasAttention ? ['needs attention'] : []),
+                          ...dayEvents.slice(0, 2).map((event) => event.title),
+                        ].join(', ')}
                         className={`relative flex min-h-[7rem] flex-col justify-between rounded-lg border border-border-subtle bg-surface p-2 text-left transition-colors hover:border-info-border hover:bg-surface-hover/30
                           ${isToday
                             ? 'border-info-border bg-info-bg shadow-sm'
@@ -875,9 +884,9 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
               <div className="flex flex-1 flex-col overflow-hidden" role="region" aria-labelledby="selected-date-agenda-heading">
                 <div className="px-6 py-4 bg-gradient-to-r from-(--color-surface) to-(--color-surface-elevated) border-b border-border-subtle">
                   <h3 id="selected-date-agenda-heading" className="text-text-primary font-bold text-lg">{formatDate(selectedDate)}</h3>
-                  <p className="text-text-secondary text-sm mt-1">{selectedDateEvents.length} event{selectedDateEvents.length !== 1 ? 's' : ''} scheduled</p>
+                  {!loading && !error && <p className="text-text-secondary text-sm mt-1">{selectedDateEvents.length} event{selectedDateEvents.length !== 1 ? 's' : ''} scheduled</p>}
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <StatusBadge label={`Attention ${selectedDateAttentionCount}`} tone={selectedDateAttentionCount > 0 ? 'danger' : 'success'} />
+                    {!loading && !error && <StatusBadge label={`Attention ${selectedDateAttentionCount}`} tone={selectedDateAttentionCount > 0 ? 'danger' : 'default'} />}
                     <StatusBadge label={`Filter ${filterType === 'all' ? 'All Types' : TYPE_LABELS[filterType]}`} tone="analytics" />
                   </div>
                   <label className="mt-3 block text-xs font-semibold text-text-secondary" htmlFor="agenda-state-filter">Event status</label>
@@ -890,8 +899,8 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                   </select>
                 </div>
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                  {agendaEvents.length === 0 ? (
-                    <EmptyState icon={Calendar} title="No matching events" subtitle="Choose another status or date." />
+                  {loading && agendaEvents.length === 0 ? <LoadingSkeleton variant="table" /> : agendaEvents.length === 0 ? (
+                    !error && <EmptyState icon={Calendar} title={agendaIsFiltered ? 'No matching events' : 'No events on this date'} subtitle={agendaIsFiltered ? 'Choose another status or date.' : 'Choose another date to see the agenda.'} />
                   ) : (
                     agendaEvents.slice((safeAgendaPage - 1) * AGENDA_PAGE_SIZE, safeAgendaPage * AGENDA_PAGE_SIZE).map(ev => {
                       const c = EVENT_COLORS[ev.type]
@@ -907,7 +916,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                           <div className="flex items-start gap-3">
                             <span className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${c.dot}`} />
                             <div className="min-w-0 flex-1">
-                              <div className={`font-bold text-sm truncate ${c.text}`}>{ev.title}</div>
+                              <div className={`font-bold text-sm wrap-anywhere ${c.text}`}>{ev.title}</div>
                               <div className="flex items-center gap-3 mt-2 flex-wrap">
                                 <div className="text-text-secondary text-xs font-medium">{formatTime(ev.startTime)}</div>
                                 <div className="text-text-tertiary text-xs uppercase tracking-wide font-semibold">

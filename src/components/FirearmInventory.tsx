@@ -237,14 +237,17 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
                 </div>
               ) : null}
 
-              <form onSubmit={applySearch} className="mt-4 grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,0.5fr)_auto]" role="search">
+              <form onSubmit={applySearch} className="mt-4 grid grid-cols-1 items-end gap-2 border-b border-border-subtle pb-4 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,0.5fr)_auto]" role="search">
                 <label>
-                  <span className="sr-only">Search firearm inventory</span>
+                  <span className="soc-form-label">Search firearm inventory</span>
                   <input type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="soc-form-control w-full" placeholder="Serial, manufacturer, or model" />
                 </label>
-                <select value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setCurrentPage(1) }} className="soc-form-control" aria-label="Filter firearm inventory state">
-                  <option value="">All inventory</option><option value="available">Available</option><option value="active_custody">Active custody</option><option value="custody_review">Custody review</option><option value="maintenance">Maintenance</option>
-                </select>
+                <label>
+                  <span className="soc-form-label">Filter firearm inventory state</span>
+                  <select value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setCurrentPage(1) }} className="soc-field">
+                    <option value="">All inventory</option><option value="available">Available</option><option value="active_custody">Active custody</option><option value="custody_review">Custody review</option><option value="maintenance">Maintenance</option>
+                  </select>
+                </label>
                 <div className="flex flex-wrap gap-2">
                   <button type="submit" className="soc-btn-primary">Search</button>
                   <button type="button" onClick={clearFilters} className="soc-btn-neutral">Clear</button>
@@ -269,9 +272,9 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
                   ))}
                 </ul>
                 <div className="mt-4 hidden overflow-x-auto xl:block">
-                  <table className="w-full min-w-[760px] border-collapse">
+                  <table className="soc-register-table min-w-[760px]">
                     <caption className="sr-only">Registered firearms and their current operational status.</caption>
-                    <thead className="sticky top-0 z-10 h-11 border-b border-border-subtle bg-surface-elevated/60 text-xs font-semibold uppercase tracking-wider text-text-tertiary backdrop-blur-xs">
+                    <thead>
                       <tr>
                         <th scope="col" className="px-4 py-3.5 text-left">Serial Number</th>
                         <th scope="col" className="px-4 py-3.5 text-left">Model</th>

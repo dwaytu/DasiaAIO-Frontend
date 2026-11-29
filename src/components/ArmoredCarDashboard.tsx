@@ -378,7 +378,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
             <div>
               {/* Vehicle Inventory */}
               <div className="table-glass rounded p-4 md:p-6">
-                <h2 className="text-lg md:text-xl font-bold text-text-primary mb-4 md:mb-6 pb-3 border-b border-border">Vehicle Inventory</h2>
+                <h2 className="soc-section-title mb-4 border-b border-border-subtle pb-3">Vehicle inventory</h2>
                 {loading ? (
                   <LoadingSkeleton variant="table" />
                 ) : readWarning ? null : cars.length === 0 ? (
@@ -397,13 +397,14 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
                     ))}
                   </ul>
                   <div className="hidden overflow-x-auto lg:block">
-                    <table className="w-full">
-                      <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
+                    <table className="soc-register-table">
+                      <caption className="sr-only">Vehicle inventory</caption>
+                      <thead>
                         <tr>
-                          <th className="px-4 py-3.5 text-left">A/C number</th>
-                          <th className="px-4 py-3.5 text-left">Plate number</th>
-                          <th className="px-4 py-3.5 text-left">Driver</th>
-                          <th className="px-4 py-3.5 text-left">Status</th>
+                          <th scope="col">A/C number</th>
+                          <th scope="col">Plate number</th>
+                          <th scope="col">Driver</th>
+                          <th scope="col">Status</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -431,14 +432,14 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
           {/* Trips Tab */}
           {activeTab === 'trips' && (
             <div className="table-glass rounded p-4 md:p-6">
-              <h2 className="text-lg md:text-xl font-bold text-text-primary mb-4 md:mb-6 pb-3 border-b border-border">Trip History</h2>
+              <h2 className="soc-section-title mb-4 border-b border-border-subtle pb-3">Trip history</h2>
               {tripsState === 'loading' ? <LoadingSkeleton variant="table" /> : tripsState === 'unavailable' ? (
                 <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                   <p role="alert">Trip history is unavailable.</p>
                   <button type="button" className="soc-btn-secondary" onClick={() => void fetchTrips()}>Retry trip history</button>
                 </div>
               ) : trips.length === 0 ? (
-                <div className="text-center py-8 text-text-secondary text-sm md:text-base">No trips recorded</div>
+                <EmptyState icon={Truck} title="No trips recorded" subtitle="Vehicle trip records will appear here." />
               ) : (
                 <>
                 <ul className="space-y-2 lg:hidden" aria-label="Trip history">
@@ -452,15 +453,16 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
                   ))}
                 </ul>
                 <div className="hidden overflow-x-auto lg:block">
-                  <table className="w-full">
-                    <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
+                  <table className="soc-register-table">
+                    <caption className="sr-only">Trip history</caption>
+                    <thead>
                       <tr>
-                        <th className="px-4 py-3.5 text-left">Vehicle</th>
-                        <th className="hidden px-4 py-3.5 text-left sm:table-cell">Assigned bank</th>
-                        <th className="hidden px-4 py-3.5 text-left md:table-cell">Driver</th>
-                        <th className="hidden px-4 py-3.5 text-left lg:table-cell">Dispatch</th>
-                        <th className="hidden px-4 py-3.5 text-left lg:table-cell">Return</th>
-                        <th className="px-4 py-3.5 text-left">Status</th>
+                        <th scope="col">Vehicle</th>
+                        <th scope="col">Assigned bank</th>
+                        <th scope="col">Driver</th>
+                        <th scope="col">Dispatch</th>
+                        <th scope="col">Return</th>
+                        <th scope="col">Status</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -470,7 +472,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
                         <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary sm:table-cell">{trip.client_site_name || 'Not recorded'}</td>
                         <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary md:table-cell">{trip.driver_name || 'Not recorded'}</td>
                         <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary lg:table-cell">{trip.start_time ? new Date(trip.start_time).toLocaleString() : 'Not recorded'}</td>
-                        <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary lg:table-cell">{trip.end_time ? new Date(trip.end_time).toLocaleString() : 'In transit'}</td>
+                        <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary lg:table-cell">{trip.end_time ? new Date(trip.end_time).toLocaleString() : 'Not recorded'}</td>
                         <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
                           {recordStatus(trip.status)}
                           </td>

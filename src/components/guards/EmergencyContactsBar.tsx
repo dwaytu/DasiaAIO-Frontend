@@ -6,18 +6,19 @@ const EmergencyContactsBar: FC = () => {
   const [expanded, setExpanded] = useState(true)
 
   return (
-    <nav aria-label="Emergency contacts" className="min-w-0 rounded-md border border-border bg-surface-elevated px-2">
+    <nav aria-label="Emergency contacts" className="guard-contact-panel min-w-0 rounded-md border border-border bg-surface-elevated px-2">
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
         aria-expanded={expanded}
-        className="flex min-h-11 w-full items-center justify-between text-xs font-semibold text-text-secondary"
+        aria-label="Emergency Contacts"
+        className="guard-contact-toggle flex min-h-11 w-full items-center justify-between text-xs font-semibold text-text-secondary"
       >
         <span className="inline-flex items-center gap-2">
           <Phone className="h-4 w-4" aria-hidden="true" />
-          Emergency Contacts
+          <span className="guard-contact-title">Emergency Contacts</span>
         </span>
-        <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+        <ChevronDown className={`guard-contact-chevron h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
 
       {expanded ? (

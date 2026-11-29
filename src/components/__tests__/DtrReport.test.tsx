@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DtrReport, { getDtrReportingPeriod } from '../DtrReport'
+import { fetchJsonOrThrow } from '../../utils/api'
 
 jest.mock('../../config', () => ({
   API_BASE_URL: 'http://localhost:5000',
@@ -72,5 +73,17 @@ describe('DtrReport printing', () => {
   it('keeps the reporting period distinct from record pagination', () => {
     expect(getDtrReportingPeriod({ from: '2026-09-01', to: '2026-09-30' }, [])).toMatch(/Sep.*2026.*to.*Sep.*2026/i)
     expect(getDtrReportingPeriod({ from: '', to: '' }, [{ scheduledStart: '2026-09-17T02:45:00.000Z' } as any])).toMatch(/Sep.*17.*2026/i)
+    expect(getDtrReportingPeriod({ from: '', to: '' }, [{ scheduledStart: '2026-09-17T19:45:00.000Z' } as any])).toMatch(/Sep.*18.*2026/i)
+  })
+
+  it('keeps report controls available when the server returns an invalid report', async () => {
+    jest.mocked(fetchJsonOrThrow).mockResolvedValueOnce([])
+    const user = userEvent.setup()
+    render(<DtrReport user={{ id: 'admin-1', email: 'admin@example.com', username: 'admin', role: 'admin' }} onLogout={jest.fn()} />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load attendance records')
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('table')).toBeInTheDocument()
   })
 })

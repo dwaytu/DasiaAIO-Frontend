@@ -1,13 +1,12 @@
 import { startTransition, useState } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
-import { LayoutDashboard, ClipboardCheck, Calendar, Bell, MoreHorizontal } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useUI } from '../../hooks/useUI'
 import { useLocationConsent } from '../../hooks/useLocationConsent'
 import { usePresenceHeartbeat } from '../../hooks/usePresenceHeartbeat'
 import { normalizeRole } from '../../types/auth'
 import { APP_VERSION } from '../../config'
-import { getMobileBottomNavViews, getSidebarNav } from '../../config/navigation'
+import { getSidebarNav } from '../../config/navigation'
 import { getLocationConsentStatus } from '../../utils/location'
 import { ROUTES, VIEW_TO_ROUTE } from '../../router/routes'
 import ToastContainer from '../shared/ToastContainer'
@@ -15,7 +14,7 @@ import GuardEmergencyDock from '../guards/GuardEmergencyDock'
 import RequiredPasswordChangeModal from '../auth/RequiredPasswordChangeModal'
 import SentinelModal from '../shared/SentinelModal'
 import ErrorBoundary from '../ErrorBoundary'
-import MobileMoreDrawer from './MobileMoreDrawer'
+import MobileBottomNavigation from './MobileBottomNavigation'
 import OperationalShell from './OperationalShell'
 
 export default function AppShell() {
@@ -148,22 +147,6 @@ export default function AppShell() {
   const showAppShellMobileNav = isElevatedRole && !isOperationalShellRoute
 
   const availableNavItems = normalizedRole ? getSidebarNav(normalizedRole) : []
-  const mobileBottomTabs = (() => {
-    const tabs = [
-      { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { key: 'approvals', label: 'Approvals', icon: ClipboardCheck },
-      { key: 'schedule', label: 'Schedule', icon: Calendar },
-      { key: 'inbox', label: 'Alerts', icon: Bell },
-    ]
-
-    const visibleViews = getMobileBottomNavViews(availableNavItems)
-    return tabs.filter((tab) => visibleViews.includes(tab.key))
-  })()
-
-  const bottomTabKeys = new Set(mobileBottomTabs.map((tab) => tab.key))
-  const moreNavItems = isElevatedRole
-    ? availableNavItems.filter(item => !bottomTabKeys.has(item.view))
-    : []
 
   const handleToaAccept = async () => {
     if (!toaChecked) {
@@ -478,63 +461,15 @@ export default function AppShell() {
 
       {/* ── Mobile bottom nav (elevated roles only) ──────────────────────── */}
       {showAppShellMobileNav ? (
-        <>
-          {/* More overlay */}
-          {moreDrawerOpen ? (
-            <MobileMoreDrawer
-              id="appshell-more-drawer"
-              items={moreNavItems}
-              onNavigate={(view) => navigateWithoutFallback(VIEW_TO_ROUTE[view] || `/${view}`)}
-              onClose={() => setMoreDrawerOpen(false)}
-              restoreFallbackId="appshell-workspace"
-            />
-          ) : null}
-
-          {/* Bottom tab bar */}
-          <nav
-            aria-label="Mobile navigation"
-            className="fixed bottom-0 left-0 right-0 z-(--z-mobile-nav) border-t border-border-elevated bg-surface/95 backdrop-blur-md px-2 pb-[calc(0.25rem+env(safe-area-inset-bottom,0px))] pt-1 md:hidden"
-          >
-            <ul className="grid grid-cols-5 gap-0.5">
-              {mobileBottomTabs.map(tab => {
-                const tabRoute = VIEW_TO_ROUTE[tab.key] || `/${tab.key}`
-                const isActive = location.pathname === tabRoute
-                const Icon = tab.icon
-                return (
-                  <li key={tab.key}>
-                    <button
-                      type="button"
-                      onClick={() => navigateWithoutFallback(tabRoute)}
-                      aria-current={isActive ? 'page' : undefined}
-                      className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-semibold transition-colors ${
-                        isActive ? 'text-[var(--color-info)]' : 'text-text-secondary'
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                      {tab.label}
-                    </button>
-                  </li>
-                )
-              })}
-              {/* More tab */}
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setMoreDrawerOpen(prev => !prev)}
-                  aria-haspopup="dialog"
-                  aria-expanded={moreDrawerOpen}
-                  aria-controls="appshell-more-drawer"
-                  className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-semibold transition-colors ${
-                    moreDrawerOpen ? 'text-[var(--color-info)]' : 'text-text-secondary'
-                  }`}
-                >
-                  <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
-                  More
-                </button>
-              </li>
-            </ul>
-          </nav>
-        </>
+        <MobileBottomNavigation
+          items={availableNavItems}
+          activeView={activeView}
+          onNavigate={(view) => navigateWithoutFallback(VIEW_TO_ROUTE[view] || `/${view}`)}
+          drawerId="appshell-more-drawer"
+          drawerOpen={moreDrawerOpen}
+          onDrawerOpenChange={setMoreDrawerOpen}
+          restoreFallbackId="appshell-workspace"
+        />
       ) : null}
 
       {/* ── Toast notifications ──────────────────────────────────────────── */}

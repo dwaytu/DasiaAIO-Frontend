@@ -18,6 +18,15 @@ export interface OpsSummary {
   expiringGuardPermits: number
 }
 
+function operationalRows(response: unknown, keys: string[], label: string): { status?: unknown }[] {
+  const payload = response && typeof response === 'object' ? response as Record<string, unknown> : {}
+  const rows: unknown = Array.isArray(response) ? response : keys.map((key) => payload[key]).find(Array.isArray)
+  if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
+    throw new Error(`Unexpected response for ${label}.`)
+  }
+  return rows
+}
+
 export function useOpsSummary() {
   const { user } = useAuth()
   const viewerRole = normalizeRole(user?.role)
@@ -47,73 +56,53 @@ export function useOpsSummary() {
       }
       const headers = getAuthHeaders()
 
-      const approvalsRequest = canApproveGuards
-        ? fetchJsonOrThrow<any>(`${API_BASE_URL}/api/users/pending-approvals`, { headers, signal }, 'Failed to load approvals')
-        : Promise.resolve({ users: [] })
+      const read = (path: string, keys: string[], label: string) =>
+        fetchJsonOrThrow<unknown>(`${API_BASE_URL}/api/${path}`, { headers, signal }, `Failed to load ${label}`)
+          .then((response) => operationalRows(response, keys, label))
 
-      const [shiftsResult, approvalsResult, guardsResult, allocationsResult, overdueResult, tripsResult, vehiclesResult, permitsResult] = await Promise.allSettled([
+      const labels = ['shift coverage', 'guard approvals', 'approved guards', 'active firearm allocations',
+        'overdue firearm returns', 'active armored car trips', 'fleet maintenance', 'expiring guard permits']
+      const results = await Promise.allSettled([
         fetchTodayOpsShifts(signal),
-        approvalsRequest,
-        fetchJsonOrThrow<any>(`${API_BASE_URL}/api/guards`, { headers, signal }, 'Failed to load approved guards'),
-        fetchJsonOrThrow<any>(`${API_BASE_URL}/api/firearm-allocations/active`, { headers, signal }, 'Failed to load active allocations'),
-        fetchJsonOrThrow<any>(`${API_BASE_URL}/api/firearm-allocations/overdue`, { headers, signal }, 'Failed to load overdue allocations'),
-        fetchJsonOrThrow<any>(`${API_BASE_URL}/api/trips`, { headers, signal }, 'Failed to load trips'),
-        fetchJsonOrThrow<any>(`${API_BASE_URL}/api/armored-cars`, { headers, signal }, 'Failed to load vehicles'),
-        fetchJsonOrThrow<any>(`${API_BASE_URL}/api/guard-firearm-permits/expiring`, { headers, signal }, 'Failed to load expiring permits'),
-      ])
+        canApproveGuards ? read('users/pending-approvals', ['users'], labels[1]) : Promise.resolve([]),
+        read('guards', ['guards'], labels[2]),
+        read('firearm-allocations/active', ['allocations', 'activeAllocations'], labels[3]),
+        read('firearm-allocations/overdue', ['overdueAllocations', 'allocations'], labels[4]),
+        read('trips', ['trips'], labels[5]),
+        read('armored-cars', ['armored_cars', 'vehicles'], labels[6]),
+        read('guard-firearm-permits/expiring', ['permits'], labels[7]),
+      ] as const)
 
       if (signal?.aborted) return
 
-      const shifts = shiftsResult.status === 'fulfilled' ? shiftsResult.value : []
-      const approvals = approvalsResult.status === 'fulfilled' ? (approvalsResult.value.users || approvalsResult.value || []) : []
-      const guards = guardsResult.status === 'fulfilled'
-        ? (Array.isArray(guardsResult.value) ? guardsResult.value : guardsResult.value.guards || [])
-        : []
-      const activeAllocations = allocationsResult.status === 'fulfilled'
-        ? (allocationsResult.value.allocations || allocationsResult.value.activeAllocations || allocationsResult.value || [])
-        : []
-      const overdueAllocations = overdueResult.status === 'fulfilled'
-        ? (overdueResult.value.overdueAllocations || overdueResult.value.allocations || overdueResult.value || [])
-        : []
-      const trips = tripsResult.status === 'fulfilled' ? (tripsResult.value.trips || tripsResult.value || []) : []
-      const vehicles = vehiclesResult.status === 'fulfilled' ? (vehiclesResult.value.armored_cars || vehiclesResult.value.vehicles || vehiclesResult.value || []) : []
-      const expiringPermits = permitsResult.status === 'fulfilled' ? (permitsResult.value.permits || permitsResult.value || []) : []
-
-      const failedSources = [
-        shiftsResult.status === 'rejected' ? 'shift coverage' : null,
-        canApproveGuards && approvalsResult.status === 'rejected' ? 'guard approvals' : null,
-        guardsResult.status === 'rejected' ? 'approved guards' : null,
-        allocationsResult.status === 'rejected' ? 'active firearm allocations' : null,
-        overdueResult.status === 'rejected' ? 'overdue firearm returns' : null,
-        tripsResult.status === 'rejected' ? 'active armored car trips' : null,
-        vehiclesResult.status === 'rejected' ? 'fleet maintenance' : null,
-        permitsResult.status === 'rejected' ? 'expiring guard permits' : null,
-      ].filter((source): source is string => source !== null)
+      const [shifts, approvals, guards, activeAllocations, overdueAllocations, trips, vehicles, expiringPermits] =
+        results.map((result) => result.status === 'fulfilled' ? result.value : null)
+      const failedSources = labels.filter((_, index) => results[index].status === 'rejected')
 
       setSummary((previous) => ({
-        activeGuardsOnDuty: shiftsResult.status === 'fulfilled'
+        activeGuardsOnDuty: shifts !== null
           ? shifts.filter((shift) => shift.status === 'in_progress').length
           : previous.activeGuardsOnDuty,
-        totalApprovedGuards: guardsResult.status === 'fulfilled' ? guards.length : previous.totalApprovedGuards,
-        guardsAbsentToday: shiftsResult.status === 'fulfilled'
+        totalApprovedGuards: guards !== null ? guards.length : previous.totalApprovedGuards,
+        guardsAbsentToday: shifts !== null
           ? shifts.filter((shift) => shift.status === 'absent' || shift.status === 'no_show').length
           : previous.guardsAbsentToday,
-        pendingGuardApprovals: approvalsResult.status === 'fulfilled'
+        pendingGuardApprovals: approvals !== null
           ? approvals.length
           : previous.pendingGuardApprovals,
-        firearmsCurrentlyIssued: allocationsResult.status === 'fulfilled'
+        firearmsCurrentlyIssued: activeAllocations !== null
           ? activeAllocations.length
           : previous.firearmsCurrentlyIssued,
-        overdueFirearmReturns: overdueResult.status === 'fulfilled'
+        overdueFirearmReturns: overdueAllocations !== null
           ? overdueAllocations.length
           : previous.overdueFirearmReturns,
-        activeArmoredCarTrips: tripsResult.status === 'fulfilled'
-          ? trips.filter((trip: any) => isTripInProgress(trip.status)).length
+        activeArmoredCarTrips: trips !== null
+          ? trips.filter((trip) => isTripInProgress(typeof trip.status === 'string' ? trip.status : undefined)).length
           : previous.activeArmoredCarTrips,
-        vehiclesInMaintenance: vehiclesResult.status === 'fulfilled'
-          ? vehicles.filter((vehicle: any) => vehicle.status === 'maintenance').length
+        vehiclesInMaintenance: vehicles !== null
+          ? vehicles.filter((vehicle) => vehicle.status === 'maintenance').length
           : previous.vehiclesInMaintenance,
-        expiringGuardPermits: permitsResult.status === 'fulfilled'
+        expiringGuardPermits: expiringPermits !== null
           ? expiringPermits.length
           : previous.expiringGuardPermits,
       }))
@@ -124,7 +113,7 @@ export function useOpsSummary() {
         : '')
       const checkedAt = Date.now()
       setLastUpdated(new Date(checkedAt).toLocaleTimeString())
-      setAlertsCheckedAt(shiftsResult.status === 'fulfilled' && overdueResult.status === 'fulfilled'
+      setAlertsCheckedAt(shifts !== null && overdueAllocations !== null
         ? checkedAt
         : null)
     } catch (err) {

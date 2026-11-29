@@ -15,7 +15,6 @@ type ButtonState = 'idle' | 'arming' | 'sending' | 'sent' | 'queued' | 'failed'
 const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }) => {
   const [state, setState] = useState<ButtonState>('idle')
   const [failureMessage, setFailureMessage] = useState('')
-  const [gpsStatus, setGpsStatus] = useState('GPS accuracy pending • Offline Queue Ready')
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -44,9 +43,6 @@ const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }
       const resolvedLocation = await resolveLocationWithFallback(platform)
       const coordinates = `${resolvedLocation.latitude.toFixed(6)}, ${resolvedLocation.longitude.toFixed(6)}`
       location = resolvedLocation.source === 'ip' ? `${coordinates} (approximate)` : coordinates
-      setGpsStatus(resolvedLocation.accuracyMeters != null
-        ? `GPS Accuracy: ±${Math.round(resolvedLocation.accuracyMeters)}m • Offline Queue Ready`
-        : 'GPS accuracy unavailable • Offline Queue Ready')
     } catch {
       // GPS unavailable or timed out — proceed without location
     }
@@ -120,11 +116,7 @@ const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }
   }
 
   return (
-    <div className="guard-panic-button pointer-events-none z-(--z-toast) flex flex-col items-center gap-1">
-      <span
-        className="absolute inset-0 m-auto h-16 w-16 animate-ping rounded-full bg-danger opacity-30"
-        aria-hidden="true"
-      />
+    <div className="guard-panic-button flex flex-col items-center gap-1">
       <button
         type="button"
         onPointerDown={beginHold}
@@ -134,24 +126,24 @@ const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }
         onKeyDown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) { event.preventDefault(); beginHold() } }}
         onKeyUp={(event) => { if (event.key === 'Enter' || event.key === ' ') cancelHold() }}
         disabled={state === 'sending'}
-        aria-label="Emergency SOS — tap to send distress signal"
+        aria-label="Emergency SOS — hold to send distress signal"
         className="soc-btn soc-btn-emergency pointer-events-auto relative h-16 w-16 min-h-16 min-w-16 rounded-full p-0 text-lg font-black shadow-lg transition-transform active:scale-95"
       >
         {state === 'idle' && 'SOS'}
         {state === 'arming' && 'Hold'}
         {state === 'sending' && (
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+          <span className="h-5 w-5 motion-safe:animate-spin rounded-full border-2 border-current border-t-transparent" />
         )}
         {(state === 'sent' || state === 'queued') && '\u2713'}
         {state === 'failed' && '!'}
       </button>
-      {state === 'arming' ? <p className="whitespace-nowrap rounded-md border border-danger-border bg-danger-bg px-2 py-1 text-xs font-bold text-danger-text" role="status">Hold to send SOS</p> : null}
-      <p className="max-w-64 text-center text-[10px] font-semibold text-text-secondary" aria-live="polite">{gpsStatus}</p>
+      {(state === 'idle' || state === 'arming') && <p className="text-center text-xs font-semibold text-text-secondary">Hold to send</p>}
+      {state === 'sending' && <p className="text-center text-xs font-semibold text-text-secondary" role="status">Sending SOS…</p>}
       {state === 'sent' && (
         <div
           role="status"
           aria-live="assertive"
-          className="soc-status-success mt-1 whitespace-nowrap rounded-md px-2 py-0.5 text-xs shadow"
+          className="soc-status-success rounded-md px-2 py-0.5 text-center text-xs"
         >
           SOS Sent ✓
         </div>
@@ -160,9 +152,9 @@ const PanicButton: FC<PanicButtonProps> = ({ userId, userDisplayName, siteName }
         <div
           role="status"
           aria-live="assertive"
-          className="mt-1 whitespace-nowrap rounded-md bg-warning-bg px-2 py-0.5 text-xs font-bold text-warning-text shadow"
+          className="rounded-md bg-warning-bg px-2 py-0.5 text-center text-xs font-bold text-warning-text"
         >
-          SOS queued offline
+          SOS waiting to send
         </div>
       )}
       {state === 'failed' && (

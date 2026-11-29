@@ -12,6 +12,7 @@ interface AssignmentPickerProps {
   options: AssignmentOption[]
   placeholder: string
   emptyMessage?: string
+  error?: string
   required?: boolean
   onChange: (value: string) => void
   tone?: 'teal' | 'indigo' | 'amber'
@@ -30,6 +31,7 @@ const AssignmentPicker: FC<AssignmentPickerProps> = ({
   options,
   placeholder,
   emptyMessage,
+  error,
   required = false,
   onChange,
   tone = 'indigo',
@@ -41,6 +43,8 @@ const AssignmentPicker: FC<AssignmentPickerProps> = ({
       </label>
       <select
         id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : options.length === 0 ? `${id}-empty` : undefined}
         required={required}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -57,8 +61,9 @@ const AssignmentPicker: FC<AssignmentPickerProps> = ({
           <option disabled>No options available</option>
         )}
       </select>
+      {error && <p id={`${id}-error`} className="mt-1 text-sm text-danger-text">{error}</p>}
       {options.length === 0 ? (
-        <p className="mt-1 text-xs text-warning-text">{emptyMessage || `No ${label.toLowerCase()} available for this assignment.`}</p>
+        <p id={`${id}-empty`} className="mt-1 text-xs text-warning-text">{emptyMessage || `No ${label.toLowerCase()} available for this assignment.`}</p>
       ) : null}
     </div>
   )

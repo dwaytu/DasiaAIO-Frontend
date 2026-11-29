@@ -9,10 +9,13 @@ import { normalizeRole } from '../../types/auth'
 import { APP_VERSION } from '../../config'
 import { getMobileBottomNavViews, getSidebarNav } from '../../config/navigation'
 import { getLocationConsentStatus } from '../../utils/location'
-import { VIEW_TO_ROUTE } from '../../router/routes'
+import { ROUTES, VIEW_TO_ROUTE } from '../../router/routes'
 import ToastContainer from '../shared/ToastContainer'
+import GuardEmergencyDock from '../guards/GuardEmergencyDock'
 import RequiredPasswordChangeModal from '../auth/RequiredPasswordChangeModal'
 import SentinelModal from '../shared/SentinelModal'
+import ErrorBoundary from '../ErrorBoundary'
+import OperationalShell from './OperationalShell'
 
 export default function AppShell() {
   usePresenceHeartbeat()
@@ -59,6 +62,7 @@ export default function AppShell() {
   // Local checkbox state for the ToA location consent check (UI-only, not persisted yet)
   const [localLocationConsent, setLocalLocationConsent] = useState(locationConsentPersisted)
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false)
+  const [recoveryMenuOpen, setRecoveryMenuOpen] = useState(false)
   const moreDrawerRef = useRef<HTMLDivElement | null>(null)
   const previousMoreFocusRef = useRef<HTMLElement | null>(null)
 
@@ -117,8 +121,14 @@ export default function AppShell() {
       Boolean(whatsNewPrompt) ||
       Boolean(releasePrompt))
 
-  const isGuardWorkspaceView =
-    normalizedRole === 'guard' && !['inbox', 'settings', 'profile'].includes(activeView)
+  const isGuard = normalizedRole === 'guard'
+  const routeHasGuardDock = [ROUTES.OVERVIEW, ROUTES.INBOX, ROUTES.SUPPORT, ROUTES.REQUESTS]
+    .some((route) => route === location.pathname.replace(/\/+$/, ''))
+  const guardDock = isGuard && user ? (
+    <div className="guard-sticky-region">
+      <GuardEmergencyDock userId={user.id} userDisplayName={user.full_name || user.username} />
+    </div>
+  ) : null
 
   const isElevatedRole = normalizedRole !== null && normalizedRole !== 'guard'
   const operationalShellViews = new Set([
@@ -189,11 +199,67 @@ export default function AppShell() {
     grantLocationConsent()
   }
 
+  const workspace = (
+      <ErrorBoundary
+        key={location.pathname}
+        sectionLabel="Workspace"
+        renderRecovery={(recovery) => user && isElevatedRole && isOperationalShellRoute ? (
+          <OperationalShell
+            user={user}
+            title={availableNavItems.find((item) => VIEW_TO_ROUTE[item.view] === location.pathname)?.label || 'Workspace'}
+            navItems={availableNavItems}
+            activeView={activeView}
+            onNavigate={(view) => {
+              setRecoveryMenuOpen(false)
+              navigateWithoutFallback(VIEW_TO_ROUTE[view] || `/${view}`)
+            }}
+            onLogout={logout}
+            mobileMenuOpen={recoveryMenuOpen}
+            onMenuOpen={() => setRecoveryMenuOpen(true)}
+            onMenuClose={() => setRecoveryMenuOpen(false)}
+            onLogoClick={() => navigateWithoutFallback(ROUTES.DASHBOARD)}
+          >
+            {recovery}
+          </OperationalShell>
+        ) : isGuard ? (
+          <div className="flex h-full min-h-0 flex-col">
+            <main id="maincontent" className="mx-auto min-h-0 w-full max-w-lg flex-1 space-y-3 overflow-y-auto p-4" tabIndex={-1}>
+              {recovery}
+              <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => navigateWithoutFallback(ROUTES.OVERVIEW)}>
+                Go to home
+              </button>
+            </main>
+            {routeHasGuardDock && guardDock}
+          </div>
+        ) : (
+          <main id="maincontent" className="mx-auto max-w-lg space-y-3 p-4" tabIndex={-1}>
+            {recovery}
+            <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => navigateWithoutFallback(ROUTES.DASHBOARD)}>
+              Go to home
+            </button>
+          </main>
+        )}
+      >
+        <Outlet />
+      </ErrorBoundary>
+  )
+
   return (
     <div
-      className={`h-[100dvh] w-full overflow-hidden bg-background ${showAppShellMobileNav ? 'pb-24 md:pb-0' : 'pb-4 md:pb-0'}`}
+      className={`h-[100dvh] w-full overflow-hidden bg-background ${isGuard ? 'flex flex-col' : showAppShellMobileNav ? 'pb-24 md:pb-0' : 'pb-4 md:pb-0'}`}
     >
-      <Outlet />
+      {isGuard ? (
+        <>
+          {showConnectivityBanner && !hasBlockingOverlay && (!routeHasGuardDock || isNetworkOnline) && (
+            <p className="shrink-0 bg-warning-bg px-3 py-2 text-xs font-semibold text-warning-text" role="status">
+              {isNetworkOnline ? 'SENTINEL is unreachable. Retrying automatically.' : 'Offline. Reconnect to sync SENTINEL data.'}
+            </p>
+          )}
+          <div className="guard-auxiliary-workspace min-h-0 flex-1 overflow-hidden">{workspace}</div>
+          {!routeHasGuardDock && guardDock}
+          <ToastContainer inline />
+        </>
+      ) : workspace}
 
       {user?.mustChangePassword === true && hasAcceptedToa ? (
         <RequiredPasswordChangeModal
@@ -204,13 +270,9 @@ export default function AppShell() {
       ) : null}
 
       {/* ── Connectivity banner ──────────────────────────────────────────── */}
-      {showConnectivityBanner && !hasBlockingOverlay ? (
+      {!isGuard && showConnectivityBanner && !hasBlockingOverlay ? (
         <div
-          className={`pointer-events-none fixed left-[calc(1rem+env(safe-area-inset-left,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] top-[calc(1rem+env(safe-area-inset-top,0px))] z-(--z-toast) rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text shadow-lg ${
-            isGuardWorkspaceView
-              ? 'lg:left-[calc(1rem+env(safe-area-inset-left,0px))] lg:right-auto lg:top-[calc(5rem+env(safe-area-inset-top,0px))] lg:bottom-auto lg:w-[min(24rem,calc(100vw-2rem))]'
-              : 'lg:left-[calc(18rem+1rem)] lg:right-auto lg:top-auto lg:bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] lg:w-[min(24rem,calc(100vw-20rem))]'
-          }`}
+          className="pointer-events-none fixed left-[calc(1rem+env(safe-area-inset-left,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] top-[calc(1rem+env(safe-area-inset-top,0px))] z-(--z-toast) rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text shadow-lg lg:left-[calc(18rem+1rem)] lg:right-auto lg:top-auto lg:bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] lg:w-[min(24rem,calc(100vw-20rem))]"
           role="status"
           aria-live="polite"
         >
@@ -520,7 +582,7 @@ export default function AppShell() {
       ) : null}
 
       {/* ── Toast notifications ──────────────────────────────────────────── */}
-      <ToastContainer />
+      {!isGuard && <ToastContainer />}
     </div>
   )
 }

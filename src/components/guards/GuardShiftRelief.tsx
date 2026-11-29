@@ -11,6 +11,7 @@ interface Props {
   guardId: string
   online: boolean
   shift: ReliefShift | null
+  initialImmediate?: boolean
   onClose: () => void
   onAttendanceChanged: () => void
 }
@@ -26,12 +27,12 @@ function readPending(key: string): ReliefInput | null {
   }
 }
 
-export default function GuardShiftRelief({ guardId, online, shift, onClose, onAttendanceChanged }: Props) {
+export default function GuardShiftRelief({ guardId, online, shift, initialImmediate = false, onClose, onAttendanceChanged }: Props) {
   const storageKey = `sentinel.relief.pending.${guardId}`
   const [pending, setPending] = useState(() => readPending(storageKey))
   const [requests, setRequests] = useState<ReliefRequest[]>([])
   const [reason, setReason] = useState('')
-  const [immediate, setImmediate] = useState(false)
+  const [immediate, setImmediate] = useState(initialImmediate)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [deliveryError, setDeliveryError] = useState('')
@@ -46,11 +47,11 @@ export default function GuardShiftRelief({ guardId, online, shift, onClose, onAt
   useEffect(() => {
     if (!shift) return
     setReason('')
-    setImmediate(false)
+    setImmediate(initialImmediate)
     setError('')
     formRef.current?.scrollIntoView?.({ block: 'nearest' })
     formRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
-  }, [shift?.id])
+  }, [shift?.id, initialImmediate])
 
   useEffect(() => {
     if (!online) return
@@ -167,7 +168,7 @@ export default function GuardShiftRelief({ guardId, online, shift, onClose, onAt
       <h2 className="font-bold text-text-primary">Shift relief</h2>
       {pending && (
         <div className="space-y-2 text-sm text-warning-text" role="status">
-          <p>{sending && online ? 'Sending to leadership…' : 'Saved on this device. Leadership will be notified after delivery.'}</p>
+          <p>{sending && online ? 'Sending to leadership…' : 'Waiting to send. Saved on this device until delivery is confirmed.'}</p>
           {pending.immediateDeparture && <p>Contact a supervisor directly if you need help now.</p>}
           {deliveryError && <p>{deliveryError}</p>}
           {retryBlocked && <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => { setDeliveryError(''); setRetryBlocked(false) }}>Retry relief request</button>}
@@ -177,13 +178,14 @@ export default function GuardShiftRelief({ guardId, online, shift, onClose, onAt
         <div key={item.id} className="space-y-1 rounded border border-border-subtle p-3 text-sm text-text-secondary" role="status">
           <p className="font-semibold text-text-primary">{reliefLabel(item)} · {item.siteName}</p>
           {item.relieverName && <p>Reliever {item.relieverName}</p>}
-          {item.reportedDepartureAt && <p>Emergency departure reported at {reliefTime.format(new Date(item.reportedDepartureAt))} Philippine time.</p>}
+          {item.receivedDepartureAt && <p>Sent to leadership at {reliefTime.format(new Date(item.receivedDepartureAt))} Philippine time.</p>}
+          {item.reportedDepartureAt && <p>Departure reported at {reliefTime.format(new Date(item.reportedDepartureAt))} Philippine time.</p>}
           {item.handedOffAt && <p>Handoff recorded at {reliefTime.format(new Date(item.handedOffAt))} Philippine time.</p>}
         </div>
       ))}
       {shift && (
         <form ref={formRef} className="space-y-3" onSubmit={submit}>
-          <h3 className="font-semibold text-text-primary">Request reliever for {shift.client_site}</h3>
+          <h3 className="font-semibold text-text-primary">{immediate ? 'Report emergency departure' : 'Request reliever'} for {shift.client_site}</h3>
           <label className="block text-sm text-text-primary">
             Short reason
             <textarea required rows={2} maxLength={250} className="soc-form-control mt-1 w-full" value={reason} onChange={(event) => setReason(event.target.value)} />

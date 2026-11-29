@@ -84,7 +84,7 @@ function assignmentKey(shift: PilotShift) {
   return JSON.stringify([shift.id, shift.guardId, shift.siteId, shift.startAt, shift.endAt])
 }
 
-export default function PostCheckOperations() {
+export default function PostCheckOperations({ followUpOnly = false }: { followUpOnly?: boolean }) {
   const [data, setData] = useState<ManagementData | null>(null)
   const [loadError, setLoadError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
@@ -111,6 +111,9 @@ export default function PostCheckOperations() {
       try {
         const result = await requestPostChecks<ManagementData>('/manage', 'Could not load post check operations.', { signal: request.signal })
         if (request.signal.aborted || mutation.current) return
+        if (!result || ![result.checks, result.sites, result.supervisors, result.shifts, result.exceptions].every(Array.isArray)) {
+          throw new Error('Post checks returned an incomplete response. Refresh to try again.')
+        }
         setData(result)
         setLoadError('')
       } catch (error) {
@@ -291,7 +294,7 @@ export default function PostCheckOperations() {
             </details>
           )}
 
-          {data.canConfigure && (
+          {!followUpOnly && data.canConfigure && (
             <details className="rounded border border-border-subtle p-3">
               <summary className="cursor-pointer py-2 font-semibold text-text-primary">Pilot site settings</summary>
               <form className="mt-3 space-y-3" onSubmit={submitSite}>
@@ -323,7 +326,7 @@ export default function PostCheckOperations() {
             </details>
           )}
 
-          <details className="rounded border border-border-subtle p-3">
+          {!followUpOnly && <details className="rounded border border-border-subtle p-3">
             <summary className="cursor-pointer py-2 font-semibold text-text-primary">Pilot shifts and exceptions</summary>
             {data.shifts.length ? (
               <>
@@ -385,7 +388,7 @@ export default function PostCheckOperations() {
                 })}
               </ul>
             )}
-          </details>
+          </details>}
         </>
       )}
       <SentinelModal open={selectedCheck !== null} onClose={() => setSelectedCheck(null)} closeDisabled={busy} title="Record follow-up" subtitle={selectedCheck ? `${selectedCheck.guardName} · ${selectedCheck.siteName}` : undefined}>

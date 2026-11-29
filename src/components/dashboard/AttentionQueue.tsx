@@ -17,6 +17,7 @@ export interface AttentionItem {
 interface AttentionQueueProps {
   items: AttentionItem[]
   isDegraded?: boolean
+  clearLabel?: string
 }
 
 const priorityConfig: Record<AttentionPriority, {
@@ -45,7 +46,7 @@ const priorityConfig: Record<AttentionPriority, {
   },
 }
 
-const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false }) => {
+const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false, clearLabel }) => {
   return (
     <section
       className="animate-section-enter border-b border-border-subtle pb-4"
@@ -83,8 +84,8 @@ const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false }) 
           <div className="flex items-center gap-3 border border-success-border bg-success-bg/20 px-4 py-3 text-sm text-success-text">
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
-              <p className="font-semibold">No immediate action required</p>
-              <p className="mt-0.5 text-xs text-success-text/80">Operations are clear based on the latest available data.</p>
+              <p className="font-semibold">{clearLabel ?? 'No immediate action required'}</p>
+              {!clearLabel && <p className="mt-0.5 text-xs text-success-text/80">Operations are clear based on the latest available data.</p>}
             </div>
           </div>
         )
@@ -112,7 +113,7 @@ const AttentionQueue: FC<AttentionQueueProps> = ({ items, isDegraded = false }) 
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-text-primary">{item.title}</p>
                         <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${config.badge}`}>
-                          {isUrgent ? <span className="mr-1.5 inline-block h-2 w-2 animate-ping rounded-full bg-danger" aria-hidden="true" /> : null}
+                          {isUrgent ? <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-danger motion-safe:animate-ping" aria-hidden="true" /> : null}
                           {config.label}
                         </span>
                       </div>

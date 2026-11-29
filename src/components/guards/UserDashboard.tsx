@@ -21,14 +21,13 @@ import GuardResourcesTab from '../dashboard/GuardResourcesTab'
 import GuardMapTab from '../dashboard/GuardMapTab'
 import SupportTickets from './SupportTickets'
 import OperationalRequestsPanel from '../requests/OperationalRequestsPanel'
-import EmergencyContactsBar from './EmergencyContactsBar'
+import GuardEmergencyDock from './GuardEmergencyDock'
 import DashboardCard from '../dashboard/ui/DashboardCard'
 import SectionHeader from '../dashboard/ui/SectionHeader'
 import { GuardInboxPanel } from '../inbox/GuardInboxPanel'
 import ProfileModalContent from '../profile/ProfileModalContent'
 import HeaderGlobalActions from '../shared/HeaderGlobalActions'
 import OffDutyPanel from './OffDutyPanel'
-import PanicButton from './PanicButton'
 import GuardPostChecks from './GuardPostChecks'
 import GuardShiftRelief from './GuardShiftRelief'
 import { buildGuardMapLinks } from './mapLinks'
@@ -171,7 +170,10 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   })
   const [incidentStatus, setIncidentStatus] = useState<string>('')
   const [incidentSubmitting, setIncidentSubmitting] = useState<boolean>(false)
-  const incidentDialogRef = useRef<HTMLElement | null>(null)
+  const workspaceHeaderRef = useRef<HTMLElement>(null)
+  const workspaceMainRef = useRef<HTMLElement>(null)
+  const workspaceNavRef = useRef<HTMLElement>(null)
+  const instructionsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const incidentDescriptionRef = useRef<HTMLTextAreaElement | null>(null)
   const incidentTriggerRef = useRef<HTMLElement | null>(null)
   const incidentSubmittingRef = useRef(false)
@@ -186,7 +188,8 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const [checkInTimes, setCheckInTimes] = useState<Record<string, Date>>({})
   const [elapsedTime, setElapsedTime] = useState<Record<string, string>>({})
   const [checkInSubmitting, setCheckInSubmitting] = useState<Record<string, boolean>>({})
-  const [reliefShift, setReliefShift] = useState<ShiftItem | null>(null)
+  const [reliefEntry, setReliefEntry] = useState<{ shift: ShiftItem; immediate: boolean } | null>(null)
+  const reliefTriggerRef = useRef<HTMLElement | null>(null)
 
   const [dismissedTrackingNoticeKey, setDismissedTrackingNoticeKey] = useState<string | null>(null)
 
@@ -195,32 +198,47 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const [failedOfflineCount, setFailedOfflineCount] = useState<number>(0)
 
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false)
+  const workspaceOverlayOpen = profileModalOpen || instructionsOpen || incidentModalOpen
+
+  useEffect(() => {
+    if (!workspaceOverlayOpen) return
+    const background = [workspaceHeaderRef.current, workspaceMainRef.current, workspaceNavRef.current]
+    for (const region of background) {
+      if (region) region.inert = true
+    }
+    return () => {
+      for (const region of background) {
+        if (region) region.inert = false
+      }
+    }
+  }, [workspaceOverlayOpen])
+
+  useEffect(() => {
+    if (!instructionsOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInstructionsOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      instructionsTriggerRef.current?.focus()
+    }
+  }, [instructionsOpen])
   const profileTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const guardStickyRegionRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     incidentSubmittingRef.current = incidentSubmitting
   }, [incidentSubmitting])
 
-  useEffect(() => {
-    const stickyRegion = guardStickyRegionRef.current
-    if (!stickyRegion || typeof ResizeObserver === 'undefined') return
+  function openRelief(shift: ShiftItem, immediate = false, trigger = document.activeElement) {
+    reliefTriggerRef.current = trigger instanceof HTMLElement ? trigger : null
+    setReliefEntry({ shift, immediate })
+  }
 
-    const root = document.documentElement
-    const updateStickyRegionHeight = () => {
-      const height = Math.ceil(stickyRegion.getBoundingClientRect().height)
-      if (height > 0) root.style.setProperty('--guard-sticky-region-height', `${height}px`)
-    }
-
-    const observer = new ResizeObserver(updateStickyRegionHeight)
-    observer.observe(stickyRegion)
-    updateStickyRegionHeight()
-
-    return () => {
-      observer.disconnect()
-      root.style.removeProperty('--guard-sticky-region-height')
-    }
-  }, [])
+  function closeRelief() {
+    setReliefEntry(null)
+    requestAnimationFrame(() => reliefTriggerRef.current?.focus({ preventScroll: false }))
+  }
 
   useEffect(() => {
     setActiveSection(resolveSectionFromView(activeView))
@@ -636,7 +654,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
 
     const shiftEnd = new Date(shift.end_time).getTime()
     if (Number.isFinite(shiftEnd) && Date.now() < shiftEnd) {
-      setReliefShift(shift)
+      openRelief(shift)
       return
     }
     if (!isNetworkOnline) {
@@ -731,25 +749,12 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   useEffect(() => {
     if (!incidentModalOpen) return
 
-    const focusableSelector = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
     const frameId = window.requestAnimationFrame(() => incidentDescriptionRef.current?.focus())
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !incidentSubmittingRef.current) {
         event.preventDefault()
         setIncidentModalOpen(false)
         return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = Array.from(incidentDialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector) || [])
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -984,10 +989,10 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   ) : null
 
   return (
-    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-background font-sans">
-      <a href="#maincontent" className="skip-link">Skip to main content</a>
+    <div className="guard-workspace relative grid h-full w-full grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-background font-sans">
+      {!workspaceOverlayOpen && <a href="#maincontent" className="skip-link">Skip to main content</a>}
 
-      <header className="sticky top-0 z-(--z-header) shrink-0 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
+      <header ref={workspaceHeaderRef} className="sticky top-0 z-(--z-header) shrink-0 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Field Operations</p>
@@ -1006,6 +1011,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       </header>
 
       <main
+        ref={workspaceMainRef}
         id="maincontent"
         tabIndex={-1}
         className="guard-sticky-main mx-auto min-h-0 w-full max-w-5xl flex-1 overflow-y-auto px-4 pt-4"
@@ -1015,35 +1021,16 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
           key={`relief-${user.id}`}
           guardId={user.id}
           online={isNetworkOnline}
-          shift={reliefShift}
-          onClose={() => setReliefShift(null)}
+          shift={reliefEntry?.shift ?? null}
+          initialImmediate={reliefEntry?.immediate}
+          onClose={closeRelief}
           onAttendanceChanged={() => { void refreshData(false) }}
         />
-        {guardGuideOpen ? (
-          <aside ref={guidePanelRef} tabIndex={-1} className="mb-4 rounded-lg border border-info-border bg-info-bg/30 p-4 shadow-sm" aria-labelledby="guard-guide-title">
-            <div aria-live="polite" aria-atomic="true">
-              <p className="text-xs font-semibold uppercase tracking-wider text-info-text">Step {guardGuideStep + 1} of {GUARD_GUIDE_STEPS.length}</p>
-              <h2 id="guard-guide-title" className="mt-2 text-lg font-bold text-text-primary">{GUARD_GUIDE_STEPS[guardGuideStep].title}</h2>
-              <p className="mt-2 text-sm leading-6 text-text-secondary">{GUARD_GUIDE_STEPS[guardGuideStep].body}</p>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-info-border/60 pt-4">
-              <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm" onClick={() => closeGuardGuide('dismissed')}>Skip guide</button>
-              <div className="flex gap-2">
-                <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm" disabled={guardGuideStep === 0} onClick={() => setGuardGuideStep((step) => Math.max(0, step - 1))}>Back</button>
-                {guardGuideStep === GUARD_GUIDE_STEPS.length - 1 ? (
-                  <button type="button" className="soc-btn soc-btn-primary min-h-11 px-3 text-sm" onClick={() => closeGuardGuide('completed')}>Complete guide</button>
-                ) : (
-                  <button type="button" className="soc-btn soc-btn-primary min-h-11 px-3 text-sm" onClick={() => setGuardGuideStep((step) => Math.min(GUARD_GUIDE_STEPS.length - 1, step + 1))}>Next</button>
-                )}
-              </div>
-            </div>
-          </aside>
-        ) : null}
         <section className="guard-section-frame" aria-label="Guard mission workspace">
           {!isNetworkOnline ? (
             <div className="rounded border border-danger-border bg-danger-bg p-4 text-danger-text" role="status" aria-live="polite">
               <p className="font-semibold">No connection</p>
-              <p className="mt-1 text-sm">You're offline. Your actions are saved and will send when you reconnect.</p>
+              <p className="mt-1 text-sm">Reconnect to check in, check out, or respond to a post check. Saved reports show their delivery status.</p>
             </div>
           ) : null}
 
@@ -1157,8 +1144,6 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                     </div>
                   ) : null}
                   <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                    <button type="button" onClick={() => setActionStatus('Use Check In to record arrival at the assigned checkpoint.')} className="soc-btn soc-btn-secondary min-h-11 px-3 text-xs font-semibold">Log Checkpoint</button>
-                    <button type="button" onClick={(event) => openIncidentModal(event.currentTarget)} className="soc-btn soc-btn-danger min-h-11 px-3 text-xs font-semibold">Report Incident</button>
                     {isSyncing ? (
                       <span className={`rounded-full border border-current px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider opacity-60 ${dutyStatusConfig.textClass}`}>
                         Syncing
@@ -1182,6 +1167,49 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                     {missionReadinessNote}
                   </p>
                 ) : null}
+                <div className="mt-3 space-y-2">
+                  {currentShift && (
+                    <p className="text-sm text-text-secondary">
+                      {currentShiftCheckedIn
+                        ? currentShiftEarly ? 'Request a handoff if you need to leave before the shift ends.' : 'Check out when you have finished your shift.'
+                        : currentShiftCanCheckIn
+                          ? 'Arrive at the assigned post, then check in to start your shift.'
+                          : recordedShiftIds.has(currentShift.id)
+                            ? 'Attendance is already recorded for this shift.'
+                            : 'This shift is closed for check-in.'}
+                    </p>
+                  )}
+                  {currentShift && (currentShiftCheckedIn || currentShiftCanCheckIn) ? (
+                    <>
+                    <button
+                      type="button"
+                      onClick={() => { void handlePrimaryCheckAction() }}
+                      disabled={checkInSubmitting[currentShift.id]}
+                      className={`min-h-14 w-full px-4 py-3 text-base font-extrabold tracking-wide ${
+                        checkInStatus[currentShift.id] === 'checked_in'
+                          ? 'soc-btn-neutral border border-border'
+                          : 'soc-btn-success'
+                      }`}
+                    >
+                      {checkInStatus[currentShift.id] === 'checked_in'
+                        ? currentShiftEarly ? 'Request reliever' : '✓ Check Out – End Shift'
+                        : 'Check In – Start Shift'}
+                    </button>
+                    {currentShiftEarly && (
+                      <button
+                        type="button"
+                        className="soc-btn soc-btn-neutral min-h-11 w-full text-sm"
+                        onClick={(event) => openRelief(currentShift, true, event.currentTarget)}
+                      >
+                        I need to leave now
+                      </button>
+                    )}
+                    {currentShiftEarly && <p className="mt-2 text-sm text-text-secondary">
+                      Check-out opens at {reliefTime.format(new Date(currentShift.end_time))} Philippine time.
+                    </p>}
+                    </>
+                  ) : null}
+                  {locationBlockingNoticePanel}                </div>
                 <details className={`mt-3 rounded border border-current/10 bg-surface/40 px-3 py-2 text-xs ${dutyStatusConfig.textClass}`}>
                   <summary className="cursor-pointer font-semibold">Tracking details</summary>
                   <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1211,51 +1239,6 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
 
               {/* Zone 2: Next action */}
               <div className="space-y-3">
-                {currentShift ? (
-                  <section className="border border-info-border bg-info-bg/20 p-4" aria-labelledby="guard-next-action-title">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
-                        <p id="guard-next-action-title" className="text-xs font-bold uppercase tracking-[0.16em] text-info-text">Next action</p>
-                        <p className="mt-1 text-sm font-semibold text-text-primary">
-                          {currentShiftCheckedIn
-                            ? 'Stay on post and check out only after handoff or shift completion.'
-                            : currentShiftCanCheckIn
-                              ? 'Arrive at the assigned post, then check in to start this shift.'
-                              : recordedShiftIds.has(currentShift.id)
-                                ? 'Attendance is already recorded for this shift.'
-                                : 'This shift is closed for check-in.'}
-                        </p>
-                      </div>
-                    </div>
-                  </section>
-                ) : (
-                  <section className="border border-border-subtle bg-surface-elevated p-4" aria-labelledby="guard-next-action-title">
-                    <p id="guard-next-action-title" className="text-xs font-bold uppercase tracking-[0.16em] text-text-tertiary">Next action</p>
-                    <p className="mt-1 text-sm font-semibold text-text-primary">No active shift. Stand by or contact your supervisor.</p>
-                  </section>
-                )}
-                {currentShift && (currentShiftCheckedIn || currentShiftCanCheckIn) ? (
-                  <>
-                  <button
-                    type="button"
-                    onClick={() => { void handlePrimaryCheckAction() }}
-                    disabled={checkInSubmitting[currentShift.id]}
-                    className={`min-h-14 w-full px-4 py-3 text-base font-extrabold tracking-wide ${
-                      checkInStatus[currentShift.id] === 'checked_in'
-                        ? 'soc-btn-neutral border border-border'
-                        : 'soc-btn-success'
-                    }`}
-                  >
-                    {checkInStatus[currentShift.id] === 'checked_in'
-                      ? currentShiftEarly ? 'Request reliever' : '✓ Check Out – End Shift'
-                      : 'Check In – Start Shift'}
-                  </button>
-                  {currentShiftEarly && <p className="mt-2 text-sm text-text-secondary">
-                    Check-out opens at {reliefTime.format(new Date(currentShift.end_time))} Philippine time.
-                  </p>}
-                  </>
-                ) : null}
-                {locationBlockingNoticePanel}
                 <button
                   type="button"
                   onClick={(event) => {
@@ -1267,7 +1250,10 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                 </button>
                 <button
                   type="button"
-                  onClick={() => setInstructionsOpen(true)}
+                  onClick={(event) => {
+                    instructionsTriggerRef.current = event.currentTarget
+                    setInstructionsOpen(true)
+                  }}
                    className="soc-btn w-full min-h-10 px-4 py-2 text-xs"
                 >
                   View Instructions
@@ -1282,7 +1268,26 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                 </button>
               </div>
 
-              {/* Zone 3: TodaysSchedule */}
+              {guardGuideOpen ? (
+                <aside ref={guidePanelRef} tabIndex={-1} className="mb-4 rounded-lg border border-info-border bg-info-bg/30 p-4 shadow-sm" aria-labelledby="guard-guide-title">
+                  <div aria-live="polite" aria-atomic="true">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-info-text">Step {guardGuideStep + 1} of {GUARD_GUIDE_STEPS.length}</p>
+                    <h2 id="guard-guide-title" className="mt-2 text-lg font-bold text-text-primary">{GUARD_GUIDE_STEPS[guardGuideStep].title}</h2>
+                    <p className="mt-2 text-sm leading-6 text-text-secondary">{GUARD_GUIDE_STEPS[guardGuideStep].body}</p>
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-info-border/60 pt-4">
+                    <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm" onClick={() => closeGuardGuide('dismissed')}>Skip guide</button>
+                    <div className="flex gap-2">
+                      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm" disabled={guardGuideStep === 0} onClick={() => setGuardGuideStep((step) => Math.max(0, step - 1))}>Back</button>
+                      {guardGuideStep === GUARD_GUIDE_STEPS.length - 1 ? (
+                        <button type="button" className="soc-btn soc-btn-primary min-h-11 px-3 text-sm" onClick={() => closeGuardGuide('completed')}>Complete guide</button>
+                      ) : (
+                        <button type="button" className="soc-btn soc-btn-primary min-h-11 px-3 text-sm" onClick={() => setGuardGuideStep((step) => Math.min(GUARD_GUIDE_STEPS.length - 1, step + 1))}>Next</button>
+                      )}
+                    </div>
+                  </div>
+                </aside>
+              ) : null}              {/* Zone 3: TodaysSchedule */}
               {activeShifts.length > 0 ? (
                 <DashboardCard title="Today's Shifts">
                   <section aria-label="Today's shifts">
@@ -1388,14 +1393,13 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         </section>
       </main>
 
-      <div ref={guardStickyRegionRef} className="guard-sticky-region" data-testid="guard-sticky-region">
-        <EmergencyContactsBar />
-        <PanicButton
+      <div className="guard-sticky-region" data-testid="guard-sticky-region">
+        <GuardEmergencyDock
           userId={user.id}
           userDisplayName={user.full_name || user.username || user.id}
           siteName={currentShift?.client_site}
         />
-        <section className="guard-sticky-inner" aria-label="Guard primary navigation">
+        <section ref={workspaceNavRef} className="guard-sticky-inner" aria-label="Guard primary navigation">
           <nav aria-label="Guard primary navigation">
             <ul className="guard-sticky-nav">
               {navItems.map((item) => {
@@ -1427,12 +1431,11 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       </div>
 
       {profileModalOpen ? (
-        <div className="fixed inset-0 z-(--z-overlay) flex items-center justify-center bg-black/50 p-4" role="presentation">
+        <div className="guard-workspace-overlay flex items-center justify-center bg-black/50 p-4" role="presentation">
           <section
             role="dialog"
-            aria-modal="true"
             aria-label="Guard profile settings"
-            className="soc-modal-surface flex max-h-[min(92dvh,960px)] w-full max-w-5xl flex-col overflow-hidden rounded border border-border bg-background shadow-xl"
+            className="soc-modal-surface flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded border border-border bg-background shadow-xl"
           >
             <div className="soc-scroll-area flex-1 overflow-y-auto p-4 md:p-6">
               <ProfileModalContent
@@ -1447,12 +1450,11 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       ) : null}
 
       {instructionsOpen ? (
-        <div className="fixed inset-0 z-(--z-overlay) flex items-end justify-center bg-black/40 p-4 sm:items-center" role="presentation" onKeyDown={(e) => { if (e.key === 'Escape') setInstructionsOpen(false) }}>
+        <div className="guard-workspace-overlay flex items-end justify-center bg-black/40 p-4 sm:items-center" role="presentation">
           <section
             role="dialog"
-            aria-modal="true"
             aria-labelledby="guard-instructions-title"
-            className="soc-modal-surface w-full max-w-xl rounded border border-border bg-surface p-5 shadow-xl"
+            className="soc-modal-surface max-h-full w-full max-w-xl overflow-y-auto rounded border border-border bg-surface p-5 shadow-xl"
           >
             <h2 id="guard-instructions-title" className="text-xl font-bold text-text-primary">Field Instructions</h2>
             <ul className="mt-3 space-y-2 text-sm text-text-secondary">
@@ -1483,13 +1485,11 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       ) : null}
 
       {incidentModalOpen ? (
-        <div className="fixed inset-0 z-(--z-overlay) flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4" role="presentation">
+        <div className="guard-workspace-overlay flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4" role="presentation">
           <section
-            ref={incidentDialogRef}
             role="dialog"
-            aria-modal="true"
             aria-labelledby="incident-report-title"
-            className="soc-modal-surface max-h-[calc(100dvh-env(safe-area-inset-bottom,0px))] w-full max-w-xl overflow-y-auto rounded-t-xl border border-border bg-surface px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-5 shadow-xl sm:max-h-[85dvh] sm:rounded-xl sm:p-5"
+            className="soc-modal-surface max-h-full w-full max-w-xl overflow-y-auto rounded-t-xl border border-border bg-surface p-5 shadow-xl sm:rounded-xl"
           >
             <h2 id="incident-report-title" className="text-xl font-bold text-text-primary">Report Incident</h2>
             <form className="mt-3 space-y-3" onSubmit={handleIncidentSubmit}>

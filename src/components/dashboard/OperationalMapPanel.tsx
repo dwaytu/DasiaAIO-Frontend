@@ -1,6 +1,6 @@
 import { FC, FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
-import { Activity, CalendarClock, Car, ChevronLeft, ChevronRight, MapPin, Pencil, Plus, Shield, Trash2, X } from 'lucide-react'
+import { Activity, CalendarClock, Car, ChevronDown, ChevronLeft, ChevronRight, MapPin, Pencil, Shield, Trash2, X } from 'lucide-react'
 import { Circle, CircleMarker, MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { type ActiveGuard, type ClientSiteInput, type ClientSiteSetupInput, type GeofenceZoneInput, type GuardMovementTrail, type MapTrackingPoint, useOperationalMapData } from '../../hooks/useOperationalMapData'
@@ -49,6 +49,10 @@ type TelemetryEntry = {
 
 type AssetInspectorView = 'summary' | 'schedule' | 'activity'
 
+function assetName(entry: TelemetryEntry) {
+  return entry.point.label || entry.guardMetadata?.guardName || 'Field unit'
+}
+
 const eventTypeBadgeClass: Record<'incident' | 'alert' | 'guard' | 'vehicle', string> = {
   incident: 'border-danger-border bg-danger-bg text-danger-text',
   alert: 'border-warning-border bg-warning-bg text-warning-text',
@@ -86,15 +90,35 @@ const CLIENT_SITES_PAGE_SIZE = 10
 interface MapClickPickerProps {
   enabled: boolean
   onPick: (latitude: number, longitude: number) => void
+  onCancel: () => void
 }
 
-const MapClickPicker: FC<MapClickPickerProps> = ({ enabled, onPick }) => {
-  useMapEvents({
+const MapClickPicker: FC<MapClickPickerProps> = ({ enabled, onPick, onCancel }) => {
+  const map = useMapEvents({
     click(event) {
       if (!enabled) return
       onPick(event.latlng.lat, event.latlng.lng)
     },
   })
+
+  useEffect(() => {
+    if (!enabled) return
+    const container = map.getContainer()
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.target !== container) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onCancel()
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        const center = map.getCenter()
+        onPick(center.lat, center.lng)
+      }
+    }
+    container.addEventListener('keydown', handleKey)
+    return () => container.removeEventListener('keydown', handleKey)
+  }, [enabled, map, onCancel, onPick])
 
   return null
 }
@@ -312,6 +336,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
     fetchActiveGuards,
     isElevatedUser,
     hasTrackingAccess,
+    refresh,
   } = useOperationalMapData()
 
   const [siteForm, setSiteForm] = useState<ClientSiteInput>(INITIAL_FORM)
@@ -352,8 +377,13 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
 
   const selectedEventPanelRef = useRef<HTMLElement | null>(null)
   const assetInspectorRef = useRef<HTMLElement | null>(null)
-  const siteManagerRef = useRef<HTMLDivElement | null>(null)
+  const siteManagerRef = useRef<HTMLDetailsElement | null>(null)
+  const siteSettingsSummaryRef = useRef<HTMLElement | null>(null)
   const siteNameInputRef = useRef<HTMLInputElement | null>(null)
+  const mapRegionRef = useRef<HTMLDivElement | null>(null)
+  const mapRef = useRef<L.Map | null>(null)
+  const mapLocationButtonRef = useRef<HTMLButtonElement | null>(null)
+  const assetInspectionOriginRef = useRef<HTMLElement | null>(null)
   const trackingMode = getTrackingAccuracyMode()
   const personRecencyMinutes = getPersonRecencyMinutes(trackingMode)
   const vehicleRecencyMinutes = getVehicleRecencyMinutes(trackingMode)
@@ -897,6 +927,30 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
     }))
   }
 
+  const openSiteSettings = () => {
+    const settings = siteManagerRef.current
+    if (!settings) return
+    settings.open = true
+    settings.scrollIntoView({ block: 'start' })
+    siteSettingsSummaryRef.current?.focus({ preventScroll: true })
+  }
+
+  const beginMapPick = () => {
+    setMapPickMode(editingSiteId ? 'edit' : 'add')
+    mapRegionRef.current?.scrollIntoView({ block: 'center' })
+    mapRef.current?.getContainer().focus({ preventScroll: true })
+  }
+
+  const returnToSiteForm = () => {
+    if (siteManagerRef.current) siteManagerRef.current.open = true
+    requestAnimationFrame(() => mapLocationButtonRef.current?.focus())
+  }
+
+  const cancelMapPick = () => {
+    setMapPickMode('idle')
+    returnToSiteForm()
+  }
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setFormError('')
@@ -977,8 +1031,9 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
     setEditingSiteId(site.id)
     setFormError('')
     setSiteActionMessage('')
+    if (siteManagerRef.current) siteManagerRef.current.open = true
     requestAnimationFrame(() => {
-      siteManagerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      siteManagerRef.current?.scrollIntoView({ block: 'start' })
       siteNameInputRef.current?.focus()
     })
   }
@@ -1012,6 +1067,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
     setLocationSelected(true)
     setMapPickMode('idle')
     setFormError('')
+    returnToSiteForm()
   }
 
   const focusGuard = (guardId: string, latitude: number, longitude: number) => {
@@ -1021,8 +1077,21 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
   }
 
   const openAssetInspector = (entry: TelemetryEntry) => {
+    if (mapPickMode !== 'idle') return
+    const activeElement = document.activeElement
+    assetInspectionOriginRef.current = activeElement instanceof HTMLElement ? activeElement : null
     setSelectedTelemetry(entry)
     setFocusCenter([entry.point.latitude, entry.point.longitude])
+  }
+
+  const closeAssetInspector = () => {
+    setSelectedTelemetry(null)
+    const origin = assetInspectionOriginRef.current
+    if (origin && origin !== document.body && origin.isConnected) {
+      origin.focus()
+    } else {
+      mapRef.current?.getContainer().focus()
+    }
   }
 
   const inspectAssetActivity = () => {
@@ -1037,7 +1106,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
   }
 
   const selectedAssetName = selectedTelemetry
-    ? selectedTelemetry.point.label || selectedTelemetry.guardMetadata?.guardName || 'Field unit'
+    ? assetName(selectedTelemetry)
     : ''
   const selectedAssetSite = selectedTelemetry
     ? selectedTelemetry.point.scheduleClientSite || selectedTelemetry.guardMetadata?.scheduleClientSite
@@ -1057,7 +1126,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle pb-3">
         <div>
           <h3 className="text-base font-bold uppercase tracking-wide text-text-primary">Operational Map</h3>
-          <p className="text-xs uppercase tracking-[0.16em] text-text-tertiary">OpenStreetMap live field tracking and reliability telemetry</p>
+          <p className="mt-1 text-sm text-text-secondary">{coverageStatus}</p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button
@@ -1087,24 +1156,10 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           {isElevatedUser ? (
             <button
               type="button"
-              onClick={() => {
-                setEditingSiteId('')
-                setSiteForm(INITIAL_FORM)
-                setSiteCheckInRadiusKm(0.25)
-                setLocationSelected(false)
-                setMapPickMode('add')
-                setFormError('')
-                setSiteActionMessage('')
-                requestAnimationFrame(() => {
-                  siteManagerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                  siteNameInputRef.current?.focus()
-                })
-              }}
-              className="soc-btn soc-btn-primary min-h-11 px-3 text-xs"
-              aria-label="Add a new client location on the map"
+              onClick={openSiteSettings}
+              className="soc-btn soc-btn-secondary min-h-11 px-3 text-xs"
             >
-              <Plus size={15} aria-hidden="true" />
-              Add Client Site
+              Site settings
             </button>
           ) : null}
           {!loading && hasTrackingAccess && !canCenterOnCurrentUser ? (
@@ -1127,12 +1182,64 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
         </div>
       ) : null}
 
-      <div className="relative isolate h-80 overflow-hidden rounded border border-border-elevated bg-surface md:h-96" role="region" aria-label="Live operations map with guard, vehicle, and client site markers">
+      {showDegradedBanner && (
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2 rounded border border-warning-border bg-warning-bg p-3">
+          <div role="status" className="min-w-0 text-sm text-warning-text">
+            <p className="font-semibold">Map refresh needs attention</p>
+            <p>{error.startsWith('Geofence zones could not refresh') ? error : lastUpdated
+              ? 'A refresh failed. Check the timestamp on each position before acting.'
+              : 'Map data is unavailable. Retry the connection.'}</p>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <button type="button" onClick={() => { void refresh() }} className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs">Retry map refresh</button>
+            <button type="button" onClick={() => setDismissedDegradedError(error)} className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs" aria-label="Dismiss live tracking degraded state notice">Dismiss</button>
+          </div>
+        </div>
+      )}
+
+      <div
+        className="mb-2 flex flex-wrap gap-1.5"
+        role="group"
+        aria-label="Map layer visibility"
+      >
+        {([
+          ['guards', `Guards (${guardTelemetry.length})`, 'bg-success'],
+          ['vehicles', `Vehicles (${vehicleTelemetry.length})`, 'bg-info'],
+          ['clientSites', `Sites (${clientSites.length})`, 'bg-warning'],
+          ['alerts', `Alerts (${alertMarkers.length})`, 'bg-danger'],
+        ] as const).map(([layer, label, dot]) => (
+          <button
+            key={layer}
+            type="button"
+            aria-pressed={layerVisibility[layer]}
+            aria-label={`${label} layer ${layerVisibility[layer] ? 'visible' : 'hidden'}`}
+            onClick={() => setLayerVisibility((current) => ({ ...current, [layer]: !current[layer] }))}
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border-subtle px-3 py-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${layerVisibility[layer] ? 'bg-surface/90 text-text-primary shadow-sm' : 'bg-surface-elevated text-text-secondary'}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${layerVisibility[layer] ? dot : 'bg-text-tertiary'}`} aria-hidden="true" />
+            {label}
+            <span className="sr-only">{layerVisibility[layer] ? 'On' : 'Off'}</span>
+          </button>
+        ))}
+      </div>
+
+      {mapPickMode !== 'idle' && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 rounded border border-info-border bg-info-bg px-3 py-2">
+          <p role="status" className="text-xs text-info-text">Select a point on the map, or pan with the arrow keys and press Enter to use the center.</p>
+          <button type="button" className="soc-btn soc-btn-secondary min-h-11 px-3 text-xs" onClick={() => {
+            const center = mapRef.current?.getCenter()
+            if (center) handleMapPick(center.lat, center.lng)
+          }}>Use map center</button>
+          <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs" onClick={cancelMapPick}>Cancel location selection</button>
+        </div>
+      )}
+      <div ref={mapRegionRef} className="relative isolate h-80 overflow-hidden rounded border border-border-elevated bg-surface md:h-96" role="region" aria-label="Live operations map with guard, vehicle, and client site markers">
         <MapContainer
+          ref={mapRef}
           center={mapCenter}
           zoom={12}
           className="h-full w-full"
-          scrollWheelZoom
+          scrollWheelZoom={false}
           bounds={mapBounds}
         >
           <MapViewportSync center={mapCenter} />
@@ -1144,7 +1251,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           />
           <MapZoomTracker onZoomChange={setMapZoom} />
           <MapResizeObserver />
-          <MapClickPicker enabled={isElevatedUser && mapPickMode !== 'idle'} onPick={handleMapPick} />
+          <MapClickPicker enabled={isElevatedUser && mapPickMode !== 'idle'} onPick={handleMapPick} onCancel={cancelMapPick} />
 
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -1378,32 +1485,6 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           ) : null}
         </MapContainer>
 
-        <div
-          className="absolute left-14 top-3 z-[410] flex max-w-[calc(100%-4.25rem)] flex-wrap gap-1.5 rounded-2xl border border-border-subtle bg-surface/90 p-1.5 shadow-sm backdrop-blur-md sm:rounded-full"
-          role="group"
-          aria-label="Map layer visibility"
-        >
-          {([
-            ['guards', `Guards (${guardTelemetry.length})`, 'bg-success'],
-            ['vehicles', `Vehicles (${vehicleTelemetry.length})`, 'bg-info'],
-            ['clientSites', `Sites (${clientSites.length})`, 'bg-warning'],
-            ['alerts', `Alerts (${alertMarkers.length})`, 'bg-danger'],
-          ] as const).map(([layer, label, dot]) => (
-            <button
-              key={layer}
-              type="button"
-              aria-pressed={layerVisibility[layer]}
-              aria-label={`${label} layer ${layerVisibility[layer] ? 'visible' : 'hidden'}`}
-              onClick={() => setLayerVisibility((current) => ({ ...current, [layer]: !current[layer] }))}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border-subtle px-3 py-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${layerVisibility[layer] ? 'bg-surface/90 text-text-primary shadow-sm' : 'bg-surface-elevated text-text-secondary'}`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${layerVisibility[layer] ? dot : 'bg-text-tertiary'}`} aria-hidden="true" />
-              {label}
-              <span className="sr-only">{layerVisibility[layer] ? 'On' : 'Off'}</span>
-            </button>
-          ))}
-        </div>
-
         <details className="absolute bottom-3 left-3 z-[410] max-w-[calc(100%-1.5rem)] rounded-lg border border-border-subtle bg-surface/95 px-3 py-2 shadow-sm backdrop-blur-md sm:hidden">
           <summary className="cursor-pointer list-none text-xs font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
             Coverage: {coverageStatus}
@@ -1436,8 +1517,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           <div className="pointer-events-none absolute inset-0 z-[330] flex items-center justify-center p-4">
             <div className="max-w-md rounded border border-border bg-surface-elevated px-4 py-3 text-center shadow-sm">
               <p className="text-sm font-semibold text-text-primary">Live tracking unavailable for this account</p>
-              <p className="mt-1 text-xs text-text-secondary">Live tracking is available for field supervisors and guards.</p>
-              <p className="mt-1 text-xs text-text-secondary">Sign in with a supervisor or guard account to view live positions.</p>
+              <p className="mt-1 text-xs text-text-secondary">This account cannot view live positions.</p>
             </div>
           </div>
         ) : null}
@@ -1449,25 +1529,9 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
               <p className="mt-1 text-xs text-text-secondary">Tracked guards appear here as soon as heartbeat updates arrive, even when unscheduled.</p>
               <p className="mt-1 text-xs text-text-secondary">
                 {shouldPromptClientSiteSetup
-                  ? 'No client sites are configured yet. Supervisors can add client sites using the map controls.'
+                  ? 'No client sites are configured yet. Open Site settings to add one if your role permits it.'
                   : 'Client sites are configured and waiting for incoming guard location updates.'}
               </p>
-            </div>
-          </div>
-        ) : null}
-
-        {showDegradedBanner ? (
-          <div className="absolute left-3 right-3 top-28 z-[420] sm:top-16">
-            <div className="flex items-start justify-between gap-3 rounded border border-warning-border bg-warning-bg px-3 py-2 shadow-sm" role="status" aria-live="polite">
-              <p className="text-sm text-text-secondary">Live tracking data temporarily unavailable - map shows last known positions.</p>
-              <button
-                type="button"
-                onClick={() => setDismissedDegradedError(error)}
-                className="min-h-11 rounded-md border border-warning-border bg-warning-bg px-2 py-1 text-xs font-semibold uppercase tracking-wide text-warning-text"
-                aria-label="Dismiss live tracking degraded state notice"
-              >
-                Dismiss
-              </button>
             </div>
           </div>
         ) : null}
@@ -1521,7 +1585,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
             onKeyDown={(event) => {
               if (event.key !== 'Escape') return
               event.preventDefault()
-              setSelectedTelemetry(null)
+              closeAssetInspector()
             }}
             className="absolute inset-y-0 right-0 z-[500] flex w-[min(22rem,calc(100%-1rem))] flex-col overflow-y-auto border-l border-border-subtle bg-surface/95 p-4 shadow-xl outline-none backdrop-blur-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
           >
@@ -1544,7 +1608,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedTelemetry(null)}
+                onClick={closeAssetInspector}
                 className="grid min-h-11 min-w-11 place-items-center rounded-md border border-border-subtle text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 aria-label="Close asset inspection"
               >
@@ -1609,6 +1673,21 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           </aside>
         ) : null}
       </div>
+
+      {visibleTelemetry.length > 0 && (
+        <details className="mt-3 rounded border border-border-subtle bg-surface-elevated px-3">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-text-primary">Inspect tracked assets</summary>
+          <ul className="grid max-h-64 gap-1 overflow-y-auto pb-3 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleTelemetry.map((entry) => (
+              <li key={entry.point.id}>
+                <button type="button" onClick={() => openAssetInspector(entry)} className="soc-btn soc-btn-neutral min-h-11 w-full justify-start px-3 text-left text-xs">
+                  <span className="wrap-anywhere">{assetName(entry)} · {entry.heartbeatState === 'active' ? 'Live' : entry.heartbeatState === 'stale' ? 'Stale' : 'Offline'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-md border border-info-border bg-info-bg px-3 py-2">
@@ -1742,8 +1821,12 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
       </div>
 
       {isElevatedUser ? (
-        <div ref={siteManagerRef} className="mt-4 rounded border border-border-subtle bg-surface-elevated p-3">
-          <h4 className="text-sm font-bold uppercase tracking-wide text-text-primary">Client Location Manager</h4>
+        <details ref={siteManagerRef} className="group/site mt-4 scroll-mt-4 rounded border border-border-subtle bg-surface-elevated px-3">
+          <summary ref={siteSettingsSummaryRef} className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus">
+            Site settings
+            <ChevronDown size={17} className="group-open/site:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="border-t border-border-subtle pb-3 pt-2">
           <p className="mt-1 text-xs text-text-tertiary">Add a site and its automatic guard check-in area in one step.</p>
 
           <form onSubmit={handleSubmit} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -1782,7 +1865,8 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
               <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setMapPickMode(editingSiteId ? 'edit' : 'add')}
+                ref={mapLocationButtonRef}
+                onClick={beginMapPick}
                 className="soc-btn soc-btn-secondary min-h-11 px-3 text-xs"
               >
                 <MapPin size={15} aria-hidden="true" />
@@ -1928,7 +2012,8 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
               </div>
             </div>
           ) : null}
-        </div>
+          </div>
+        </details>
       ) : null}
       <ConfirmationDialog
         open={Boolean(sitePendingDeletionId)}

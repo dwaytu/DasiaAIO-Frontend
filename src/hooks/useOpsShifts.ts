@@ -39,7 +39,10 @@ export async function fetchOpsShifts(scope: 'today' | 'all', signal?: AbortSigna
       { headers, signal, cache: 'no-store' },
       'Failed to load shifts',
     )
-    const batch = Array.isArray(response) ? response : (response.shifts || [])
+    const batch = Array.isArray(response) ? response : response?.shifts
+    if (!Array.isArray(batch) || batch.some((shift) => !shift || typeof shift.id !== 'string')) {
+      throw new Error('Shift data is unavailable. Refresh to try again.')
+    }
     shifts.push(...batch)
     if (Array.isArray(response) || !response.total || shifts.length >= response.total || batch.length === 0) break
     page += 1

@@ -547,7 +547,33 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                   </label>
                   <p className="mt-2 text-sm text-text-secondary" role="status" aria-live="polite">{filteredGuardRows.length} matching guard{filteredGuardRows.length === 1 ? '' : 's'}; page {guardPage} of {guardPageCount}.</p>
                 </div>
-                <div className="overflow-auto">
+                <ul className="divide-y divide-border-subtle lg:hidden" aria-label="Detailed guard metrics">
+                  {visibleGuardRows.map((row) => (
+                    <li key={row.guardId} className="space-y-2 px-4 py-3">
+                      <p className="break-words font-semibold text-text-primary">{row.guardName}</p>
+                      <dl className="grid grid-cols-2 gap-2 text-sm text-text-secondary">
+                        <div><dt>Attendance</dt><dd className="font-semibold text-text-primary">{row.attendedShifts + row.noShows > 0 ? formatPercent(row.attendanceRate) : '—'} ({row.attendedShifts}/{row.attendedShifts + row.noShows})</dd></div>
+                        <div><dt>Period merit</dt><dd className="font-semibold text-info-text">{formatPercent(row.meritScore)}</dd></div>
+                      </dl>
+                      {!!row.unresolvedShifts && <p className="text-sm text-warning-text">{row.unresolvedShifts} awaiting review</p>}
+                      <details className="rounded border border-border-subtle">
+                        <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium text-text-primary">Performance details</summary>
+                        <dl className="grid grid-cols-2 gap-2 border-t border-border-subtle p-3 text-sm text-text-secondary">
+                          <div><dt>Late check-ins</dt><dd>{row.lateCheckIns}</dd></div>
+                          <div><dt>Completed shifts</dt><dd>{row.completedShifts}</dd></div>
+                          {!!row.partialShifts && <div><dt>Partial shifts</dt><dd>{row.partialShifts}</dd></div>}
+                          {!!row.authorizedEarlyReleases && <div><dt>Authorized early releases</dt><dd>{row.authorizedEarlyReleases}</dd></div>}
+                          <div><dt>No-shows</dt><dd>{row.noShows}</dd></div>
+                          <div><dt>Reports filed</dt><dd>{row.incidentReportsSubmitted}</dd></div>
+                          <div><dt>Guard eval</dt><dd>{row.evaluationCount > 0 ? formatRating(row.averageClientRating) : '—'} ({row.evaluationCount})</dd></div>
+                          <div><dt>Shifts covered</dt><dd>{row.replacementFrequency}</dd></div>
+                          <div><dt>Shifts replaced</dt><dd>{row.shiftsReplaced ?? '—'}</dd></div>
+                        </dl>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden overflow-auto lg:block print:block">
                   <table className="w-full min-w-[1120px] border-collapse">
                     <thead className="thead-glass">
                       <tr>

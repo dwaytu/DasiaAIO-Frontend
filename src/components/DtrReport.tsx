@@ -340,7 +340,34 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                   <p className="mt-1 text-sm">Reporting period: {reportingPeriod}</p>
                   <p className="mt-1 text-sm">Records shown: {rangeLabel} ? Philippine time</p>
                 </div>
-                <div className="dtr-print-table-wrap overflow-x-auto">
+                <ul className="space-y-3 lg:hidden print:hidden" aria-label="Daily time records">
+                  {report.items.map((item) => (
+                    <li key={item.shiftId} className="rounded border border-border-subtle px-3 py-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 break-words">
+                          <p className="font-semibold text-text-primary">{item.guardName}</p>
+                          <p className="text-sm text-text-secondary">{item.clientSite}</p>
+                        </div>
+                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusClass(item.status)}`}>{shiftStatusLabel(item.status)}</span>
+                      </div>
+                      <p className="mt-2 text-sm text-text-secondary">{formatDateTime(item.scheduledStart)} to {formatDateTime(item.scheduledEnd)}</p>
+                      <details className="mt-2 rounded border border-border-subtle">
+                        <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium text-text-primary">Attendance details</summary>
+                        <dl className="grid gap-2 border-t border-border-subtle p-3 text-sm text-text-secondary">
+                          <div><dt className="font-medium text-text-primary">Guard ID</dt><dd className="break-all">{item.guardId}</dd></div>
+                          <div><dt className="font-medium text-text-primary">Recorded check-in</dt><dd>{formatDateTime(item.actualCheckIn)}</dd></div>
+                          <div><dt className="font-medium text-text-primary">Recorded checkout</dt><dd>{formatDateTime(item.actualCheckOut)}</dd></div>
+                          {item.verifiedCheckIn && <div><dt className="font-medium text-text-primary">Verified check-in</dt><dd>{formatDateTime(item.verifiedCheckIn)}</dd></div>}
+                          {item.verifiedCheckOut && <div><dt className="font-medium text-text-primary">Verified checkout</dt><dd>{formatDateTime(item.verifiedCheckOut)}</dd></div>}
+                          <div><dt className="font-medium text-text-primary">Recorded hours</dt><dd>{formatHours(item.totalHours)}</dd></div>
+                          {item.verifiedHours != null && <div><dt className="font-medium text-text-primary">Verified hours</dt><dd>{formatHours(item.verifiedHours)}</dd></div>}
+                          {typeof item.lateMinutes === 'number' && <div><dt className="font-medium text-text-primary">Late</dt><dd>{item.lateMinutes} min</dd></div>}
+                        </dl>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+                <div className="dtr-print-table-wrap hidden overflow-x-auto lg:block print:block">
                   <table className="dtr-print-table w-full min-w-[1100px] border-collapse text-left text-sm">
                     <thead className="sticky top-0 z-10 h-11 border-b border-border-subtle bg-surface-elevated/60 text-xs font-semibold uppercase tracking-wider text-text-tertiary backdrop-blur-xs">
                       <tr>

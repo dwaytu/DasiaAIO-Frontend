@@ -5,27 +5,22 @@ interface ErrorBoundaryProps {
   children: ReactNode
   sectionLabel: string
   onRetry?: () => void
+  inline?: boolean
+  renderRecovery?: (recovery: ReactNode) => ReactNode
 }
 
 interface ErrorBoundaryState {
   hasError: boolean
-  errorMessage: string
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props)
-    this.state = {
-      hasError: false,
-      errorMessage: '',
-    }
+    this.state = { hasError: false }
   }
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return {
-      hasError: true,
-      errorMessage: error.message || 'Unexpected rendering error',
-    }
+  static getDerivedStateFromError(): ErrorBoundaryState {
+    return { hasError: true }
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
@@ -36,10 +31,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 
   private handleRetry = (): void => {
-    this.setState({
-      hasError: false,
-      errorMessage: '',
-    })
+    this.setState({ hasError: false })
 
     if (this.props.onRetry) {
       this.props.onRetry()
@@ -51,27 +43,20 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       return this.props.children
     }
 
-    return (
-      <main id="maincontent" className="flex h-full items-center justify-center p-4" tabIndex={-1}>
-        <section className="w-full max-w-lg rounded border border-danger-border bg-surface p-6 shadow-xl" role="alert" aria-live="assertive">
-          <h2 className="text-2xl font-bold text-text-primary">Section error detected</h2>
-          <p className="mt-3 text-sm text-text-secondary">
-            SENTINEL could not render the {this.props.sectionLabel.toLowerCase()}. Reload this section to recover.
-          </p>
-          {this.state.errorMessage ? (
-            <p className="mt-3 rounded-md border border-danger-border bg-danger-bg p-2 text-xs text-danger-text">
-              {this.state.errorMessage}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            onClick={this.handleRetry}
-            className="soc-btn-primary mt-5"
-          >
-            Reload section
-          </button>
-        </section>
-      </main>
+    const recovery = (
+      <section className="w-full rounded border border-warning-border bg-surface p-4">
+        <div role="alert">
+          <h2 className="text-base font-bold text-text-primary">{this.props.sectionLabel} unavailable</h2>
+          <p className="mt-2 text-sm text-text-secondary">This section could not load. Try again to recover it.</p>
+        </div>
+        <button type="button" onClick={this.handleRetry} className="soc-btn soc-btn-neutral mt-3 min-h-11 px-3">
+          Retry {this.props.sectionLabel.toLowerCase()}
+        </button>
+      </section>
+    )
+    if (this.props.renderRecovery) return this.props.renderRecovery(recovery)
+    return this.props.inline ? recovery : (
+      <main id="maincontent" className="mx-auto flex h-full max-w-lg items-center px-4" tabIndex={-1}>{recovery}</main>
     )
   }
 }

@@ -13,6 +13,7 @@ import PredictiveAlertsPanel from './PredictiveAlertsPanel'
 import GuardAbsencePredictionPanel from './GuardAbsencePredictionPanel'
 import ReplacementSuggestionPanel from './ReplacementSuggestionPanel'
 import ShiftReliefQueue from './ShiftReliefQueue'
+import PostCheckOperations from './PostCheckOperations'
 import VehicleMaintenancePredictionPanel from './VehicleMaintenancePredictionPanel'
 import IncidentSeverityMonitoringPanel from './IncidentSeverityMonitoringPanel'
 import TodaysShiftOperations from './TodaysShiftOperations'
@@ -57,6 +58,12 @@ const humanizeStatus = (status: string): string => {
 function eventSortTime(timestamp?: string): number {
   const time = Date.parse(timestamp ?? '')
   return Number.isFinite(time) ? time : Number.MAX_SAFE_INTEGER
+}
+
+function focusQueueSection(id: string) {
+  const section = document.getElementById(id)
+  section?.focus({ preventScroll: true })
+  section?.scrollIntoView({ block: 'start' })
 }
 
 const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions, onNavigate }) => {
@@ -152,9 +159,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
       ? 'Warning'
       : 'Operational'
   const systemHealthState = systemStatus.toLowerCase() as 'operational' | 'warning' | 'critical'
-  const activeIncidents = incidentsState.activeCount > 0
-    ? incidentsState.activeCount
-    : alerts.filter((alert) => alert.severity === 'critical' || alert.severity === 'warning').length
+  const activeIncidents = incidentsState.activeCount
   const guardsCapacity = summary.totalApprovedGuards
   const threatLevel = operationalAlertCount >= 3 || summary.guardsAbsentToday > 0
     ? 'High'
@@ -300,6 +305,8 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
     () => [...incidentAlerts].sort((a, b) => eventSortTime(a.createdAt) - eventSortTime(b.createdAt)),
     [incidentAlerts],
   )
+  const urgentAlerts = incidentAlerts.filter((item) => item.severity === 'critical' || item.isPanic)
+  const canManageCoverage = can(user?.role, 'manage_schedules')
 
   useEffect(() => {
     const active = Boolean(sosIncident) || incidentAlerts.some((incident) => incident.severity === 'critical' || incident.isPanic)
@@ -311,6 +318,18 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
 
   const attentionItems = useMemo<AttentionItem[]>(() => {
     const items: AttentionItem[] = []
+    const uncoveredPosts = displayShifts.filter((shift) => shift.coverage_needed)
+    if (uncoveredPosts.length > 0) {
+      items.push({
+        id: 'uncovered-posts',
+        title: `${uncoveredPosts.length} ${uncoveredPosts.length === 1 ? 'post needs' : 'posts need'} coverage`,
+        detail: uncoveredPosts.map((shift) => shift.client_site || 'Unassigned site').slice(0, 3).join(', '),
+        priority: 'urgent',
+        icon: UserRoundCheck,
+        actionLabel: 'Open shift relief',
+        onAction: canManageCoverage ? () => focusQueueSection('command-shift-relief') : undefined,
+      })
+    }
     const missedCheckIns = displayShifts.filter((shift) => shift.missed_check_in)
     if (missedCheckIns.length > 0) {
       items.push({
@@ -320,11 +339,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
         priority: 'high',
         icon: TimerReset,
         actionLabel: 'Review coverage',
-        onAction: () => {
-          const replacementPanel = document.getElementById('smart-guard-replacement')
-          replacementPanel?.scrollIntoView({ block: 'start' })
-          replacementPanel?.focus({ preventScroll: true })
-        },
+        onAction: () => focusQueueSection('smart-guard-replacement'),
       })
     }
     const navigateTo = (view: string) => (onNavigate ? () => onNavigate(view) : undefined)
@@ -340,7 +355,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
         priority: hasUrgentIncident ? 'urgent' : 'high',
         icon: Siren,
         actionLabel: 'Review incidents',
-        onAction: navigateTo('operations-map'),
+        onAction: hasUrgentIncident ? () => focusQueueSection('command-urgent-alerts') : navigateTo('operations-map'),
       })
     }
 
@@ -408,7 +423,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
     return items
       .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority])
       .slice(0, 6)
-  }, [activeIncidents, displayShifts, incidentAlerts, onNavigate, summary.expiringGuardPermits, summary.guardsAbsentToday, summary.overdueFirearmReturns, summary.pendingGuardApprovals, summary.vehiclesInMaintenance])
+  }, [activeIncidents, canManageCoverage, displayShifts, incidentAlerts, onNavigate, summary.expiringGuardPermits, summary.guardsAbsentToday, summary.overdueFirearmReturns, summary.pendingGuardApprovals, summary.vehiclesInMaintenance])
 
   if (isBootstrapping) {
     return (
@@ -432,10 +447,37 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
             onFocusMap={handleFocusMap}
           />
         ) : null}
-        <AttentionQueue
-          items={attentionItems}
-          isDegraded={summaryState.degraded || Boolean(incidentsState.error || shiftsState.error)}
-        />
+        <section className="space-y-3" aria-label="Command action queue">
+          {canManageCoverage && (
+            <nav aria-label="Command follow-up shortcuts" className="flex flex-wrap gap-2">
+              {urgentAlerts.length > 0 && (
+                <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => focusQueueSection('command-urgent-alerts')}>Urgent alerts</button>
+              )}
+              <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => focusQueueSection('command-post-checks')}>Post-check follow-up</button>
+              <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => focusQueueSection('command-shift-relief')}>Shift relief</button>
+            </nav>
+          )}
+          {urgentAlerts.length > 0 && (
+            <div id="command-urgent-alerts" tabIndex={-1} className="scroll-mt-4">
+              <IncidentAlertFeed alerts={urgentAlerts} onUpdateStatus={handleIncidentStatusUpdate} />
+            </div>
+          )}
+          <AttentionQueue
+            items={attentionItems}
+            isDegraded={summaryState.degraded || Boolean(incidentsState.error || shiftsState.error)}
+            clearLabel="No incident or coverage alerts in this summary"
+          />
+          {canManageCoverage && (
+            <div className="grid items-start gap-3 xl:grid-cols-2">
+              <div id="command-post-checks" tabIndex={-1} className="scroll-mt-4">
+                <PostCheckOperations followUpOnly />
+              </div>
+              <div id="command-shift-relief" tabIndex={-1} className="scroll-mt-4">
+                <ShiftReliefQueue onAssigned={() => { void Promise.allSettled([shiftsState.refresh(), summaryState.refresh()]) }} />
+              </div>
+            </div>
+          )}
+        </section>
 
         <SystemStatusBanner
           status={systemHealthState}
@@ -516,10 +558,9 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
           <QuickActionsPanel actions={quickActions} />
         </div>
 
-        <div className="mt-4 border-t border-border-subtle pt-4" aria-labelledby="today-operations-title">
+        <div className="mt-4 border-t border-border-subtle pt-4" aria-labelledby="field-summary-title">
           <div className="mb-2 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-            <h3 id="today-operations-title" className="text-[11px] font-bold uppercase tracking-[0.16em] text-text-tertiary">Today's operations</h3>
-            <p className="text-xs text-text-secondary">Current field coverage and active work.</p>
+            <h3 id="field-summary-title" className="text-[11px] font-bold uppercase tracking-[0.16em] text-text-tertiary">Field summary</h3>
           </div>
           <OperationalSummaryStrip
             metrics={[
@@ -563,9 +604,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
             onAssigned={async () => { await Promise.allSettled([shiftsState.refresh(), summaryState.refresh()]) }}
           />
         </div>
-        {can(user?.role, 'manage_schedules') && (
-          <ShiftReliefQueue onAssigned={() => { void Promise.allSettled([shiftsState.refresh(), summaryState.refresh()]) }} />
-        )}
       </SectionPanel>
 
       <SectionPanel
@@ -582,6 +620,8 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
           <IncidentAlertFeed
             alerts={chronologicalIncidentAlerts}
             onUpdateStatus={handleIncidentStatusUpdate}
+            loading={incidentsState.loading}
+            error={incidentsState.error}
           />
         </div>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -625,9 +665,12 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ quickActions,
         </div>
       </SectionPanel>
 
-      {(summaryState.error || shiftsState.error || assetsState.error) && (
-        <div className="rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text" role="status" aria-live="polite">
-          Command center loaded with partial data. Last service check: {serviceState.services.lastChecked}.
+      {(summaryState.error || shiftsState.error || assetsState.error || incidentsState.error) && (
+        <div className="flex flex-wrap items-center gap-3 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
+          <p role="status">Command center loaded with partial data. Last service check: {serviceState.services.lastChecked}.</p>
+          <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => {
+            void Promise.allSettled([summaryState.refresh(), shiftsState.refresh(), assetsState.refresh(), incidentsState.refresh()])
+          }}>Refresh command data</button>
         </div>
       )}
       </section>

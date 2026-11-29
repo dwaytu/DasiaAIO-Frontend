@@ -32,15 +32,17 @@ const ICON_COLOR: Record<Toast['type'], string> = {
 
 const MAX_VISIBLE = 3
 
-export default function ToastContainer() {
+export default function ToastContainer({ inline = false }: { inline?: boolean }) {
   const { toasts, removeToast } = useUI()
-  const visible: Toast[] = toasts.slice(-MAX_VISIBLE).reverse()
+  const visible: Toast[] = toasts.slice(inline ? -1 : -MAX_VISIBLE).reverse()
 
   if (visible.length === 0) return null
 
   return (
     <div
-      className="pointer-events-none fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] left-[calc(0.75rem+env(safe-area-inset-left,0px))] right-[calc(0.75rem+env(safe-area-inset-right,0px))] z-(--z-toast) flex flex-col gap-2 md:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] md:left-auto md:right-[calc(1rem+env(safe-area-inset-right,0px))] md:w-[min(24rem,calc(100vw-2rem))]"
+      className={inline
+        ? 'mx-auto w-full max-w-5xl shrink-0 px-2 pb-[calc(0.25rem+env(safe-area-inset-bottom,0px))]'
+        : 'pointer-events-none fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] left-[calc(0.75rem+env(safe-area-inset-left,0px))] right-[calc(0.75rem+env(safe-area-inset-right,0px))] z-(--z-toast) flex flex-col gap-2 md:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] md:left-auto md:right-[calc(1rem+env(safe-area-inset-right,0px))] md:w-[min(24rem,calc(100vw-2rem))]'}
       aria-label="Notifications"
     >
       {visible.map((toast) => {
@@ -56,7 +58,7 @@ export default function ToastContainer() {
           >
             <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${ICON_COLOR[toast.type]}`} aria-hidden="true" />
 
-            <p className="flex-1 text-sm leading-snug">{toast.message}</p>
+            <p className={`flex-1 text-sm leading-snug ${inline ? 'max-h-16 overflow-y-auto' : ''}`}>{toast.message}</p>
 
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { fetchJsonOrThrow } from '../../utils/api'
 import { useOpsSummary } from '../useOpsSummary'
 
@@ -42,6 +42,22 @@ describe('useOpsSummary', () => {
     expect(result.current.degraded).toBe(true)
     expect(result.current.degradedSources).toContain('overdue firearm returns')
     expect(result.current.error).toContain('Operational summary is incomplete')
+  })
+
+  it('keeps the last trip count when a successful HTTP response has an invalid payload', async () => {
+    let malformed = false
+    mockedFetchJsonOrThrow.mockImplementation(async (url) => {
+      const { pathname } = new URL(String(url))
+      if (pathname === '/api/trips') return malformed ? { trips: {} } : { trips: [{ status: 'active' }] }
+      return []
+    })
+
+    const { result } = renderHook(() => useOpsSummary())
+    await waitFor(() => expect(result.current.summary.activeArmoredCarTrips).toBe(1))
+    malformed = true
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.summary.activeArmoredCarTrips).toBe(1)
+    expect(result.current.degradedSources).toEqual(['active armored car trips'])
   })
 
   it('counts all pages of the same attendance-aware shifts used in Today’s Shifts', async () => {

@@ -12,6 +12,7 @@ import { normalizeRole } from '../../types/auth'
 import CommandCenterDashboard from '../dashboard/CommandCenterDashboard'
 import OperationalMapPanel from '../dashboard/OperationalMapPanel'
 import PostCheckOperations from '../dashboard/PostCheckOperations'
+import ErrorBoundary from '../ErrorBoundary'
 import ResourceManagementPanel from './ResourceManagementPanel'
 import { OperationalEventProvider } from '../../context/OperationalEventContext'
 import AssignmentPicker from '../dashboard/AssignmentPicker'
@@ -27,7 +28,7 @@ import { ROUTES, VIEW_TO_ROUTE } from '../../router/routes'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
 import { formatVehicleIdentifier } from '../../utils/vehicleIdentifier'
 import { shiftStatusLabel, shiftStatusTone } from '../../utils/shiftRelief'
-import { fetchOpsShifts } from '../../hooks/useOpsShifts'
+import { fetchOpsShifts, type OpsShift } from '../../hooks/useOpsShifts'
 import { can } from '../../utils/permissions'
 import { isTripInProgress, saveTripStatus } from '../../utils/tripManagement'
 import {
@@ -50,6 +51,19 @@ import SearchableSelect from '../shared/SearchableSelect'
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError'
+}
+
+type MissionField = 'mission-name' | 'mission-date' | 'mission-start-time' | 'mission-end-time'
+  | 'mission-firearm' | 'mission-vehicle' | `mission-guard-${number}`
+type MissionFieldErrors = Partial<Record<MissionField, string>>
+
+const scheduleDetailTime = new Intl.DateTimeFormat('en-PH', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: MANILA_TIME_ZONE,
+})
+
+function formatScheduleDetailTime(value?: string): string {
+  const time = value ? Date.parse(value) : NaN
+  return Number.isFinite(time) ? scheduleDetailTime.format(time) : 'Unavailable'
 }
 
 const AuditDashboard = lazy(() => import('../AuditDashboard'))
@@ -267,21 +281,18 @@ const SuperadminOperationsMapSection: FC<SuperadminOperationsMapSectionProps> = 
   }, [hasTrackingAccess, trackingAccuracyMode, trackingPoints])
 
   return (
-    <div className="flex-1 overflow-y-auto w-full animate-fade-in">
-      <section className="soc-surface p-4 md:p-5 mb-4">
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-text-tertiary">Intelligence</p>
-        <h1 className="text-2xl font-black uppercase tracking-wide text-text-primary">Operations Map</h1>
-        <p className="mt-1 text-sm text-text-secondary">Live geospatial view with guard movement intelligence, geofence alerts, and client location management.</p>
-      </section>
-      <PostCheckOperations />
-      <div className="soc-surface p-0 overflow-hidden rounded" style={{ minHeight: '600px' }}>
+    <div className="w-full min-w-0 space-y-4 animate-fade-in">
+      <ErrorBoundary sectionLabel="Operations Map" inline>
         <OperationalEventProvider>
           <OperationalMapPanel
             recentVehicleReports={mapCounts.recentVehicleReports}
             recentGuardReports={mapCounts.recentGuardReports}
           />
         </OperationalEventProvider>
-      </div>
+      </ErrorBoundary>
+      <ErrorBoundary sectionLabel="Post checks" inline>
+        <PostCheckOperations />
+      </ErrorBoundary>
     </div>
   )
 }
@@ -295,7 +306,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const [editingShift, setEditingShift] = useState<any | null>(null)
   const [error, setError] = useState<string>('')
   const [activeSection, setActiveSection] = useState<'inbox' | 'dashboard' | 'approvals' | 'requests' | 'schedule' | 'missions' | 'analytics' | 'trips' | 'audit-log' | 'manage' | 'operations-map'>('dashboard')
-  const [shifts, setShifts] = useState<any[]>([])
+  const [shifts, setShifts] = useState<OpsShift[]>([])
   const [shiftsLoading, setShiftsLoading] = useState<boolean>(false)
   const [missions, setMissions] = useState<any[]>([])
   const [missionsLoading, setMissionsLoading] = useState<boolean>(false)
@@ -317,6 +328,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     special_requirements: ''
   })
   const [missionResponse, setMissionResponse] = useState<any>(null)
+  const [missionFieldErrors, setMissionFieldErrors] = useState<MissionFieldErrors>({})
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [quickUserFilter, setQuickUserFilter] = useState<'all' | 'active' | 'pending' | 'supervisor' | 'guard'>('all')
@@ -649,29 +661,46 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     }
   }
 
-  const handleMissionSubmit = async (e: React.FormEvent) => {
+  const showMissionFieldErrors = (errors: MissionFieldErrors) => {
+    setMissionFieldErrors(errors)
+    const [firstField] = Object.keys(errors)
+    if (firstField) requestAnimationFrame(() => document.getElementById(firstField)?.focus())
+  }
+
+  const missionControlA11y = (id: MissionField, description?: string) => ({
+    'aria-invalid': missionFieldErrors[id] ? true : undefined,
+    'aria-describedby': [description, missionFieldErrors[id] && `${id}-error`].filter(Boolean).join(' ') || undefined,
+  })
+
+  const missionFieldError = (id: MissionField) => missionFieldErrors[id] && (
+    <p id={`${id}-error`} className="mt-1 text-sm text-danger-text">{missionFieldErrors[id]}</p>
+  )
+
+  const handleMissionSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    setError('')
+    const errors: MissionFieldErrors = {}
+    if (!missionFormData.mission_name) errors['mission-name'] = 'Enter a mission name.'
+    selectedGuards.forEach((guard, index) => {
+      const field: MissionField = `mission-guard-${index + 1}`
+      if (!guard) errors[field] = 'Select a guard for this slot.'
+      else if (selectedGuards.indexOf(guard) !== index) errors[field] = 'Select a different guard for this slot.'
+    })
+    if (!selectedFirearms) errors['mission-firearm'] = 'Select a firearm.'
+    if (!availableVehicles.some((vehicle) => vehicle.id === selectedVehicles)) {
+      errors['mission-vehicle'] = 'Select a vehicle with an assigned driver.'
+    }
+    if (!missionFormData.date) errors['mission-date'] = 'Enter the mission date.'
+    if (!missionFormData.start_time) errors['mission-start-time'] = 'Enter a start time.'
+    if (!missionFormData.end_time) errors['mission-end-time'] = 'Enter an end time.'
+    else if (missionFormData.start_time && missionFormData.end_time <= missionFormData.start_time) {
+      errors['mission-end-time'] = 'End time must be later than start time.'
+    }
+    showMissionFieldErrors(errors)
+    if (Object.keys(errors).length > 0) return
+
     try {
       setMissionsLoading(true)
-      setError('')
-      
-      // Validate selections
-      if (selectedGuards.some((guard) => !guard) || new Set(selectedGuards).size !== selectedGuards.length) {
-        addNotification('error', 'Validation Error', 'Select one to three different guards')
-        setMissionsLoading(false)
-        return
-      }
-      if (!selectedFirearms) {
-        addNotification('error', 'Validation Error', 'Please select a firearm')
-        setMissionsLoading(false)
-        return
-      }
-      if (!availableVehicles.some((vehicle) => vehicle.id === selectedVehicles)) {
-        addNotification('error', 'Validation Error', 'Select a vehicle with an assigned driver')
-        setMissionsLoading(false)
-        return
-      }
-      
       const data = await fetchJsonOrThrow<any>(`${API_BASE_URL}/api/missions/assign`, {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -711,8 +740,13 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       await Promise.all([fetchMissions(), fetchAssignmentResources(true)])
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to assign mission'
-      setError(message)
-      addNotification('error', 'Mission Assignment Failed', message)
+      if (message.includes('Insufficient guards available')) showMissionFieldErrors({ 'mission-guard-1': message })
+      else if (message.includes('Insufficient firearms available')) showMissionFieldErrors({ 'mission-firearm': message })
+      else if (message.includes('Insufficient available vehicles')) showMissionFieldErrors({ 'mission-vehicle': message })
+      else {
+        setError(message)
+        addNotification('error', 'Mission Assignment Failed', message)
+      }
     } finally {
       setMissionsLoading(false)
     }
@@ -1600,7 +1634,40 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                     </button>
                   </div>
                   {shifts.length > 0 ? (
-                  <div className="flex-1 min-h-0 overflow-auto">
+                  <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-auto">
+                    <ul className="divide-y divide-border-subtle lg:hidden" aria-label="Guard schedules">
+                      {shifts.map((shift) => (
+                        <li key={shift.id} className="space-y-2 px-4 py-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0 break-words">
+                              <p className="font-semibold text-text-primary">{shift.guard_name || shift.guard_username || 'Guard'}</p>
+                              <p className="text-sm text-text-secondary">{shift.client_site || 'Unassigned site'}</p>
+                            </div>
+                            <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-medium ${shiftStatusTone(shift.status ?? 'scheduled')}`}>
+                              {shiftStatusLabel(shift.status ?? 'scheduled')}
+                            </span>
+                          </div>
+                          {shift.coverage_needed && <p className="text-sm font-semibold text-warning-text">Coverage needed</p>}
+                          <div className="flex flex-wrap gap-2">
+                            {shift.reviewable && can(user.role, 'manage_schedules') && (
+                              <AttendanceReviewAction shiftId={shift.id} guardName={shift.guard_name || shift.guard_username || 'guard'} onSaved={() => { void fetchShifts(false) }} />
+                            )}
+                            <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm" onClick={() => setEditingShift(shift)}>
+                              Edit schedule<span className="sr-only"> for {shift.guard_name || shift.guard_username || 'guard'}</span>
+                            </button>
+                          </div>
+                          <details className="rounded border border-border-subtle">
+                            <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium text-text-primary">Shift details</summary>
+                            <dl className="grid gap-2 border-t border-border-subtle px-3 py-2 text-sm text-text-secondary">
+                              <div><dt className="font-medium text-text-primary">Start</dt><dd>{formatScheduleDetailTime(shift.start_time ?? shift.startTime)}</dd></div>
+                              <div><dt className="font-medium text-text-primary">End</dt><dd>{formatScheduleDetailTime(shift.end_time)}</dd></div>
+                              {shift.guard_username && <div><dt className="font-medium text-text-primary">Username</dt><dd className="break-all">{shift.guard_username}</dd></div>}
+                            </dl>
+                          </details>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="hidden lg:block">
                     <table className="w-full border-collapse min-w-[600px]">
                       <thead className="h-11 border-b border-border-subtle bg-surface-elevated/50 text-xs font-semibold uppercase tracking-wider text-text-tertiary">
                         <tr>
@@ -1648,6 +1715,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                         ))}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 ) : (
                   <EmptyState icon={CalendarX2} title="No schedules found" subtitle="No assignments match the current roster. Create a schedule to assign a guard to a client site." />
@@ -1765,9 +1833,12 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
           </div>
         ) : activeSection === 'missions' ? (
           <div className="flex-1 overflow-y-auto w-full animate-fade-in">
-            {/* Mission Assignment Form */}
-            <section className="w-full table-glass rounded p-6 md:p-8 mb-6">
-              <h2 className="text-2xl font-bold text-text-primary mb-6">Assign New Mission</h2>
+            <nav aria-label="Mission sections" className="mb-4 flex flex-wrap gap-2">
+              <a href="#mission-assignment" className="soc-btn soc-btn-neutral min-h-11">Assign mission</a>
+              <a href="#mission-history" className="soc-btn soc-btn-neutral min-h-11">View mission history</a>
+            </nav>
+            <section id="mission-assignment" tabIndex={-1} aria-labelledby="mission-assignment-heading" className="mb-6 w-full scroll-mt-4 rounded table-glass p-4 sm:p-6 md:p-8">
+              <h2 id="mission-assignment-heading" className="mb-6 text-2xl font-bold text-text-primary">Assign New Mission</h2>
               {error && (
                 <div className="mb-4 p-3 bg-danger-bg border border-danger-border text-danger-text rounded text-sm">
                   {error}
@@ -1801,12 +1872,28 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   </button>
                 </div>
               )}
-              <form onSubmit={handleMissionSubmit} className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              <form
+                onSubmit={handleMissionSubmit}
+                onChange={(event) => {
+                  const id = (event.target as HTMLInputElement).id as MissionField
+                  if (missionFieldErrors[id] || (id === 'mission-start-time' && missionFieldErrors['mission-end-time'])) {
+                    setMissionFieldErrors((current) => {
+                      const next = { ...current }
+                      delete next[id]
+                      if (id === 'mission-start-time') delete next['mission-end-time']
+                      return next
+                    })
+                  }
+                }}
+                noValidate
+                className="grid grid-cols-1 gap-5 md:grid-cols-2"
+              >
                 <p id="mission-time-zone" className="text-sm text-text-secondary md:col-span-2">Enter the mission date and times in Philippine time (UTC+8).</p>
                 <div className="md:col-span-2">
                   <label className="soc-form-label" htmlFor="mission-name">Mission Name</label>
                   <input
                     id="mission-name"
+                    {...missionControlA11y('mission-name')}
                     type="text"
                     required
                     value={missionFormData.mission_name}
@@ -1814,6 +1901,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                     placeholder="Enter mission name"
                     className="soc-form-control w-full"
                   />
+                  {missionFieldError('mission-name')}
                 </div>
 
                 <fieldset className="min-w-0 space-y-3 md:col-span-2">
@@ -1823,6 +1911,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                       <div key={index} className="min-w-0">
                         <AssignmentPicker
                           id={`mission-guard-${index + 1}`}
+                          error={missionFieldErrors[`mission-guard-${index + 1}`]}
                           label={`Guard ${index + 1}`}
                           required
                           tone="teal"
@@ -1834,7 +1923,14 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                             .map((guard) => ({ value: guard.id, label: guard.full_name || guard.username }))}
                         />
                         {index > 0 && (
-                          <button type="button" className="soc-btn soc-btn-neutral mt-2" onClick={() => setSelectedGuards((guards) => guards.filter((_, slot) => slot !== index))}>
+                          <button type="button" className="soc-btn soc-btn-neutral mt-2" onClick={() => {
+                            setSelectedGuards((guards) => guards.filter((_, slot) => slot !== index))
+                            setMissionFieldErrors((current) => {
+                              const next = { ...current }
+                              for (let slot = index; slot < selectedGuards.length; slot++) delete next[`mission-guard-${slot + 1}`]
+                              return next
+                            })
+                          }}>
                             Remove guard {index + 1}
                           </button>
                         )}
@@ -1850,6 +1946,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
 
                 <AssignmentPicker
                   id="mission-firearm"
+                  error={missionFieldErrors['mission-firearm']}
                   label="Select Firearm"
                   required
                   tone="indigo"
@@ -1865,6 +1962,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
 
                 <AssignmentPicker
                   id="mission-vehicle"
+                  error={missionFieldErrors['mission-vehicle']}
                   label="Select Vehicle"
                   required
                   tone="amber"
@@ -1882,38 +1980,42 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   <label className="soc-form-label" htmlFor="mission-date">Date</label>
                   <input
                     id="mission-date"
+                    {...missionControlA11y('mission-date', 'mission-time-zone')}
                     type="date"
                     required
                     value={missionFormData.date}
                     onChange={(e) => setMissionFormData({...missionFormData, date: e.target.value})}
                     className="soc-form-control w-full"
                   />
+                  {missionFieldError('mission-date')}
                 </div>
 
                 <div>
                   <label className="soc-form-label" htmlFor="mission-start-time">Start Time</label>
                   <input
                     id="mission-start-time"
+                    {...missionControlA11y('mission-start-time', 'mission-time-zone')}
                     type="time"
-                    aria-describedby="mission-time-zone"
                     required
                     value={missionFormData.start_time}
                     onChange={(e) => setMissionFormData({...missionFormData, start_time: e.target.value})}
                     className="soc-form-control w-full"
                   />
+                  {missionFieldError('mission-start-time')}
                 </div>
 
                 <div>
                   <label className="soc-form-label" htmlFor="mission-end-time">End Time</label>
                   <input
                     id="mission-end-time"
+                    {...missionControlA11y('mission-end-time', 'mission-time-zone')}
                     type="time"
-                    aria-describedby="mission-time-zone"
                     required
                     value={missionFormData.end_time}
                     onChange={(e) => setMissionFormData({...missionFormData, end_time: e.target.value})}
                     className="soc-form-control w-full"
                   />
+                  {missionFieldError('mission-end-time')}
                 </div>
 
                 <div>
@@ -1956,9 +2058,11 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
               </form>
             </section>
 
-            {/* Mission History */}
-            <section className="w-full table-glass rounded p-6 md:p-8">
-              <h2 className="text-2xl font-bold text-text-primary mb-6">Mission History</h2>
+            <section id="mission-history" tabIndex={-1} aria-labelledby="mission-history-heading" className="w-full scroll-mt-4 rounded table-glass p-4 sm:p-6 md:p-8">
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+                <h2 id="mission-history-heading" className="text-2xl font-bold text-text-primary">Mission History</h2>
+                <a href="#mission-assignment" className="soc-btn soc-btn-neutral min-h-11">Back to assignment</a>
+              </div>
               {missionStatusError && (
                 <div role="alert" className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">
                   <p>{missionStatusError}</p>

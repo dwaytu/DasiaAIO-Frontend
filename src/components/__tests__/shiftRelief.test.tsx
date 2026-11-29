@@ -29,11 +29,12 @@ it('keeps an emergency report queued under the guard and sends its original time
     guardId: 'guard', shift: { id: 'shift', client_site: 'Gate One' },
     onClose: jest.fn(), onAttendanceChanged: jest.fn(),
   }
-  const { rerender } = render(<GuardShiftRelief {...props} online={false} />)
+  const { rerender } = render(<GuardShiftRelief {...props} initialImmediate online={false} />)
+  expect(screen.getByLabelText('I need to leave now')).toBeChecked()
   fireEvent.change(screen.getByLabelText('Short reason'), { target: { value: 'Urgent departure' } })
-  fireEvent.click(screen.getByLabelText('I need to leave now'))
   fireEvent.click(screen.getByRole('button', { name: 'Report emergency departure' }))
-  expect(screen.getByText(/Saved on this device/)).toBeVisible()
+  expect(screen.getByText(/Waiting to send.*Saved on this device/)).toBeVisible()
+  expect(screen.queryByText(/Sent to leadership/)).not.toBeInTheDocument()
   const payload = JSON.parse(localStorage.getItem('sentinel.relief.pending.guard')!)
   expect(payload).toEqual(expect.objectContaining({
     shiftId: 'shift', immediateDeparture: true, reportedDepartureAt: expect.any(String), requestId: expect.any(String),
@@ -42,6 +43,7 @@ it('keeps an emergency report queued under the guard and sends its original time
 
   rerender(<GuardShiftRelief {...props} online shift={null} />)
   expect(await screen.findByText(/Coverage needed.*Gate One/)).toBeVisible()
+  expect(screen.getByText(/Sent to leadership/)).toBeVisible()
   expect(request).toHaveBeenCalledWith('/requests', expect.objectContaining({ body: JSON.stringify(payload) }))
   expect(localStorage.getItem('sentinel.relief.pending.guard')).toBeNull()
   await waitFor(() => expect(props.onAttendanceChanged).toHaveBeenCalledTimes(1))

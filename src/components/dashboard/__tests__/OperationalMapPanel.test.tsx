@@ -159,7 +159,7 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
 
     render(<OperationalMapPanel recentVehicleReports={0} recentGuardReports={0} />)
 
-    expect(screen.getByText('Coverage unavailable')).toBeInTheDocument()
+    expect(screen.getByLabelText('Operational map')).toHaveTextContent('Coverage unavailable')
   })
 
   it('opens a truthful asset drawer and reveals schedule and activity details', async () => {
@@ -181,7 +181,7 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
     expect(screen.getByRole('region', { name: 'Asset activity details' })).toHaveTextContent('18.5 km/h')
   })
 
-  it('places a degraded-data notice below the responsive layer controls', () => {
+  it('places degraded-data recovery before the map controls so it cannot cover them', () => {
     mockOperationalMapData.mockReturnValue({
       clientSites: [],
       trackingPoints: [],
@@ -203,6 +203,9 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
 
     render(<OperationalMapPanel recentVehicleReports={0} recentGuardReports={0} />)
 
-    expect(screen.getByRole('status').parentElement).toHaveClass('top-28', 'sm:top-16')
+    const notice = screen.getByRole('status')
+    const controls = screen.getByLabelText('Map layer visibility')
+    expect(notice.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Dismiss live tracking degraded state notice' })).toBeInTheDocument()
   })
 })

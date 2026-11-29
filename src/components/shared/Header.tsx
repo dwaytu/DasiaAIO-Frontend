@@ -21,35 +21,36 @@ interface HeaderProps {
 
 const Header: FC<HeaderProps> = ({ title, badgeLabel, onLogout, rightSlot, onMenuClick, user, onNavigateToProfile, onNavigateToInbox, onNavigateToSettings, commandPaletteTrigger, tacticalAlertActive, onNavigateToTacticalAlert }) => {
   return (
-    <header className="relative isolate z-(--z-header) border-b border-border bg-surface/95 px-4 py-3 backdrop-blur md:px-8 md:py-4" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
-      <div className="flex items-start justify-between gap-3 max-[360px]:flex-wrap max-[360px]:gap-y-1 sm:items-center">
-      <div className="flex min-w-0 items-center gap-3">
-        {/* Mobile hamburger menu */}
+    <header className="relative isolate z-(--z-header) border-b border-border bg-surface/95 px-4 pb-2 backdrop-blur md:px-8 md:pb-4" style={{ paddingTop: 'calc(0.5rem + env(safe-area-inset-top, 0px))' }}>
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 md:min-h-12">
         <button
           type="button"
           onClick={onMenuClick}
-          className="soc-btn-neutral min-h-11 min-w-11 rounded-md p-2 text-text-secondary"
+          className="soc-btn-neutral col-start-1 row-start-1 min-h-11 min-w-11 rounded-md p-2 text-text-secondary"
           aria-label="Toggle navigation menu"
         >
           <Menu className="h-5 w-5" aria-hidden="true" />
         </button>
-        <div className="min-w-0">
-          <h1 className="m-0 text-xl font-bold uppercase tracking-wide text-text-primary md:text-2xl">{title}</h1>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-text-tertiary">Mission Console</p>
+        <div className="col-span-3 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 md:col-span-1 md:col-start-2 md:row-start-1">
+          <div className="min-w-0">
+            <h1 className="m-0 wrap-anywhere text-lg leading-tight font-bold uppercase tracking-wide text-text-primary md:text-2xl">{title}</h1>
+            <p className="hidden text-[11px] font-semibold uppercase tracking-wider text-text-tertiary md:block">Mission Console</p>
+          </div>
+          {badgeLabel && <div className="hidden md:block"><SectionBadge label={badgeLabel} /></div>}
         </div>
-        {badgeLabel && <div className="hidden sm:block"><SectionBadge label={badgeLabel} /></div>}
-      </div>
-      <HeaderGlobalActions
-        user={user}
-        onLogout={onLogout}
-        onNavigateToProfile={onNavigateToProfile}
-        onNavigateToInbox={onNavigateToInbox}
-        onNavigateToSettings={onNavigateToSettings}
-        extraAction={rightSlot}
-        commandPaletteTrigger={commandPaletteTrigger}
-        tacticalAlertActive={tacticalAlertActive}
-        onNavigateToTacticalAlert={onNavigateToTacticalAlert}
-      />
+        <div className="col-span-2 col-start-2 row-start-1 min-w-0 justify-self-end md:col-span-1 md:col-start-3">
+          <HeaderGlobalActions
+            user={user}
+            onLogout={onLogout}
+            onNavigateToProfile={onNavigateToProfile}
+            onNavigateToInbox={onNavigateToInbox}
+            onNavigateToSettings={onNavigateToSettings}
+            extraAction={rightSlot}
+            commandPaletteTrigger={commandPaletteTrigger}
+            tacticalAlertActive={tacticalAlertActive}
+            onNavigateToTacticalAlert={onNavigateToTacticalAlert}
+          />
+        </div>
       </div>
     </header>
   )

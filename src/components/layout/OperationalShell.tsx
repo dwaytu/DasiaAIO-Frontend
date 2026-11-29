@@ -6,6 +6,7 @@ import CommandPalette from '../shared/CommandPalette'
 import KeyboardShortcutsDialog, { type KeyboardShortcut } from '../shared/KeyboardShortcutsDialog'
 import type { User } from '../../context/AuthContext'
 import { getMobileBottomNavViews } from '../../config/navigation'
+import ErrorBoundary from '../ErrorBoundary'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'dasi.sidebar.collapsed'
 
@@ -271,7 +272,7 @@ const OperationalShell: FC<OperationalShellProps> = ({
           {error && (
             <div className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm font-medium text-danger-text">{error}</div>
           )}
-          {children}
+          <ErrorBoundary key={activeView} sectionLabel={title} inline>{children}</ErrorBoundary>
         </div>
       </main>
 

@@ -6,6 +6,8 @@ import EventTimestamp from './EventTimestamp'
 
 interface IncidentAlertFeedProps {
   alerts: OpsAlert[]
+  loading?: boolean
+  error?: string
   onUpdateStatus?: (incidentId: string, status: 'investigating' | 'resolved') => Promise<void>
 }
 
@@ -15,7 +17,7 @@ const toneClass: Record<OpsAlert['severity'], string> = {
   info: 'status-bar-info border-info-border bg-info-bg text-info-text',
 }
 
-const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, onUpdateStatus }) => {
+const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false, error, onUpdateStatus }) => {
   const { selectedEventId, selectEvent } = useOperationalEvent()
   const criticalCount = alerts.filter((a) => a.severity === 'critical').length
 
@@ -34,14 +36,18 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, onUpdateStatus 
         ) : (
           <>
             <h3 className="text-base font-bold uppercase tracking-wide text-text-primary">Incident Alert Feed</h3>
-            <p className="text-xs uppercase tracking-[0.16em] text-text-tertiary">Monitoring stable</p>
+            <p className="text-xs uppercase tracking-[0.16em] text-text-tertiary">
+              {error ? 'Incident feed unavailable' : loading ? 'Checking incidents' : 'No critical alerts'}
+            </p>
           </>
         )}
       </div>
 
       <div className="max-h-[26rem] min-h-0 space-y-2 overflow-y-auto pr-1">
         {alerts.length === 0 ? (
-          <p className="rounded border border-border-subtle bg-surface-elevated p-3 text-sm text-text-secondary">No active incidents. Monitoring remains stable.</p>
+          <p className="rounded border border-border-subtle bg-surface-elevated p-3 text-sm text-text-secondary" role="status">
+            {error ? 'Incidents could not be refreshed.' : loading ? 'Loading incidents…' : 'No active incidents.'}
+          </p>
         ) : (
           alerts.map((alert, index) => {
             const ageMinutes = alert.createdAt
@@ -50,34 +56,30 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, onUpdateStatus 
             const isOverdue = ageMinutes > 15
 
             return (
-              <div
+              <article
                 key={alert.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => selectEvent({ id: alert.incidentId ?? alert.id, type: alert.incidentId ? 'incident' : 'alert', title: alert.title })}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    selectEvent({ id: alert.incidentId ?? alert.id, type: alert.incidentId ? 'incident' : 'alert', title: alert.title })
-                  }
-                }}
-                className={`soc-animated-entry cursor-pointer rounded border p-3 transition-all duration-200 ${toneClass[alert.severity]} ${selectedEventId === (alert.incidentId ?? alert.id) ? 'ring-2 ring-info' : ''} ${isOverdue ? 'animate-pulse border-2' : ''}`}
+                className={`soc-animated-entry rounded border p-3 transition-colors motion-reduce:transition-none ${toneClass[alert.severity]} ${selectedEventId === (alert.incidentId ?? alert.id) ? 'ring-2 ring-info' : ''} ${isOverdue ? 'border-2' : ''}`}
                 style={{ animationDelay: `${index * 60}ms` }}
-                aria-pressed={selectedEventId === (alert.incidentId ?? alert.id)}
               >
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                   <p className="text-xs font-semibold uppercase tracking-[0.16em]">Severity: {alert.severity}</p>
                   <EventTimestamp timestamp={alert.createdAt} label="Reported" showSeconds />
                 </div>
-                <p className="mt-1 text-sm font-semibold text-text-primary">{alert.title}</p>
+                <button
+                  type="button"
+                  className="mt-1 min-h-11 w-full break-words text-left text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
+                  onClick={() => selectEvent({ id: alert.incidentId ?? alert.id, type: alert.incidentId ? 'incident' : 'alert', title: alert.title })}
+                  aria-pressed={selectedEventId === (alert.incidentId ?? alert.id)}
+                >
+                  {alert.title}
+                </button>
                 <p className="mt-1 text-xs opacity-90">{alert.detail}</p>
 
                 {alert.incidentId && onUpdateStatus && (
-                  <div className="mt-2 flex gap-2" onClick={(e) => e.stopPropagation()}>
+                  <div className="mt-2 flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
+                      onClick={() => {
                         void onUpdateStatus(alert.incidentId!, 'investigating')
                       }}
                       className="soc-btn soc-btn-neutral min-h-11 px-3 text-[10px]"
@@ -88,8 +90,7 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, onUpdateStatus 
                     </button>
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
+                      onClick={() => {
                         void onUpdateStatus(alert.incidentId!, 'resolved')
                       }}
                       className="soc-btn soc-btn-success min-h-11 px-3 text-[10px]"
@@ -100,7 +101,7 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, onUpdateStatus 
                     </button>
                   </div>
                 )}
-              </div>
+              </article>
             )
           })
         )}

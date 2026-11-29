@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DtrReport, { getDtrReportingPeriod } from '../DtrReport'
 
@@ -62,7 +62,7 @@ describe('DtrReport printing', () => {
     expect(document.querySelector('.dtr-print-signatures')).toHaveTextContent('Prepared by')
     expect(document.querySelector('.dtr-print-signatures')).toHaveTextContent('Reviewed by')
     expect(document.querySelector('.dtr-print-signatures')).toHaveTextContent('Signature / Date')
-    expect(screen.getByText('guard-1')).toHaveClass('dtr-print-guard-id')
+    expect(within(table).getByText('guard-1')).toHaveClass('dtr-print-guard-id')
 
     await user.click(screen.getByRole('button', { name: 'Print Official Timesheet' }))
 

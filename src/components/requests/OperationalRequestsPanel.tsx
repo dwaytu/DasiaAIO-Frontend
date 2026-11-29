@@ -127,16 +127,25 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
   const [detailLoading, setDetailLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [listError, setListError] = useState('')
+  const [detailError, setDetailError] = useState('')
+  const [resourceError, setResourceError] = useState('')
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   const [notice, setNotice] = useState('')
   const [showForm, setShowForm] = useState(false)
+  const [correctionId, setCorrectionId] = useState<string | null>(null)
   const [clearConfirmationOpen, setClearConfirmationOpen] = useState(false)
   const detailsRef = useRef<HTMLElement>(null)
   const selectedTriggerRef = useRef<HTMLButtonElement | null>(null)
   const showFormRef = useRef(showForm)
+  const suppressAutoSelect = useRef(false)
+  const submitting = useRef(false)
   const [form, setForm] = useState<CreateOperationalRequestPayload>(EMPTY_FORM)
   const [decisionAction, setDecisionAction] = useState<RequestAction | null>(null)
   const [decisionReason, setDecisionReason] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [detailRevision, setDetailRevision] = useState(0)
+  const [resourcesRevision, setResourcesRevision] = useState(0)
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -159,22 +168,21 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
   }, [showForm])
 
   useEffect(() => {
+    suppressAutoSelect.current = false
     setPage(1)
   }, [dateFrom, dateTo, priorityFilter, requesterFilter, showCleared, statusFilter, typeFilter])
 
   useEffect(() => {
     setDecisionAction(null)
     setDecisionReason('')
+    setEvents([])
   }, [selectedId])
 
   useEffect(() => {
     const controller = new AbortController()
     let active = true
     setLoading(true)
-    setError('')
-
-    Promise.all([
-      listOperationalRequests({
+    void listOperationalRequests({
         page,
         pageSize: PAGE_SIZE,
         status: statusFilter,
@@ -184,11 +192,12 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
         dateFrom,
         dateTo,
         includeArchived: canReviewAllRequests && showCleared,
-      }, controller.signal),
-      getRequestResources(controller.signal),
-    ])
-      .then(([response, availableResources]) => {
+      }, controller.signal)
+      .then((response) => {
         if (!active) return
+        if (!Array.isArray(response?.items) || !Number.isFinite(response.total)) throw new Error('The request list is temporarily unavailable.')
+        setListError('')
+        setUpdatedAt(new Date())
         setTotal(response.total)
         const lastPage = Math.max(1, Math.ceil(response.total / PAGE_SIZE))
         if (page > lastPage) {
@@ -196,11 +205,10 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
           return
         }
         setRequests(response.items)
-        setResources(availableResources)
         if (!showFormRef.current) {
           setSelectedId((current) => {
             if (current && response.items.some((request) => request.id === current)) return current
-            return response.items[0]?.id ?? null
+            return suppressAutoSelect.current ? null : response.items[0]?.id ?? null
           })
         }
         if (response.items.length === 0) {
@@ -208,7 +216,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
         }
       })
       .catch((loadError) => {
-        if (active && !controller.signal.aborted) setError(errorText(loadError))
+        if (active && !controller.signal.aborted) setListError(errorText(loadError))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -218,7 +226,21 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
       active = false
       controller.abort()
     }
-  }, [canReviewAllRequests, dateFrom, dateTo, page, priorityFilter, refreshKey, requesterFilter, selectedId, showCleared, statusFilter, typeFilter])
+  }, [canReviewAllRequests, dateFrom, dateTo, page, priorityFilter, refreshKey, requesterFilter, showCleared, statusFilter, typeFilter])
+
+  useEffect(() => {
+    if (!showForm || !needsResource || correctionId) return
+    const controller = new AbortController()
+    void getRequestResources(controller.signal).then((response) => {
+      if (controller.signal.aborted) return
+      if (!Array.isArray(response)) throw new Error('The assigned resources list is unavailable.')
+      setResources(response)
+      setResourceError('')
+    }).catch((loadError: unknown) => {
+      if (!controller.signal.aborted) setResourceError(errorText(loadError))
+    })
+    return () => controller.abort()
+  }, [correctionId, needsResource, refreshKey, resourcesRevision, showForm])
 
   useEffect(() => {
     if (!selectedId) return
@@ -228,11 +250,13 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
     getOperationalRequest(selectedId, controller.signal)
       .then(({ request, events: requestEvents }) => {
         if (!active) return
+        if (request?.id !== selectedId || !Array.isArray(requestEvents)) throw new Error('Request history is temporarily unavailable.')
+        setDetailError('')
         setRequests((current) => current.map((item) => item.id === request.id ? request : item))
         setEvents(requestEvents)
       })
       .catch((loadError) => {
-        if (active && !controller.signal.aborted) setError(errorText(loadError))
+        if (active && !controller.signal.aborted) setDetailError(errorText(loadError))
       })
       .finally(() => {
         if (active) setDetailLoading(false)
@@ -241,7 +265,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
       active = false
       controller.abort()
     }
-  }, [selectedId, refreshKey])
+  }, [detailRevision, selectedId, refreshKey])
 
   const updateForm = <K extends keyof CreateOperationalRequestPayload>(
     key: K,
@@ -251,10 +275,13 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
   const resetComposer = () => {
     setForm(EMPTY_FORM)
     setShowForm(false)
+    setCorrectionId(null)
   }
 
   const submitRequest = async (event: FormEvent) => {
     event.preventDefault()
+    if (submitting.current) return
+    submitting.current = true
     setBusy(true)
     setError('')
     setNotice('')
@@ -266,25 +293,28 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
       })
       resetComposer()
       setPage(1)
+      suppressAutoSelect.current = false
       setSelectedId(created.id)
       setNotice('Request submitted for review.')
       refresh()
     } catch (submitError) {
       setError(errorText(submitError))
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
 
   const submitDecision = async (event: FormEvent) => {
     event.preventDefault()
-    if (!selected || !decisionAction) return
+    if (!selected || !decisionAction || submitting.current) return
     const reasonRequired = decisionAction === 'reject' || decisionAction === 'return-for-correction'
       || (decisionAction === 'cancel' && selected.requesterId !== user.id)
     if (reasonRequired && !decisionReason.trim()) {
       setError('A reason is required for this action.')
       return
     }
+    submitting.current = true
     setBusy(true)
     setError('')
     setNotice('')
@@ -297,12 +327,14 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
     } catch (actionError) {
       setError(errorText(actionError))
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
 
   const beginResubmit = () => {
     if (!selected) return
+    setCorrectionId(selected.id)
     setForm({
       requestType: selected.requestType,
       resourceType: selected.resourceType ?? undefined,
@@ -317,11 +349,12 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
 
   const submitResubmission = async (event: FormEvent) => {
     event.preventDefault()
-    if (!selected) return
+    if (!correctionId || submitting.current) return
+    submitting.current = true
     setBusy(true)
     setError('')
     try {
-      await resubmitOperationalRequest(selected.id, {
+      await resubmitOperationalRequest(correctionId, {
         subject: form.subject,
         reason: form.reason,
         details: form.details,
@@ -333,12 +366,14 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
     } catch (submitError) {
       setError(errorText(submitError))
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
 
   const clearSelectedRequest = async () => {
-    if (!selected || !canReviewAllRequests) return
+    if (!selected || !canReviewAllRequests || submitting.current) return
+    submitting.current = true
     setBusy(true)
     setError('')
     setNotice('')
@@ -351,41 +386,38 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
     } catch (archiveError) {
       setError(errorText(archiveError))
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
 
-  const composerIsCorrection = showForm && ownCorrection
+  const composerIsCorrection = correctionId !== null
 
   return (
     <div className="space-y-4" aria-label="Operational requests workspace">
       <OperationalPageHeader
-        eyebrow="Request and approval"
         title="Operational Requests"
-        description="Service, resource custody, and firearm registration workflows."
+        description="Submit requests and follow their review history."
         icon={ClipboardCheck}
         actions={
-          <>
-          <button type="button" onClick={refresh} disabled={loading} className="soc-btn soc-btn-neutral min-h-11" title="Refresh requests">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            Refresh
-          </button>
-          {canCreateRequest ? (
+          canCreateRequest ? (
             <button
               type="button"
               onClick={() => {
-                setForm(EMPTY_FORM)
-                setSelectedId(null)
-                setShowForm((visible) => !visible)
+                setError('')
+                if (showForm) {
+                  setShowForm(false)
+                } else {
+                  setShowForm(true)
+                }
               }}
               disabled={busy}
-              className="soc-btn soc-btn-primary min-h-11"
+              className={showForm ? 'soc-btn-secondary' : 'soc-btn-primary'}
             >
               {showForm ? <X className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
-              {showForm ? 'Close' : 'New Request'}
+              {showForm ? 'Hide draft' : correctionId ? 'Resume correction' : 'New Request'}
             </button>
-          ) : null}
-          </>
+          ) : null
         }
       />
 
@@ -442,9 +474,13 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
                 <option value="">{guardForm ? 'Pilia ang gamit' : 'Select an assigned resource'}</option>
                 {resources.map((resource) => <option key={resource.id} value={resource.id}>{resourceLabel(resource)}</option>)}
               </select>
-              {resources.length === 0 ? <span className="mt-1 block text-xs text-warning-text">{guardForm ? 'Walay gamit nga naka-assign nimo.' : 'No active firearm or equipment assignments are available.'}</span> : null}
+              {!resourceError && resources.length === 0 && !composerIsCorrection ? <span className="mt-1 block text-xs text-warning-text">{guardForm ? 'Walay gamit nga naka-assign nimo.' : 'No active firearm or equipment assignments are available.'}</span> : null}
             </label>
           ) : null}
+          {needsResource && resourceError && !composerIsCorrection ? <div className="flex flex-wrap items-center gap-2 text-sm text-warning-text">
+            <p role="alert">{resourceError}</p>
+            <button type="button" className="soc-btn-secondary" onClick={() => setResourcesRevision((revision) => revision + 1)}>Retry assigned resources</button>
+          </div> : null}
           <label className="block text-sm font-medium text-text-secondary">
             {guardForm ? 'Hilisgutan' : 'Subject'}
             <input required maxLength={255} value={form.subject} onChange={(event) => updateForm('subject', event.target.value)} className="mt-1 min-h-11 w-full rounded border border-border bg-background px-3 text-text-primary" />
@@ -460,7 +496,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
             <textarea required={form.requestType === 'firearm_registration'} maxLength={4000} rows={3} value={form.details ?? ''} onChange={(event) => updateForm('details', event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-3 text-text-primary" />
           </label>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={resetComposer} className="soc-btn soc-btn-neutral min-h-11">{guardForm ? 'Kansela' : 'Cancel'}</button>
+            <button type="button" disabled={busy} onClick={resetComposer} className="soc-btn-secondary">{guardForm ? 'Kansela' : 'Cancel'}</button>
             <button type="submit" disabled={busy || (needsResource && !form.resourceId)} className="soc-btn soc-btn-primary min-h-11 disabled:opacity-50">
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : composerIsCorrection ? <RotateCcw className="h-4 w-4" aria-hidden="true" /> : <ClipboardCheck className="h-4 w-4" aria-hidden="true" />}
               {guardForm ? (composerIsCorrection ? 'Ipadala pag-usab' : 'Ipadala ang hangyo') : (composerIsCorrection ? 'Resubmit' : 'Submit for Review')}
@@ -470,9 +506,6 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
       ) : null}
 
       <div className="flex flex-wrap items-end justify-between gap-3" aria-label="Request filters">
-        <p className="text-sm text-text-secondary" role="status" aria-live="polite">
-          {loading ? 'Loading requests...' : `${total} request${total === 1 ? '' : 's'} in the current view`}
-        </p>
         <div className="flex flex-wrap gap-3">
         <label className="text-xs font-semibold uppercase text-text-tertiary">
           Status
@@ -522,10 +555,21 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
 
       <div className="animate-section-enter grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.75fr)]">
         <section className="overflow-hidden rounded border border-border bg-surface" aria-label="Request list">
-          {loading ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-3 py-2">
+            <div>
+              <h3 className="font-semibold text-text-primary">Requests</h3>
+              {updatedAt && <p className="text-sm text-text-secondary"><span>{total} {total === 1 ? 'request' : 'requests'}</span> · Last updated {updatedAt.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })}</p>}
+            </div>
+            <button type="button" onClick={refresh} disabled={loading || busy} className="soc-btn-secondary">
+              <RefreshCw className="h-4 w-4 motion-safe:transition-transform" aria-hidden="true" />
+              {loading ? 'Updating requests…' : listError ? 'Retry request list' : 'Update request list'}
+            </button>
+          </div>
+          {listError && <p role="alert" className="border-b border-danger-border bg-danger-bg p-3 text-sm text-danger-text">{listError}{updatedAt ? ' Showing the last available request list.' : ''}</p>}
+          {loading && !updatedAt ? (
             <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-text-secondary" role="status"><LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />Loading requests</div>
           ) : requests.length === 0 ? (
-            !error && <div className="p-6 text-center" role="status">
+            !listError && <div className="p-6 text-center" role="status">
               <p className="text-sm font-semibold text-text-primary">No requests in this view</p>
               <p className="mt-1 text-sm text-text-secondary">Adjust the filters to look for other requests.</p>
             </div>
@@ -535,7 +579,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
                 <li key={request.id}>
                   <button type="button" disabled={busy} aria-pressed={selectedId === request.id} onClick={(event) => {
                     selectedTriggerRef.current = event.currentTarget
-                    setShowForm(false)
+                    suppressAutoSelect.current = false
                     setSelectedId(request.id)
                     requestAnimationFrame(() => detailsRef.current?.focus())
                   }} className={`min-h-20 w-full p-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${selectedId === request.id ? 'bg-surface-elevated' : ''}`}>
@@ -563,9 +607,6 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
               </button>
             </div>
           </nav>}
-          {!loading && !error && pageCount === 1 && requests.length > 0 && (
-            <p className="border-t border-border px-3 py-2 text-sm text-text-secondary" role="status">{total} {total === 1 ? 'request' : 'requests'}</p>
-          )}
         </section>
 
         <section ref={detailsRef} tabIndex={-1} className={`command-panel soc-panel-pad focus-visible:outline-2 focus-visible:outline-focus ${selected ? '' : 'hidden lg:block'}`} aria-label="Selected request details">
@@ -574,6 +615,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
           ) : (
             <div className="space-y-4">
               <button type="button" className="soc-btn-secondary lg:hidden" onClick={() => {
+                suppressAutoSelect.current = true
                 setSelectedId(null)
                 selectedTriggerRef.current?.focus()
               }}>Back to requests</button>
@@ -637,7 +679,11 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
 
               <div className="border-t border-border pt-4">
                 <h4 className="flex items-center gap-2 text-sm font-semibold text-text-primary"><Clock3 className="h-4 w-4" aria-hidden="true" />Request History</h4>
-                {detailLoading ? <p className="mt-3 text-sm text-text-secondary">Loading history...</p> : (
+                {detailError && <div className="mt-2 space-y-2 text-sm">
+                  <p role="alert" className="text-danger-text">{detailError}</p>
+                  <button type="button" className="soc-btn-secondary" disabled={detailLoading} onClick={() => setDetailRevision((revision) => revision + 1)}>Retry request history</button>
+                </div>}
+                {detailLoading && events.length === 0 ? <p className="mt-3 text-sm text-text-secondary">Loading history...</p> : (
                   <ol className="mt-3 space-y-3">
                     {events.map((entry) => (
                       <li key={entry.id} className="border-l-2 border-info pl-3 text-sm">

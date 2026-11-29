@@ -84,9 +84,10 @@ function assignmentKey(shift: PilotShift) {
   return JSON.stringify([shift.id, shift.guardId, shift.siteId, shift.startAt, shift.endAt])
 }
 
-export default function PostCheckOperations({ followUpOnly = false }: { followUpOnly?: boolean }) {
+export default function PostCheckOperations({ followUpOnly = false, onAvailability }: { followUpOnly?: boolean; onAvailability?: (available: boolean) => void }) {
   const [data, setData] = useState<ManagementData | null>(null)
   const [loadError, setLoadError] = useState('')
+  const [lastUpdated, setLastUpdated] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
   const [saveError, setSaveError] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -102,6 +103,7 @@ export default function PostCheckOperations({ followUpOnly = false }: { followUp
   const manualRequests = useRef(new Map<string, string>())
 
   useEffect(() => () => mutation.current?.abort(), [])
+  useEffect(() => { onAvailability?.(Boolean(data) && !loadError) }, [data, loadError, onAvailability])
 
   useEffect(() => {
     const load = async () => {
@@ -112,10 +114,11 @@ export default function PostCheckOperations({ followUpOnly = false }: { followUp
         const result = await requestPostChecks<ManagementData>('/manage', 'Could not load post check operations.', { signal: request.signal })
         if (request.signal.aborted || mutation.current) return
         if (!result || ![result.checks, result.sites, result.supervisors, result.shifts, result.exceptions].every(Array.isArray)) {
-          throw new Error('Post checks returned an incomplete response. Refresh to try again.')
+          throw new Error('Post checks returned an incomplete response.')
         }
         setData(result)
         setLoadError('')
+        setLastUpdated(new Date().toLocaleTimeString())
       } catch (error) {
         if (!request.signal.aborted) setLoadError(error instanceof Error ? error.message : 'Could not load post check operations.')
       } finally {
@@ -233,9 +236,9 @@ export default function PostCheckOperations({ followUpOnly = false }: { followUp
           <h2 className="soc-section-title">Post checks</h2>
           <p className="text-sm text-text-secondary">Missed checks · Philippine time</p>
         </div>
-        <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={busy} onClick={() => setRefreshKey((previous) => previous + 1)}>Refresh post checks</button>
+        {lastUpdated && <p className="text-xs text-text-secondary">Last updated {lastUpdated}</p>}
       </div>
-      {loadError && <p role="alert" className="text-sm text-warning-text">{loadError} {data && 'Showing the last successful refresh.'}</p>}
+      {loadError && <div className="space-y-2"><p role="alert" className="text-sm text-warning-text">{loadError} {data && 'Showing the last successful results.'}</p><button type="button" className="soc-btn-secondary" disabled={busy} onClick={() => setRefreshKey((previous) => previous + 1)}>Retry post checks</button></div>}
       {saveError && !selectedCheck && <p role="alert" className="text-sm text-danger-text">{saveError}</p>}
       {feedback && <p role="status" className="text-sm text-success-text">{feedback}</p>}
       {!data && !loadError && <p role="status" className="text-sm text-text-secondary">Loading post checks…</p>}

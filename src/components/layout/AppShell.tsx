@@ -469,6 +469,7 @@ export default function AppShell() {
           drawerOpen={moreDrawerOpen}
           onDrawerOpenChange={setMoreDrawerOpen}
           restoreFallbackId="appshell-workspace"
+          onLogout={logout}
         />
       ) : null}
 

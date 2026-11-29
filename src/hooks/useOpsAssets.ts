@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 
 export function useOpsAssets() {
   const [firearms, setFirearms] = useState<any[]>([])
-  const [vehicles, setVehicles] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [lastUpdated, setLastUpdated] = useState('')
@@ -15,20 +14,11 @@ export function useOpsAssets() {
       if (!hasLoadedOnceRef.current) {
         setLoading(true)
       }
-      const headers = getAuthHeaders()
-
-      const [firearmsRes, vehiclesRes] = await Promise.allSettled([
-        fetchJsonOrThrow<any>(`${API_BASE_URL}/api/firearms`, { headers, signal }, 'Failed to load firearms'),
-        fetchJsonOrThrow<any>(`${API_BASE_URL}/api/armored-cars`, { headers, signal }, 'Failed to load vehicles'),
-      ])
-
+      const data = await fetchJsonOrThrow<any>(`${API_BASE_URL}/api/firearms`, { headers: getAuthHeaders(), signal }, 'Failed to load firearms')
       if (signal?.aborted) return
-
-      const firearmData = firearmsRes.status === 'fulfilled' ? firearmsRes.value : []
-      const vehicleData = vehiclesRes.status === 'fulfilled' ? vehiclesRes.value : []
-
-      setFirearms(Array.isArray(firearmData) ? firearmData : firearmData.firearms || [])
-      setVehicles(Array.isArray(vehicleData) ? vehicleData : vehicleData.armored_cars || vehicleData.vehicles || [])
+      const records = Array.isArray(data) ? data : data?.firearms ?? data?.items
+      if (!Array.isArray(records)) throw new Error('The inventory feed returned an incomplete response.')
+      setFirearms(records)
       setError('')
       setLastUpdated(new Date().toLocaleTimeString())
     } catch (err) {
@@ -42,11 +32,5 @@ export function useOpsAssets() {
     }
   }, [])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    void refresh(controller.signal)
-    return () => controller.abort()
-  }, [refresh])
-
-  return { firearms, vehicles, loading, error, lastUpdated, refresh }
+  return { firearms, loading, error, lastUpdated, refresh }
 }

@@ -7,7 +7,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 
 export default function App() {
   return (
-    <ErrorBoundary sectionLabel="application" onRetry={() => window.location.reload()}>
+    <ErrorBoundary sectionLabel="application" retryLabel="Reload SENTINEL" onRetry={() => window.location.reload()}>
       <AuthProvider>
         <UIProvider>
           <LocationProvider>

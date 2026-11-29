@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 
@@ -18,7 +18,7 @@ interface UsePredictiveAlertsState {
   loading: boolean
   error: string
   lastUpdated: string
-  refresh: () => Promise<void>
+  refresh: (signal?: AbortSignal) => Promise<void>
 }
 
 export function usePredictiveAlerts(): UsePredictiveAlertsState {
@@ -51,12 +51,6 @@ export function usePredictiveAlerts(): UsePredictiveAlertsState {
       }
     }
   }, [])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void refresh(controller.signal)
-    return () => controller.abort()
-  }, [refresh])
 
   return { alerts, loading, error, lastUpdated, refresh }
 }

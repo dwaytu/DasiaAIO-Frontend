@@ -8,8 +8,7 @@ import { getSidebarNav } from '../config/navigation'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { shiftStatusLabel } from '../utils/shiftRelief'
 import { MANILA_TIME_ZONE, toManilaDateInputValue } from '../utils/scheduleDateTime'
-import OperationalPageHeader from './shared/OperationalPageHeader'
-import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import ReportUpdateStatus from './shared/ReportUpdateStatus'
 import EmptyState from './shared/EmptyState'
 import CompactRecord from './shared/CompactRecord'
 import GuardSearchSelect, { type GuardSearchOption } from './shared/GuardSearchSelect'
@@ -153,10 +152,16 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
   const [page, setPage] = useState(1)
   const [report, setReport] = useState<DtrResponse>({ total: 0, page: 1, pageSize: PAGE_SIZE, items: [] })
   const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState<{ query: string; updatedAt: number } | null>(null)
+  const [filtersExpanded, setFiltersExpanded] = useState(false)
+  const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const [exportNotice, setExportNotice] = useState('')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [guards, setGuards] = useState<GuardSearchOption[]>([])
+
+  const query = buildDtrUrl(appliedFilters, page)
+  const currentReport = loaded?.query === query ? loaded : null
 
   useEffect(() => {
     const controller = new AbortController()
@@ -164,25 +169,25 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
     setError('')
 
     void fetchJsonOrThrow<DtrResponse>(
-      buildDtrUrl(appliedFilters, page),
+      query,
       { headers: getAuthHeaders(), signal: controller.signal },
       'Failed to load DTR report',
     ).then((result) => {
       if (controller.signal.aborted) return
-      if (!Array.isArray(result?.items) || !Number.isFinite(result.total) || !Number.isFinite(result.page) || !(result.pageSize > 0)) {
+      if (!Array.isArray(result?.items) || !result.items.every((item) => typeof item?.shiftId === 'string' && typeof item?.guardId === 'string' && typeof item?.status === 'string') || !Number.isFinite(result.total) || !Number.isFinite(result.page) || !(result.pageSize > 0)) {
         throw new Error('Invalid attendance report response')
       }
       setReport(result)
+      setLoaded({ query, updatedAt: Date.now() })
     }).catch((err: unknown) => {
       if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       setError('Unable to load attendance records. Check your connection and try again.')
-      setReport((previous) => ({ ...previous, items: [], total: 0 }))
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false)
     })
 
     return () => controller.abort()
-  }, [appliedFilters, page])
+  }, [query, revision])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -218,6 +223,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
     () => getDtrReportingPeriod(appliedFilters, report.items),
     [appliedFilters, report.items],
   )
+  const guardCodeById = useMemo(() => new Map(guards.map(({ id, guardCode }) => [id, guardCode])), [guards])
 
   const submitFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -234,7 +240,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
   const homeView = user.role === 'guard' ? 'overview' : 'dashboard'
   const navItems = getSidebarNav(user.role, { homeView })
   const hasFilters = Object.values(appliedFilters).some(Boolean)
-  const ready = !loading && !error
+  const ready = Boolean(currentReport) && !loading && !error
   const periodLabel = appliedFilters.from || appliedFilters.to ? 'Reporting period' : 'Dates on this page'
 
   return (
@@ -251,30 +257,11 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
       onLogoClick={() => onViewChange?.(homeView)}
     >
       <div className="flex-1 space-y-4">
-        <section className="soc-surface p-4 md:p-5 print:hidden">
-          <OperationalPageHeader
-            eyebrow="Attendance records"
-            title="Attendance & Time Records (DTR)"
-            description="Review guard attendance, check-in/check-out records, and working hours for the selected reporting period."
-            icon={FileText}
-            actions={(
-              <button type="button" onClick={() => { downloadCsv(report.items); setExportNotice('Current report page exported as CSV.') }} disabled={!ready || report.items.length === 0} className="soc-btn-secondary" title="Export current page as CSV">
-                <Download className="h-4 w-4" aria-hidden="true" /> Export CSV
-              </button>
-            )}
-          />
-
-          {ready && <div className="mt-4">
-            <OperationalSummaryBand
-              items={[
-                { label: 'Matching records', value: report.total, detail: 'Across all result pages', tone: 'info', icon: FileText },
-                { label: 'Showing now', value: report.items.length, detail: `Records ${rangeLabel}`, tone: 'neutral', icon: Filter },
-              ]}
-            />
-          </div>}
-
-          <form onSubmit={submitFilters} aria-labelledby="dtr-filters-title" className="mt-4 space-y-3">
-            <h3 id="dtr-filters-title" className="soc-section-title">Filter records</h3>
+        <section className="soc-surface p-3 md:p-4 print:hidden" aria-label="Attendance record filters">
+          <div className="md:hidden"><button type="button" className="soc-btn-utility" aria-expanded={filtersExpanded} aria-controls="dtr-filters" onClick={() => setFiltersExpanded((open) => !open)}>
+            <Filter className="h-4 w-4" aria-hidden="true" /> Filters{hasFilters ? ' in use' : ''}
+          </button></div>
+          <form id="dtr-filters" onSubmit={submitFilters} aria-label="Filter records" className={`${filtersExpanded ? 'block' : 'hidden'} space-y-3 md:block`}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <GuardSearchSelect
               id="dtr-guard"
@@ -316,9 +303,9 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button type="submit" className="soc-btn-primary">
-                <Filter className="h-4 w-4" aria-hidden="true" /> Apply
+                Apply filters
               </button>
-              <button type="button" onClick={clearFilters} className="soc-btn-neutral">Clear</button>
+              <button type="button" onClick={clearFilters} className="soc-btn-utility">Clear filters</button>
             </div>
           </form>
         </section>
@@ -326,26 +313,32 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
           <section className="soc-surface p-4 md:p-5" aria-labelledby="dtr-records-title">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 id="dtr-records-title" className="soc-section-title">DTR Entries</h3>
-                {ready && <div className="mt-1 text-sm text-text-secondary">
+                <h2 id="dtr-records-title" className="soc-section-title">Attendance records</h2>
+                {currentReport && <div className="mt-1 text-sm text-text-secondary">
                   <p>{periodLabel}: {reportingPeriod}</p>
                   <p role="status">Records {rangeLabel} (Philippine time)</p>
                 </div>}
+                <ReportUpdateStatus updatedAt={currentReport?.updatedAt ?? null} loading={loading} error={error} />
               </div>
               <div className="flex flex-wrap items-center gap-2 print:hidden">
-                <button type="button" disabled={!ready || report.items.length === 0} onClick={() => window.print()} className="soc-btn-primary" title="Print official timesheet">
+                <button type="button" disabled={!ready || report.items.length === 0} onClick={() => window.print()} className="soc-btn-secondary" title="Print official timesheet">
                   <Printer className="h-4 w-4" aria-hidden="true" /> Print Official Timesheet
                 </button>
-                <button type="button" disabled={loading} onClick={() => setAppliedFilters({ ...appliedFilters })} className="soc-btn-secondary" title="Refresh DTR report">
-                  <RefreshCw className="h-4 w-4" aria-hidden="true" /> {error ? 'Retry' : 'Refresh'}
+                <button type="button" onClick={() => { downloadCsv(report.items); setExportNotice('Current report page exported as CSV.') }} disabled={!ready || report.items.length === 0} className="soc-btn-utility" title="Export current page as CSV">
+                  <Download className="h-4 w-4" aria-hidden="true" /> Export CSV
                 </button>
+                {!error && <button type="button" disabled={loading} onClick={() => setRevision((value) => value + 1)} className="soc-btn-utility">
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" /> Update attendance records
+                </button>}
               </div>
             </div>
 
             {ready && exportNotice && <p role="status" className="soc-alert-success mb-3 print:hidden">{exportNotice}</p>}
-            {loading ? <LoadingSkeleton variant="table" /> : error ? (
-              <p role="alert" className="soc-alert-error">{error}</p>
-            ) : report.items.length === 0 ? (
+            {error && <div className="soc-alert-error mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
+              <p role="alert">{error}</p>
+              <button type="button" onClick={() => setRevision((value) => value + 1)} className="soc-btn-secondary">Retry attendance records</button>
+            </div>}
+            {!currentReport ? (loading || !error) && <LoadingSkeleton variant="table" /> : report.items.length === 0 ? (
               <EmptyState
                 icon={FileText}
                 title={hasFilters ? 'No attendance records match these filters' : 'No attendance records yet'}
@@ -363,7 +356,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                   {report.items.map((item) => (
                     <CompactRecord
                       key={item.shiftId}
-                      title={item.guardName}
+                      title={guardCodeById.get(item.guardId) ? `${item.guardName} · ${guardCodeById.get(item.guardId)}` : item.guardName}
                       status={<span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusClass(item.status)}`}>{shiftStatusLabel(item.status)}</span>}
                       fields={[
                         { label: 'Site', value: item.clientSite },
@@ -373,7 +366,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                       <details className="rounded border border-border-subtle">
                         <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium text-text-primary">Attendance details</summary>
                         <dl className="grid gap-2 border-t border-border-subtle p-3 text-sm text-text-secondary">
-                          <div><dt className="font-medium text-text-primary">Guard ID</dt><dd className="break-all">{item.guardId}</dd></div>
+                          <div><dt className="font-medium text-text-primary">Internal guard reference</dt><dd className="break-all">{item.guardId}</dd></div>
                           <div><dt className="font-medium text-text-primary">Recorded check-in</dt><dd>{formatDateTime(item.actualCheckIn)}</dd></div>
                           <div><dt className="font-medium text-text-primary">Recorded checkout</dt><dd>{formatDateTime(item.actualCheckOut)}</dd></div>
                           {item.verifiedCheckIn && <div><dt className="font-medium text-text-primary">Verified check-in</dt><dd>{formatDateTime(item.verifiedCheckIn)}</dd></div>}
@@ -396,7 +389,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                     <tbody>
                       {report.items.map((item) => (
                         <tr key={item.shiftId} className="border-b border-border-subtle/80 text-text-primary transition-colors hover:bg-surface-hover/50 last:border-0">
-                          <td className="py-3.5 align-middle text-sm wrap-anywhere text-text-primary"><div className="font-semibold">{item.guardName}</div><div className="dtr-print-guard-id text-xs text-text-tertiary">{item.guardId}</div></td>
+                          <td className="py-3.5 align-middle text-sm wrap-anywhere text-text-primary"><div className="font-semibold">{item.guardName}</div>{guardCodeById.get(item.guardId) && <div className="text-xs text-text-secondary">{guardCodeById.get(item.guardId)}</div>}<div className="dtr-print-guard-id hidden">{item.guardId}</div></td>
                           <td className="py-3.5 align-middle text-sm wrap-anywhere text-text-primary">{item.clientSite}</td>
                           <td className="py-3.5 align-middle text-sm tabular-nums text-text-primary"><div>{formatDateTime(item.scheduledStart)}</div><div className="text-xs text-text-tertiary">to {formatDateTime(item.scheduledEnd)}</div></td>
                           <td className="py-3.5 align-middle text-sm tabular-nums text-text-primary"><div>{formatDateTime(item.actualCheckIn)}</div>

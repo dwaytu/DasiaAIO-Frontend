@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { formatLicenseExpiry } from '../utils/formatLicenseExpiry'
 import DocumentReportLayout from './shared/DocumentReportLayout'
+import { useComplianceReport } from '../hooks/useComplianceReport'
 import CompactRecord from './shared/CompactRecord'
 import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
@@ -64,49 +65,28 @@ export default function GuardLicenseComplianceReport() {
   const [filters, setFilters] = useState({ status: 'all', windowDays: '30' })
   const [appliedFilters, setAppliedFilters] = useState(filters)
   const [page, setPage] = useState(1)
-  const [refreshKey, setRefreshKey] = useState(0)
-  const [report, setReport] = useState<ComplianceResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const params = new URLSearchParams({
-      windowDays: appliedFilters.windowDays,
-      page: String(page),
-      pageSize: '50',
-    })
-    if (appliedFilters.status !== 'all') params.set('status', appliedFilters.status)
-
-    setLoading(true)
-    setError('')
-    void fetchJsonOrThrow<ComplianceResponse>(
-      `${API_BASE_URL}/api/guards/compliance-report?${params.toString()}`,
-      { headers: getAuthHeaders(), signal: controller.signal },
-      'Unable to load guard license compliance report',
-    )
-      .then((result) => {
-        if (!controller.signal.aborted) setReport(result)
-      })
-      .catch((err: unknown) => {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load guard license compliance report')
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-
-    return () => controller.abort()
-  }, [appliedFilters, page, refreshKey])
+  const [alertError, setAlertError] = useState('')
+  const [syncing, setSyncing] = useState(false)
+  const syncInFlight = useRef(false)
+  const params = new URLSearchParams({
+    windowDays: appliedFilters.windowDays, page: String(page), pageSize: '50',
+  })
+  if (appliedFilters.status !== 'all') params.set('status', appliedFilters.status)
+  const { report, updatedAt, loading, error, refresh } = useComplianceReport<ComplianceResponse>(
+    `${API_BASE_URL}/api/guards/compliance-report?${params.toString()}`,
+    'guardId',
+    'Unable to load guard license compliance report',
+  )
 
   const today = new Date()
   const totalPages = Math.max(1, Math.ceil((report?.total ?? 0) / (report?.pageSize ?? 50)))
   const summary = [
-    { label: 'Guards reviewed', value: report?.summary.totalGuards ?? 0 },
-    { label: 'Expired', value: report?.summary.expired ?? 0 },
-    { label: 'Expiring soon', value: report?.summary.expiringSoon ?? 0 },
-    { label: 'No license', value: report?.summary.noLicense ?? 0 },
-    { label: 'Compliant', value: report?.summary.compliant ?? 0 },
+    { label: 'Guards reviewed', value: report?.summary.totalGuards ?? null },
+    { label: 'Expired', value: report?.summary.expired ?? null },
+    { label: 'Expiring soon', value: report?.summary.expiringSoon ?? null },
+    { label: 'No license', value: report?.summary.noLicense ?? null },
+    { label: 'Compliant', value: report?.summary.compliant ?? null },
   ]
 
   const applyFilters = () => {
@@ -135,7 +115,11 @@ export default function GuardLicenseComplianceReport() {
   }
 
   const syncNotifications = async () => {
+    if (syncInFlight.current) return
+    syncInFlight.current = true
+    setSyncing(true)
     setNotice('')
+    setAlertError('')
     try {
       const result = await fetchJsonOrThrow<{ created: number }>(
         `${API_BASE_URL}/api/guards/compliance-notifications`,
@@ -148,11 +132,12 @@ export default function GuardLicenseComplianceReport() {
       )
       setNotice(`${result.created} guard license alert${result.created === 1 ? '' : 's'} created.`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to synchronize guard license notifications')
+      setAlertError(err instanceof Error ? err.message : 'Unable to synchronize guard license notifications')
+    } finally {
+      syncInFlight.current = false
+      setSyncing(false)
     }
   }
-
-  if (loading && !report) return <LoadingSkeleton variant="table" />
 
   return (
     <DocumentReportLayout
@@ -165,6 +150,11 @@ export default function GuardLicenseComplianceReport() {
       filters={filters}
       notice={notice}
       error={error}
+      alertError={alertError}
+      loading={loading}
+      syncing={syncing}
+      updatedAt={updatedAt}
+      canExport={Boolean(report?.items.length) && !loading && !error}
       onFilterChange={setFilters}
       onApply={applyFilters}
       onClear={() => {
@@ -175,10 +165,10 @@ export default function GuardLicenseComplianceReport() {
       }}
       onExport={exportCsv}
       onSyncAlerts={() => void syncNotifications()}
-      onRefresh={() => setRefreshKey((value) => value + 1)}
+      onRefresh={refresh}
       onPageChange={setPage}
     >
-      {report?.items.length ? (
+      {!report && (loading || !error) ? <LoadingSkeleton variant="table" /> : report?.items.length ? (
         <>
         <ul className="space-y-2 lg:hidden print:hidden" aria-label="Guard license records">
           {report.items.map((item) => (

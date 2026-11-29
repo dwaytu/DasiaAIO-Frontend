@@ -58,12 +58,12 @@ for (const role of ['admin', 'supervisor', 'superadmin']) {
     })
 
     await page.goto('/dashboard')
-    if (role !== 'supervisor') {
-      await expect(page.getByText('Pending guard approvals', { exact: true })).toBeVisible()
-    }
-    await expect(page.getByText('Threat Low', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Create Mission', exact: true }).click()
+    const commandLinks = page.getByRole('navigation', { name: 'Command destinations' })
+    await expect(commandLinks.getByRole('link', { name: 'Approvals', exact: true })).toHaveCount(role === 'supervisor' ? 0 : 1)
+    await page.getByRole('link', { name: 'Open missions', exact: true }).click()
     await expect(page).toHaveURL(/\/missions$/)
+    await expect(page.getByRole('heading', { name: 'Mission History' })).toBeVisible()
+    await page.getByRole('button', { name: 'New mission' }).click()
     await expect(page.getByRole('heading', { name: 'Assign New Mission' })).toBeVisible()
     await expect(page.getByText('Enter the mission date and times in Philippine time (UTC+8).')).toBeVisible()
     await expect(page.getByLabel('Destination', { exact: true })).toHaveCount(0)

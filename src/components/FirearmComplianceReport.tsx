@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { formatLicenseExpiry } from '../utils/formatLicenseExpiry'
 import DocumentReportLayout from './shared/DocumentReportLayout'
+import { useComplianceReport } from '../hooks/useComplianceReport'
 import CompactRecord from './shared/CompactRecord'
 import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
@@ -70,49 +71,28 @@ export default function FirearmComplianceReport() {
   const [filters, setFilters] = useState({ status: 'all', windowDays: '30' })
   const [appliedFilters, setAppliedFilters] = useState(filters)
   const [page, setPage] = useState(1)
-  const [refreshKey, setRefreshKey] = useState(0)
-  const [report, setReport] = useState<ComplianceResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const params = new URLSearchParams({
-      windowDays: appliedFilters.windowDays,
-      page: String(page),
-      pageSize: '50',
-    })
-    if (appliedFilters.status !== 'all') params.set('status', appliedFilters.status)
-
-    setLoading(true)
-    setError('')
-    void fetchJsonOrThrow<ComplianceResponse>(
-      `${API_BASE_URL}/api/firearms/compliance-report?${params.toString()}`,
-      { headers: getAuthHeaders(), signal: controller.signal },
-      'Unable to load firearm compliance report',
-    )
-      .then((result) => {
-        if (!controller.signal.aborted) setReport(result)
-      })
-      .catch((err: unknown) => {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load firearm compliance report')
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-
-    return () => controller.abort()
-  }, [appliedFilters, page, refreshKey])
+  const [alertError, setAlertError] = useState('')
+  const [syncing, setSyncing] = useState(false)
+  const syncInFlight = useRef(false)
+  const params = new URLSearchParams({
+    windowDays: appliedFilters.windowDays, page: String(page), pageSize: '50',
+  })
+  if (appliedFilters.status !== 'all') params.set('status', appliedFilters.status)
+  const { report, updatedAt, loading, error, refresh } = useComplianceReport<ComplianceResponse>(
+    `${API_BASE_URL}/api/firearms/compliance-report?${params.toString()}`,
+    'firearmId',
+    'Unable to load firearm compliance report',
+  )
 
   const today = new Date()
   const totalPages = Math.max(1, Math.ceil((report?.total ?? 0) / (report?.pageSize ?? 50)))
   const summary = [
-    { label: 'Total firearms', value: report?.summary.totalFirearms ?? 0 },
-    { label: 'Expired', value: report?.summary.expired ?? 0 },
-    { label: 'Expiring soon', value: report?.summary.expiringSoon ?? 0 },
-    { label: 'No valid permit', value: report?.summary.noPermit ?? 0 },
-    { label: 'Maintenance', value: report?.summary.maintenance ?? 0 },
+    { label: 'Total firearms', value: report?.summary.totalFirearms ?? null },
+    { label: 'Expired', value: report?.summary.expired ?? null },
+    { label: 'Expiring soon', value: report?.summary.expiringSoon ?? null },
+    { label: 'No valid permit', value: report?.summary.noPermit ?? null },
+    { label: 'Maintenance', value: report?.summary.maintenance ?? null },
   ]
 
   const applyFilters = () => {
@@ -142,7 +122,11 @@ export default function FirearmComplianceReport() {
   }
 
   const syncNotifications = async () => {
+    if (syncInFlight.current) return
+    syncInFlight.current = true
+    setSyncing(true)
     setNotice('')
+    setAlertError('')
     try {
       const result = await fetchJsonOrThrow<{ created: number }>(
         `${API_BASE_URL}/api/firearms/compliance-notifications`,
@@ -155,11 +139,12 @@ export default function FirearmComplianceReport() {
       )
       setNotice(`${result.created} compliance notification${result.created === 1 ? '' : 's'} created.`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to synchronize compliance notifications')
+      setAlertError(err instanceof Error ? err.message : 'Unable to synchronize compliance notifications')
+    } finally {
+      syncInFlight.current = false
+      setSyncing(false)
     }
   }
-
-  if (loading && !report) return <LoadingSkeleton variant="table" />
 
   return (
     <DocumentReportLayout
@@ -172,6 +157,11 @@ export default function FirearmComplianceReport() {
       filters={filters}
       notice={notice}
       error={error}
+      alertError={alertError}
+      loading={loading}
+      syncing={syncing}
+      updatedAt={updatedAt}
+      canExport={Boolean(report?.items.length) && !loading && !error}
       onFilterChange={setFilters}
       onApply={applyFilters}
       onClear={() => {
@@ -182,10 +172,10 @@ export default function FirearmComplianceReport() {
       }}
       onExport={exportCsv}
       onSyncAlerts={() => void syncNotifications()}
-      onRefresh={() => setRefreshKey((value) => value + 1)}
+      onRefresh={refresh}
       onPageChange={setPage}
     >
-      {report?.items.length ? (
+      {!report && (loading || !error) ? <LoadingSkeleton variant="table" /> : report?.items.length ? (
         <>
         <ul className="space-y-2 xl:hidden print:hidden" aria-label="Firearm compliance records">
           {report.items.map((item) => (

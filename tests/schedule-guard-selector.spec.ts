@@ -62,7 +62,7 @@ test('scheduler searches guards and client sites while preserving the schedule p
   })
 
   await page.goto('/schedule')
-  await expect(page.getByRole('heading', { name: 'All Guard Schedules' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Guard assignments', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Add Schedule' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Add New Schedule' })

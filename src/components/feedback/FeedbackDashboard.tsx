@@ -1,5 +1,6 @@
 import { FC, useCallback, useEffect, useMemo, useState } from 'react'
-import { BarChart3, Loader2, MessageSquareText, RefreshCcw, Star, Users } from 'lucide-react'
+import { Loader2, MessageSquareText, RefreshCcw, Star } from 'lucide-react'
+import ReportUpdateStatus from '../shared/ReportUpdateStatus'
 import { API_BASE_URL } from '../../config'
 import { getApiErrorMessage, getAuthToken } from '../../utils/api'
 import { sanitizeErrorMessage } from '../../utils/sanitize'
@@ -95,6 +96,8 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
   const [records, setRecords] = useState<FeedbackRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null)
+  const [revision, setRevision] = useState(0)
 
   const currentView = activeView || 'feedback-dashboard'
   const navItems = useMemo(() => getSidebarNav(user.role, { homeView: 'dashboard' }), [user.role])
@@ -124,15 +127,17 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
       }
 
       const payload = await response.json()
-      if (!Array.isArray(payload)) throw new Error('Feedback records are unavailable.')
-      if (!signal?.aborted) setRecords(payload)
+      if (!Array.isArray(payload) || !payload.every((record) => typeof record?.id === 'string' || typeof record?.id === 'number')) throw new Error('Feedback records are unavailable.')
+      if (!signal?.aborted) {
+        setRecords(payload)
+        setUpdatedAt(Date.now())
+      }
     } catch (fetchError) {
-      if (fetchError instanceof DOMException && fetchError.name === 'AbortError') {
+      if (signal?.aborted || (fetchError instanceof DOMException && fetchError.name === 'AbortError')) {
         return
       }
 
       setError(sanitizeErrorMessage(fetchError instanceof Error ? fetchError.message : 'Unable to load feedback records.'))
-      setRecords([])
     } finally {
       if (!signal?.aborted) setLoading(false)
     }
@@ -145,7 +150,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
     return () => {
       controller.abort()
     }
-  }, [loadFeedback])
+  }, [loadFeedback, revision])
 
   const totalSubmissions = records.length
   const validRatings = records.filter(({ rating }) => Number.isFinite(rating) && rating >= 1 && rating <= 5)
@@ -154,7 +159,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
   return (
     <OperationalShell
       user={user}
-      title="FEEDBACK DASHBOARD"
+      title="Feedback Intelligence"
       navItems={navItems}
       activeView={currentView}
       onNavigate={(view) => onViewChange?.(view)}
@@ -165,53 +170,21 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
       onLogoClick={() => onViewChange?.('dashboard')}
     >
       <section className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-        <header className="command-panel soc-panel-pad">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="rounded-full border border-border-subtle bg-surface-elevated p-2 text-text-secondary" aria-hidden="true">
-                <BarChart3 className="h-5 w-5" />
-              </div>
-              <div className="space-y-1.5">
-                <h1 className="soc-section-title">Feedback Intelligence</h1>
-                <p className="text-sm text-text-secondary">Monitor rating trends and comments submitted by field and command personnel.</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => {
-                void loadFeedback()
-              }}
-              className="soc-btn inline-flex min-h-11 items-center gap-2 px-4 py-2"
-            >
-              <RefreshCcw className="h-4 w-4" aria-hidden="true" />
-              Refresh
-            </button>
+        <div className="command-panel flex flex-wrap items-center justify-between gap-2 p-3 md:px-4">
+          <div>
+            <h2 className="soc-section-title">Submissions</h2>
+            {updatedAt !== null && <p className="text-sm text-text-secondary">{totalSubmissions} submissions · {averageRating === null ? 'No ratings yet' : `${averageRating.toFixed(1)} / 5 average`}</p>}
+            <ReportUpdateStatus updatedAt={updatedAt} loading={loading} error={error} />
           </div>
-        </header>
+          {!error && <button type="button" disabled={loading} onClick={() => setRevision((value) => value + 1)} className="soc-btn-utility">
+            <RefreshCcw className="h-4 w-4" aria-hidden="true" /> Check for new feedback
+          </button>}
+        </div>
 
-        {!loading && !error && <section className="grid grid-cols-2 gap-3" aria-label="Feedback summary">
-          <article className="rounded border border-border-subtle bg-surface-elevated p-4">
-            <div className="flex items-center gap-2 text-text-secondary">
-              <Star className="h-4 w-4" aria-hidden="true" />
-              <p className="text-xs font-semibold uppercase tracking-wide">Average Rating</p>
-            </div>
-            <p className="mt-2 text-lg font-bold tabular-nums text-text-primary sm:text-2xl">{averageRating === null ? 'No ratings yet' : `${averageRating.toFixed(1)} / 5`}</p>
-          </article>
-
-          <article className="rounded border border-border-subtle bg-surface-elevated p-4">
-            <div className="flex items-center gap-2 text-text-secondary">
-              <Users className="h-4 w-4" aria-hidden="true" />
-              <p className="text-xs font-semibold uppercase tracking-wide">Total Submissions</p>
-            </div>
-            <p className="mt-2 text-lg font-bold tabular-nums text-text-primary sm:text-2xl">{totalSubmissions}</p>
-          </article>
-        </section>}
-
-        {loading ? (
+        {loading && updatedAt === null ? (
           <section className="command-panel soc-panel-pad" aria-live="polite">
             <div className="flex items-center gap-2 text-sm text-text-secondary">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
               Loading feedback records...
             </div>
           </section>
@@ -223,12 +196,10 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
             <div>
               <button
                 type="button"
-                onClick={() => {
-                  void loadFeedback()
-                }}
-                className="soc-btn min-h-11 px-4 py-2"
+                onClick={() => setRevision((value) => value + 1)}
+                className="soc-btn-secondary"
               >
-                Retry
+                Retry feedback
               </button>
             </div>
           </section>
@@ -244,7 +215,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
           </section>
         ) : null}
 
-        {!loading && !error && records.length > 0 ? (
+        {records.length > 0 ? (
           <section className="command-panel overflow-hidden p-0">
             <ul className="space-y-2 p-3 lg:hidden" aria-label="Feedback submissions">
               {records.map((record) => (

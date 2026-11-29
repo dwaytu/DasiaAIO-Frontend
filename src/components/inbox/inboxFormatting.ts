@@ -1,6 +1,6 @@
 export function formatInboxTimestamp(value: string, now = Date.now()): string {
   const timestamp = new Date(value).getTime()
-  if (Number.isNaN(timestamp)) return 'Date unavailable'
+  if (Number.isNaN(timestamp)) return 'Time unavailable'
 
   const elapsed = Math.max(0, now - timestamp)
   const minutes = Math.floor(elapsed / 60_000)

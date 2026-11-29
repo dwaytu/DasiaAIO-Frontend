@@ -1,3 +1,4 @@
+import { fetchNotificationRows } from './notificationFeed'
 import React, { useEffect, useState } from 'react'
 import { API_BASE_URL } from '../../config'
 import type { InboxItem } from './ActionInbox'
@@ -47,7 +48,7 @@ export const SuperadminInboxPanel = ({ userId, onAction }: SuperadminInboxPanelP
     const load = async () => {
       setLoading(true)
       const [notificationsResult, approvalsResult, incidentsResult, requestsResult] = await Promise.allSettled([
-        fetchArrayPayload<Notification>(`${API_BASE_URL}/api/users/${encodeURIComponent(userId)}/notifications`, headers, ['notifications'], controller.signal),
+        fetchNotificationRows<Notification>(userId),
         fetch(`${API_BASE_URL}/api/users/pending-approvals`, { headers, signal: controller.signal })
           .then<unknown>((response) => response.ok ? response.json() : Promise.reject(response.status)),
         fetchArrayPayload<Incident>(`${API_BASE_URL}/api/incidents`, headers, ['incidents'], controller.signal),

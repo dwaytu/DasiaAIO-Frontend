@@ -54,7 +54,6 @@ const OperationalShell: FC<OperationalShellProps> = ({
       return false
     }
   })
-  const [moreDrawerOpen, setMoreDrawerOpen] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false)
   const [tacticalAlertActive, setTacticalAlertActive] = useState(false)
@@ -102,14 +101,14 @@ const OperationalShell: FC<OperationalShellProps> = ({
       const key = event.key.toLowerCase()
       const commandPaletteShortcut = (event.metaKey || event.ctrlKey) && key === 'k'
 
-      if (commandPaletteShortcut && !event.altKey && !commandPaletteOpen && !keyboardHelpOpen && !moreDrawerOpen && !mobileMenuOpen && !insideDialog) {
+      if (commandPaletteShortcut && !event.altKey && !commandPaletteOpen && !keyboardHelpOpen && !mobileMenuOpen && !insideDialog) {
         event.preventDefault()
         clearPendingSequence()
         setCommandPaletteOpen(true)
         return
       }
 
-      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || isTyping || insideDialog || commandPaletteOpen || keyboardHelpOpen || moreDrawerOpen || mobileMenuOpen || shortcutProcessingRef.current) return
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || isTyping || insideDialog || commandPaletteOpen || keyboardHelpOpen || mobileMenuOpen || shortcutProcessingRef.current) return
 
       if (event.key === '?') {
         event.preventDefault()
@@ -146,7 +145,7 @@ const OperationalShell: FC<OperationalShellProps> = ({
       window.removeEventListener('keydown', handleKeyDown)
       clearPendingSequence()
     }
-  }, [commandPaletteOpen, keyboardHelpOpen, keyboardShortcuts, mobileMenuOpen, moreDrawerOpen, onNavigate])
+  }, [commandPaletteOpen, keyboardHelpOpen, keyboardShortcuts, mobileMenuOpen, onNavigate])
 
   useEffect(() => {
     const handleTacticalAlert = (event: Event) => {
@@ -182,10 +181,7 @@ const OperationalShell: FC<OperationalShellProps> = ({
           onNavigate={onNavigate}
           onLogoClick={onLogoClick}
           onLogout={onLogout}
-          isOpen={mobileMenuOpen}
-          onClose={onMenuClose}
           collapsed={sidebarCollapsed}
-          onToggle={() => setSidebarCollapsed((prev) => !prev)}
         />
       )}
 
@@ -202,7 +198,9 @@ const OperationalShell: FC<OperationalShellProps> = ({
           title={title}
           badgeLabel={badgeLabel}
           onLogout={onLogout}
-          onMenuClick={handleMenuClick}
+          onMenuClick={navItems.length > 0 ? handleMenuClick : undefined}
+          navigationDrawerId={isElevatedRole ? 'operational-navigation-drawer' : undefined}
+          navigationDrawerOpen={mobileMenuOpen}
           user={user}
           onNavigateToInbox={() => onNavigate('inbox')}
           onNavigateToProfile={() => onNavigate('profile')}
@@ -246,9 +244,10 @@ const OperationalShell: FC<OperationalShellProps> = ({
           items={navItems}
           activeView={activeView}
           onNavigate={onNavigate}
-          drawerId="operational-more-drawer"
-          drawerOpen={moreDrawerOpen}
-          onDrawerOpenChange={setMoreDrawerOpen}
+          drawerId="operational-navigation-drawer"
+          drawerOpen={mobileMenuOpen}
+          onDrawerOpenChange={(open) => { if (open) onMenuOpen(); else onMenuClose() }}
+          onLogout={onLogout}
         />
       ) : null}
     </div>

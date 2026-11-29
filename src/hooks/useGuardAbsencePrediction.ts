@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 
@@ -21,7 +21,7 @@ interface UseGuardAbsencePredictionState {
   loading: boolean
   error: string
   lastUpdated: string
-  refresh: () => Promise<void>
+  refresh: (signal?: AbortSignal) => Promise<void>
 }
 
 export function useGuardAbsencePrediction(): UseGuardAbsencePredictionState {
@@ -55,12 +55,6 @@ export function useGuardAbsencePrediction(): UseGuardAbsencePredictionState {
       }
     }
   }, [])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void refresh(controller.signal)
-    return () => controller.abort()
-  }, [refresh])
 
   return { predictions, loading, error, lastUpdated, refresh }
 }

@@ -13,8 +13,8 @@ jest.mock('../components/shared/Header', () => ({
   default: () => <header data-testid="header" />,
 }))
 
-describe('OperationalShell mobile Alerts navigation', () => {
-  it('routes the Alerts primary tab through inbox key', async () => {
+describe('OperationalShell mobile Inbox navigation', () => {
+  it('routes the Inbox primary tab through the inbox key', async () => {
     const user = userEvent.setup()
     const onNavigate = jest.fn()
 
@@ -43,7 +43,7 @@ describe('OperationalShell mobile Alerts navigation', () => {
       </OperationalShell>,
     )
 
-    await user.click(screen.getByRole('button', { name: 'Alerts' }))
+    await user.click(screen.getByRole('button', { name: 'Inbox' }))
 
     expect(onNavigate).toHaveBeenCalledWith('inbox')
   })

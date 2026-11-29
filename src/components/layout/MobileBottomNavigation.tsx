@@ -7,7 +7,7 @@ const tabs = [
   { view: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { view: 'approvals', label: 'Approvals', icon: ClipboardCheck },
   { view: 'schedule', label: 'Schedule', icon: Calendar },
-  { view: 'inbox', label: 'Alerts', icon: Bell },
+  { view: 'inbox', label: 'Inbox', icon: Bell },
 ]
 
 const tabClass = 'flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-1 text-[11px] leading-tight font-semibold transition-colors motion-reduce:transition-none'
@@ -22,6 +22,7 @@ interface MobileBottomNavigationProps {
   drawerOpen: boolean
   onDrawerOpenChange: (open: boolean) => void
   restoreFallbackId?: string
+  onLogout: () => void
 }
 
 export default function MobileBottomNavigation({
@@ -32,20 +33,22 @@ export default function MobileBottomNavigation({
   drawerOpen,
   onDrawerOpenChange,
   restoreFallbackId,
+  onLogout,
 }: MobileBottomNavigationProps) {
   const visibleViews = getMobileBottomNavViews(items)
-  const moreItems = items.filter((item) => !visibleViews.includes(item.view))
-  const moreIsActive = drawerOpen || moreItems.some((item) => item.view === activeView)
+  const moreIsActive = drawerOpen || (!visibleViews.includes(activeView) && items.some((item) => item.view === activeView))
 
   return (
     <>
       {drawerOpen && (
         <MobileMoreDrawer
           id={drawerId}
-          items={moreItems}
+          items={items}
+          activeView={activeView}
           onNavigate={onNavigate}
           onClose={() => onDrawerOpenChange(false)}
           restoreFallbackId={restoreFallbackId}
+          onLogout={onLogout}
         />
       )}
       <nav

@@ -181,7 +181,7 @@ describe('operational resource hierarchy', () => {
     render(<MemoryRouter><FirearmMaintenance user={user} onLogout={jest.fn()} /></MemoryRouter>)
 
     expect(await screen.findByRole('heading', { name: 'Maintenance controls' })).toBeInTheDocument()
-    expect(screen.getByText('Pending').parentElement).toHaveTextContent('1')
+    await waitFor(() => expect(screen.getByText('Pending').parentElement).toHaveTextContent('1'))
     expect(screen.getByText('In progress').parentElement).toHaveTextContent('1')
     expect(screen.getByText('Available firearms').parentElement).toHaveTextContent('1')
     expect(screen.queryByText(/marked Maintenance in Inventory/)).not.toBeInTheDocument()
@@ -211,7 +211,7 @@ describe('operational resource hierarchy', () => {
     render(<MemoryRouter><FirearmMaintenance user={user} onLogout={jest.fn()} /></MemoryRouter>)
 
     const available = await screen.findByText('Available firearms')
-    expect(available.nextElementSibling).toHaveTextContent(/^58$/)
+    await waitFor(() => expect(available.nextElementSibling).toHaveTextContent(/^58$/))
     expect(screen.getByText('No open maintenance records')).toBeInTheDocument()
     expect(screen.getByText('1 firearm is marked Maintenance in Inventory without an open maintenance record.')).toBeInTheDocument()
     expect(screen.getByText('7 firearms returned to headquarters')).toBeInTheDocument()
@@ -338,7 +338,7 @@ describe('operational resource hierarchy', () => {
 
     render(<FirearmInventory user={user} onLogout={jest.fn()} />)
 
-    expect((await screen.findAllByText('Custody review')).length).toBeGreaterThan(1)
+    await waitFor(() => expect(screen.getAllByText('Custody review').length).toBeGreaterThan(1))
     expect(screen.getByText('Pending custody reviews').parentElement).toHaveTextContent('33')
     expect(screen.getByText(/35 imported firearm records/)).toBeInTheDocument()
     expect(screen.getAllByText(/No verified active custody record/i)).not.toHaveLength(0)

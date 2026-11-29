@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FC } from 'react'
-import { CheckCircle2, ClipboardCheck, Clock3, PackageCheck, Plus, RefreshCw, Wrench, X } from 'lucide-react'
+import { CheckCircle2, Clock3, PackageCheck, Plus, RefreshCw, Wrench, X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
@@ -213,7 +213,11 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
   const [scheduleForm, setScheduleForm] = useState<ScheduleForm>(EMPTY_SCHEDULE)
   const [completionForm, setCompletionForm] = useState<CompletionForm>(EMPTY_COMPLETION)
   const [error, setError] = useState('')
+  const [readError, setReadError] = useState('')
   const [success, setSuccess] = useState('')
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
+  const readRequest = useRef<AbortController | null>(null)
+  const writePending = useRef(false)
   const scheduleAssetInput = useRef<HTMLSelectElement>(null)
   const completionHeading = useRef<HTMLHeadingElement>(null)
   const completionTrigger = useRef<HTMLButtonElement | null>(null)
@@ -227,7 +231,12 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
     if (completionTarget) completionHeading.current?.focus()
   }, [completionTarget])
 
-  const loadData = useCallback(async (signal?: AbortSignal) => {
+  const loadData = useCallback(async (supersede = false) => {
+    if (readRequest.current && !supersede) return
+    readRequest.current?.abort()
+    const controller = new AbortController()
+    readRequest.current = controller
+    const { signal } = controller
     setLoading(true)
     try {
       const headers = getAuthHeaders()
@@ -254,20 +263,26 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
       setMaintenances(data.records)
       setAssets(data.assets)
       setDataAvailable(true)
-      setError('')
+      setReadError('')
+      setLastUpdated(new Date())
     } catch (err) {
       if (signal?.aborted) return
       setDataAvailable(false)
-      setError(err instanceof Error ? err.message : `Unable to load ${assetName} maintenance records`)
+      setReadError(err instanceof Error ? err.message : `Unable to load ${assetName} maintenance records`)
     } finally {
-      if (!signal?.aborted) setLoading(false)
+      if (readRequest.current === controller) {
+        readRequest.current = null
+        setLoading(false)
+      }
     }
   }, [assetName, endpoint, showVehicles])
 
   useEffect(() => {
-    const controller = new AbortController()
-    void loadData(controller.signal)
-    return () => controller.abort()
+    void loadData()
+    return () => {
+      readRequest.current?.abort()
+      readRequest.current = null
+    }
   }, [loadData])
 
   const availableAssets = assets.filter(({ status }) => status.trim().toLowerCase() === 'available')
@@ -294,6 +309,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
 
   const handleSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (writePending.current) return
     setError('')
     setSuccess('')
 
@@ -303,6 +319,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
       return
     }
 
+    writePending.current = true
     setSubmitting('schedule')
     try {
       await fetchJsonOrThrow(
@@ -327,10 +344,11 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
       setScheduleForm(EMPTY_SCHEDULE)
       setShowScheduleForm(false)
       setSuccess(`${assetHeading} maintenance scheduled successfully.`)
-      await loadData()
+      await loadData(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : `Unable to schedule ${assetName} maintenance`)
     } finally {
+      writePending.current = false
       setSubmitting(null)
     }
   }
@@ -345,10 +363,11 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
 
   const handleComplete = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!completionTarget) return
+    if (!completionTarget || writePending.current) return
 
     setError('')
     setSuccess('')
+    writePending.current = true
     setSubmitting('complete')
     try {
       await fetchJsonOrThrow(
@@ -367,11 +386,12 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
       setCompletionTarget(null)
       setCompletionForm(EMPTY_COMPLETION)
       setSuccess(showVehicles ? 'Armored car maintenance completed.' : 'Firearm maintenance completed and the firearm is available again.')
-      await loadData()
+      await loadData(true)
       recordsHeading.current?.focus()
     } catch (err) {
       setError(err instanceof Error ? err.message : `Unable to complete ${assetName} maintenance`)
     } finally {
+      writePending.current = false
       setSubmitting(null)
     }
   }
@@ -393,17 +413,13 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
     </button>
   ) : null
 
-  if (loading && maintenances.length === 0) {
-    return <p role="status" className="p-4 text-center text-text-secondary md:p-8">Loading {assetName} maintenance records…</p>
-  }
-
   return (
     <>
       <section className="soc-surface p-4 md:p-5">
         <OperationalPageHeader
           eyebrow={showVehicles ? 'Armored cars' : 'Firearms'}
           title="Maintenance controls"
-          description="Schedule service and close completed maintenance records from one operational view."
+          description="Schedule service and track open maintenance jobs."
           icon={Wrench}
           status={(
             <span className={`soc-chip ${!dataAvailable || openJobCount > 0 || maintenanceWithoutOpenJob > 0 ? 'status-warning' : 'status-success'}`}>
@@ -413,15 +429,10 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
             </span>
           )}
           actions={(
-            <>
-            <button type="button" onClick={() => void loadData()} className="soc-btn inline-flex min-h-10 items-center gap-2 px-3" title="Refresh maintenance records">
-              <RefreshCw size={16} aria-hidden="true" /> Refresh
-            </button>
             <button type="button" onClick={() => setShowScheduleForm((value) => !value)} disabled={!dataAvailable || submitting !== null} aria-expanded={showScheduleForm} className={showScheduleForm ? 'soc-btn-secondary' : 'soc-btn-primary'} title={`Schedule ${assetName} maintenance`}>
               {showScheduleForm ? <X size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
               {showScheduleForm ? 'Close form' : 'Schedule maintenance'}
             </button>
-            </>
           )}
         />
         {error ? <p role="alert" className="mt-4 rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">{error}</p> : null}
@@ -565,13 +576,16 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
       ) : null}
 
       <section className="table-glass rounded p-4 md:p-6">
-        <div className="mb-4 flex items-center gap-3">
-          <ClipboardCheck size={18} className="text-info-text" aria-hidden="true" />
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 ref={recordsHeading} tabIndex={-1} className="text-lg font-bold text-text-primary">Maintenance records{dataAvailable ? ` (${maintenances.length})` : ''}</h3>
-            <p className="text-sm text-text-secondary">Open records can be completed here.</p>
+            {lastUpdated && <p className="text-sm text-text-secondary">Last updated {lastUpdated.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })}</p>}
           </div>
+          <button type="button" disabled={loading || submitting !== null} onClick={() => void loadData()} className="soc-btn-secondary">
+            <RefreshCw size={16} aria-hidden="true" /> {loading ? 'Updating records…' : readError ? 'Retry maintenance records' : 'Update maintenance records'}
+          </button>
         </div>
+        {readError && <p role="alert" className="soc-alert-error mb-3 text-sm">{readError}{lastUpdated ? ' Showing the last available records.' : ''}</p>}
         {maintenances.length > 0 ? (
           <>
           <ul className="space-y-2 xl:hidden" aria-label="Maintenance records">
@@ -608,7 +622,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
             </table>
           </div>
           </>
-        ) : <p className="py-8 text-center text-text-secondary">{dataAvailable ? `No ${assetName} maintenance records found.` : 'Maintenance records are unavailable.'}</p>}
+        ) : loading ? <p role="status" className="py-6 text-center text-text-secondary">Loading maintenance records…</p> : !readError && <p className="py-8 text-center text-text-secondary">No {assetName} maintenance records found.</p>}
       </section>
     </>
   )

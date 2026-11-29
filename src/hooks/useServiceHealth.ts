@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_BASE_URL } from '../config'
 
 export type BinaryServiceStatus = 'online' | 'offline'
@@ -62,10 +62,11 @@ async function probe(url: string, signal?: AbortSignal): Promise<ProbeResult> {
   }
 }
 
-export function useServiceHealth() {
+export function useServiceHealth(enabled = true) {
   const [services, setServices] = useState<ServiceHealthResult>(initialState)
+  const pendingProbe = useRef<{ promise: Promise<void>; signal?: AbortSignal } | null>(null)
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     const healthProbe = await probe(`${API_BASE_URL}/api/health/system`, signal)
     if (signal?.aborted) return
     const servicesPayload = healthProbe.payload?.services
@@ -85,7 +86,17 @@ export function useServiceHealth() {
     })
   }, [])
 
+  const refresh = useCallback((signal?: AbortSignal) => {
+    if (pendingProbe.current && !pendingProbe.current.signal?.aborted) return pendingProbe.current.promise
+    const request = load(signal).finally(() => {
+      if (pendingProbe.current?.promise === request) pendingProbe.current = null
+    })
+    pendingProbe.current = { promise: request, signal }
+    return request
+  }, [load])
+
   useEffect(() => {
+    if (!enabled) return
     const controller = new AbortController()
     void refresh(controller.signal)
     const id = window.setInterval(() => void refresh(controller.signal), 15000)
@@ -93,7 +104,7 @@ export function useServiceHealth() {
       controller.abort()
       window.clearInterval(id)
     }
-  }, [refresh])
+  }, [enabled, refresh])
 
   return { services, refresh }
 }

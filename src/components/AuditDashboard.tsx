@@ -6,7 +6,7 @@ import { getSidebarNav } from '../config/navigation'
 import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 import CompactRecord from './shared/CompactRecord'
-import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import ReportUpdateStatus from './shared/ReportUpdateStatus'
 import { type AuditLogEntry, AuditLogFilters, useAuditLogs } from '../hooks/useAuditLogs'
 import { useAuditIntelligence, type UserActivityResponse } from '../hooks/useAuditIntelligence'
 
@@ -214,7 +214,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
   const [filtersExpanded, setFiltersExpanded] = useState(false)
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null)
 
-  const { logs, meta, loading, error, fetchLogs } = useAuditLogs()
+  const { logs, meta, loading, error, updatedAt, fetchLogs } = useAuditLogs()
   const { fetchAnomalies, fetchUserActivity } = useAuditIntelligence()
 
   const [anomalyReport, setAnomalyReport] = useState<{ windowHours: number; count: number | null } | null>(null)
@@ -402,45 +402,10 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
       onMenuClose={() => setMobileMenuOpen(false)}
       onLogoClick={() => onViewChange(homeView)}
     >
-    <section className="min-w-0 w-full space-y-4" aria-labelledby="audit-intel-title">
-
-      {/* Hero: Summary Stats */}
-      <section className="command-panel soc-panel-pad" aria-label="Audit intelligence summary">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between mb-4">
-          <div>
-            <h2 id="audit-intel-title" className="soc-section-title">Activity History</h2>
-            <p className="text-sm text-text-secondary max-w-3xl mt-1">
-              Review recorded operational activity, who performed it, and whether it completed successfully.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => fetchLogs(filters).catch(() => undefined)}
-              className="soc-btn-secondary"
-            >
-              Refresh activity
-            </button>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="soc-btn-neutral"
-            >
-              Reset
-            </button>
-          </div>
-        </div>
-
-        {!meta && !error ? <LoadingSkeleton variant="kpi" /> : <OperationalSummaryBand items={[
-          { label: 'Matching events', value: meta ? summary.totalEvents : 'Unavailable', detail: 'Across result pages', tone: 'info' },
-          { label: 'Failed actions', value: meta ? summary.failedCount : 'Unavailable', detail: 'On this page', tone: summary.failedCount ? 'danger' : 'neutral' },
-          { label: 'Anomalies', value: anomalyCount === undefined ? 'Checking…' : anomalyCount ?? 'Unavailable', detail: `Last ${windowHours} hours`, tone: anomalyCount ? 'warning' : 'neutral' },
-          { label: 'Active actors', value: meta ? summary.uniqueActors : 'Unavailable', detail: 'On this page', tone: 'neutral' },
-        ]} />}
-      </section>
+    <section className="min-w-0 w-full space-y-3" aria-label="Activity History">
 
       {/* Search Bar */}
-      <form onSubmit={applySearch} className="command-panel soc-panel-pad w-full" aria-label="Audit search">
+      <form onSubmit={applySearch} className="command-panel w-full p-3 md:px-4" aria-label="Audit search">
         <label className="soc-form-label" htmlFor="audit-search">Search audit logs</label>
         <div className="flex items-center gap-2">
           <input
@@ -608,7 +573,8 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
               </label>
             </div>
 
-            <div className="mt-3 flex justify-end">
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={resetFilters} className="soc-btn-utility">Clear filters</button>
               <button
                 type="button"
                 onClick={() => updateFilters({ search: searchDraft.trim() || undefined, from: toRfc3339(dateFrom), to: toRfc3339(dateTo) })}
@@ -624,18 +590,23 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
       {/* Error Alert */}
 
       {/* Main Content: Timeline + Sidebar */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4">
 
         <section className="command-panel soc-panel-pad flex min-w-0 flex-col gap-3 self-start" aria-labelledby="audit-records-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="audit-records-title" className="soc-section-title">Activity</h3>
-            {meta && !error && <p className="text-sm text-text-secondary" role="status">{meta.total} {meta.total === 1 ? 'entry' : 'entries'}</p>}
+            <div>
+              <h2 id="audit-records-title" className="soc-section-title">Activity records</h2>
+              {meta && <p className="mt-1 text-sm text-text-secondary" role="status">{summary.totalEvents} matching {summary.totalEvents === 1 ? 'entry' : 'entries'} · {summary.failedCount} failed · {summary.uniqueActors} actors on this page</p>}
+              <ReportUpdateStatus updatedAt={updatedAt} loading={loading} error={error} />
+            </div>
+            {!error && <button type="button" disabled={loading} onClick={() => fetchLogs(filters).catch(() => undefined)} className="soc-btn-utility">Update activity</button>}
           </div>
 
           {error && (
-            <p className="soc-alert-error" role="alert">
-              {error} {logs.length > 0 ? 'Showing the last loaded results.' : ''}
-            </p>
+            <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2">
+              <p role="alert">{error}</p>
+              <button type="button" disabled={loading} onClick={() => fetchLogs(filters).catch(() => undefined)} className="soc-btn-secondary">Retry activity</button>
+            </div>
           )}
           {logs.length === 0 ? (
             loading || (!meta && !error) ? <LoadingSkeleton variant="table" /> : !error && (
@@ -758,9 +729,10 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
         </section>
 
         {/* Right: Sidebar */}
-        <div className="space-y-4">
+        <div className="grid items-start gap-4 xl:grid-cols-2">
           <section aria-labelledby="audit-hourly-activity" className="command-panel soc-panel-pad">
             <h3 id="audit-hourly-activity" className="soc-section-title">Activity Heatmap (Hour of Day)</h3>
+            <p className="mt-1 text-xs text-text-secondary">Anomalies in the last {windowHours} hours: {anomalyCount === undefined ? 'Checking…' : anomalyCount ?? 'Unavailable'}</p>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <p className="wrap-anywhere text-sm text-text-secondary">
                 {selectedActor ? `${selectedActor.name} · Last 72 hours` : 'Activity on this page'}
@@ -802,10 +774,6 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
         </div>
       </div>
 
-      {/* Loading Indicator */}
-      {loading && logs.length > 0 ? (
-        <p className="text-sm text-text-secondary" role="status">Refreshing activity. Showing the last loaded results.</p>
-      ) : null}
     </section>
     </OperationalShell>
   )

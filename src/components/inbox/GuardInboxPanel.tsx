@@ -1,3 +1,4 @@
+import { fetchNotificationRows } from './notificationFeed'
 import React, { useEffect, useState } from 'react';
 import { ActionInbox, type InboxItem } from './ActionInbox';
 import { WorkflowTimeline, type TimelineEntry } from './WorkflowTimeline';
@@ -181,9 +182,7 @@ export const GuardInboxPanel: React.FC<GuardInboxPanelProps> = ({ userId, onActi
           fetchJsonOrThrow(`${API_BASE_URL}/api/guard-replacement/guard/${encodeURIComponent(userId)}/shifts`, { headers }, 'Unable to load guard shifts.').then(
             (r) => r as unknown,
           ),
-          fetchJsonOrThrow(`${API_BASE_URL}/api/users/${encodeURIComponent(userId)}/notifications`, { headers }, 'Unable to load notifications.').then(
-            (r) => r as unknown,
-          ),
+          fetchNotificationRows<NotificationItem>(userId),
           fetchSwapRequestsFeed(headers),
         ]);
 

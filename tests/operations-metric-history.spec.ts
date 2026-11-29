@@ -28,17 +28,19 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   })
 
   await page.goto('/dashboard')
+  await page.getByText('Source status and readings', { exact: true }).click()
   const system = page.getByRole('button', { name: 'System readings' })
   const threat = page.getByRole('button', { name: 'Threat readings' })
   const incidents = page.getByRole('button', { name: 'Incidents readings' })
   const tooltip = page.getByRole('tooltip')
+  const readingFor = (trigger: typeof system) => trigger.locator('..').getByRole('tooltip')
 
   for (const [trigger, label] of [[system, '3 / 3 services online'], [threat, '0 active alerts'], [incidents, '52 active incidents']] as const) {
     await trigger.hover()
-    await expect(tooltip).toContainText(label)
+    await expect(readingFor(trigger)).toContainText(label)
     await expect(trigger.locator('polyline')).toHaveCount(0)
   }
-  const firstCheck = await tooltip.locator('time').getAttribute('datetime')
+  const firstCheck = await readingFor(incidents).locator('time').getAttribute('datetime')
 
   nextReading = true
   await page.clock.fastForward(16_000)
@@ -47,32 +49,32 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   }
 
   await system.locator('svg').hover({ position: { x: 90, y: 10 } })
-  await expect(tooltip).toContainText('2 / 3 services online')
+  await expect(readingFor(system)).toContainText('2 / 3 services online')
   await system.locator('svg').hover({ position: { x: 4, y: 10 } })
-  await expect(tooltip).toContainText('3 / 3 services online')
-  await tooltip.hover()
-  await expect(tooltip).toBeVisible()
+  await expect(readingFor(system)).toContainText('3 / 3 services online')
+  await readingFor(system).hover()
+  await expect(readingFor(system)).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(tooltip).toHaveCount(0)
 
   await system.focus()
   await page.keyboard.press('Tab')
   await expect(threat).toBeFocused()
-  await expect(tooltip).toContainText('1 active alert')
+  await expect(readingFor(threat)).toContainText('1 active alert')
   await threat.press('ArrowLeft')
-  await expect(tooltip).toContainText('0 active alerts')
+  await expect(readingFor(threat)).toContainText('0 active alerts')
   await threat.press('Escape')
   await expect(tooltip).toHaveCount(0)
 
   await incidents.locator('svg').hover({ position: { x: 4, y: 10 } })
-  await expect(tooltip.locator('time')).toHaveAttribute('datetime', firstCheck!)
-  await expect(tooltip).toContainText('52 active incidents')
+  await expect(readingFor(incidents).locator('time')).toHaveAttribute('datetime', firstCheck!)
+  await expect(readingFor(incidents)).toContainText('52 active incidents')
   await page.screenshot({ path: testInfo.outputPath('desktop.png') })
 
   await page.setViewportSize({ width: 390, height: 844 })
   await incidents.tap()
-  await expect(tooltip).toContainText('1 active incident')
-  await expect(tooltip).toBeInViewport()
+  await expect(readingFor(incidents)).toContainText('1 active incident')
+  await expect(readingFor(incidents)).toBeInViewport()
   await page.screenshot({ path: testInfo.outputPath('mobile.png') })
 })
 

@@ -59,6 +59,7 @@ test('issues and returns a firearm through the saved allocation register', async
   await page.getByLabel('Email, Username, or Phone Number').fill('admin-fixture')
   await page.getByLabel('Password', { exact: true }).fill('browser-fixture')
   await page.getByRole('button', { name: 'Login', exact: true }).click()
+  await page.getByRole('button', { name: 'Fleet & equipment', exact: true, expanded: false }).click()
   await page.getByRole('button', { name: 'Assign Equipment', exact: true }).click()
 
   const table = page.getByRole('table', { name: 'Allocation register' })

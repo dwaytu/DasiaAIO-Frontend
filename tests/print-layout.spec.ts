@@ -164,7 +164,8 @@ test('DTR print view identifies the report and excludes internal guard UUIDs', a
 
   await page.goto('/dtr')
   await expect(page.getByRole('table')).toBeVisible()
-  await expect(page.getByRole('table').getByText('9d8b8278-c60e-64322-a275-cc3af019e4bb')).toBeVisible()
+  await expect(page.getByRole('table').getByText('Guard One', { exact: true })).toBeVisible()
+  await expect(page.getByRole('table').getByText('9d8b8278-c60e-64322-a275-cc3af019e4bb')).toBeHidden()
   const columnsFit = await page.locator('.dtr-print-table-wrap').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)
   expect(columnsFit).toBe(true)
 

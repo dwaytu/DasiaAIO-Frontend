@@ -184,6 +184,29 @@ describe('guard dashboard redesign tranche', () => {
     expect(within(screen.getByRole('navigation', { name: /emergency contacts/i })).getAllByRole('link')).toHaveLength(4)
   })
 
+  it('loads attendance once on entry and retries only the failed records', async () => {
+    const user = userEvent.setup()
+    let failed = false
+    mockFetchJsonOrThrow.mockImplementation(async (url: string) => {
+      if (!failed && url.includes('/guard-firearm-permits/')) {
+        failed = true
+        throw new Error('Temporary permits failure')
+      }
+      return defaultApiMock(url)
+    })
+
+    renderGuardDashboard('mission')
+
+    const retry = await screen.findByRole('button', { name: 'Retry loading permits' })
+    const reads = (resource: string) => mockFetchJsonOrThrow.mock.calls.filter(([url]) => url.includes(resource)).length
+    expect(reads('/attendance/')).toBe(1)
+    expect(reads('/guard-firearm-permits/')).toBe(1)
+    await user.click(retry)
+    expect(screen.queryByRole('button', { name: 'Retry loading permits' })).not.toBeInTheDocument()
+    expect(reads('/guard-firearm-permits/')).toBe(2)
+    expect(reads('/attendance/')).toBe(1)
+  })
+
   it('provides an optional local-first quick guide without hiding SOS access', async () => {
     const user = userEvent.setup()
     renderGuardDashboard('mission')
@@ -194,11 +217,14 @@ describe('guard dashboard redesign tranche', () => {
     expect(screen.getByText(/step 2 of 5/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Skip guide' }))
     expect(screen.queryByRole('heading', { name: /use inbox for operational updates/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Open quick guide' })).toHaveFocus()
+    const help = screen.getByText('Help', { selector: 'summary' })
+    expect(help).toHaveFocus()
 
-    await user.click(screen.getByRole('button', { name: 'Open quick guide' }))
+    await user.click(help)
+    expect(screen.getByRole('button', { name: 'Field instructions' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Quick guide' }))
     await user.keyboard('{Escape}')
-    expect(screen.getByRole('button', { name: 'Open quick guide' })).toHaveFocus()
+    expect(help).toHaveFocus()
   })
 
   it('renders resources in a summary-first hierarchy', () => {

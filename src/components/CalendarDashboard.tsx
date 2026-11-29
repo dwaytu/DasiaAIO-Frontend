@@ -6,12 +6,11 @@ import OperationalShell from './layout/OperationalShell'
 import type { User } from '../context/AuthContext'
 import { BentoCard } from './BentoGrid'
 import StatusBadge from './dashboard/ui/StatusBadge'
-import LiveFreshnessPill from './dashboard/ui/LiveFreshnessPill'
+import ReportUpdateStatus from './shared/ReportUpdateStatus'
 import { isElevatedRole } from '../types/auth'
 import { getSidebarNav } from '../config/navigation'
 import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
-import OperationalPageHeader from './shared/OperationalPageHeader'
 import SentinelModal from './shared/SentinelModal'
 import { logError } from '../utils/logger'
 import { toManilaDateInputValue, MANILA_TIME_ZONE } from '../utils/scheduleDateTime'
@@ -242,7 +241,8 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
   const [listFilter, setListFilter] = useState<ListFilter>('all')
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false)
-  const [lastRefreshAt, setLastRefreshAt] = useState<number>(() => Date.now())
+  const [lastRefreshAt, setLastRefreshAt] = useState<number | null>(null)
+  const [refreshRevision, setRefreshRevision] = useState(0)
 
   const fetchShifts = useCallback(async (signal?: AbortSignal): Promise<ShiftEvent[]> => {
     try {
@@ -418,7 +418,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
 
       if (failedTypes.length > 0) {
         const names = failedTypes.map((type) => TYPE_LABELS[type]).join(', ')
-        setError(`Calendar could not refresh: ${names}. Check the last refresh and retry.`)
+        setError(`Calendar could not update: ${names}. Available sources are still shown.`)
       } else {
         setLastRefreshAt(Date.now())
       }
@@ -439,7 +439,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
     return () => {
       controller.abort()
     }
-  }, [fetchAllEvents])
+  }, [fetchAllEvents, refreshRevision])
 
   const eventsByDate = useMemo(() => events.reduce<Record<string, CalendarEvent[]>>((acc, ev) => {
     if (!acc[ev.date]) acc[ev.date] = []
@@ -606,30 +606,23 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
       onMenuOpen={() => setMobileMenuOpen(true)}
       onMenuClose={() => setMobileMenuOpen(false)}
       onLogoClick={() => onViewChange?.('dashboard')}
-      error={error || undefined}
     >
-          <section className="command-panel soc-panel-pad mb-4">
-            <OperationalPageHeader
-              eyebrow={isAdmin ? 'Operations control' : 'Field schedule'}
-              title={isAdmin ? 'Operations Calendar' : 'My Schedule Calendar'}
-              description={isAdmin ? 'Shifts, trips, missions and maintenance. All times are Philippine time.' : 'Upcoming shifts and assignments in Philippine time.'}
-              icon={Calendar}
-              status={!loading && !error ? <StatusBadge label={`${selectedDateAttentionCount} need attention`} tone={selectedDateAttentionCount > 0 ? 'danger' : 'default'} /> : undefined}
-              actions={
-                <>
-                  {!error && <LiveFreshnessPill updatedAt={lastRefreshAt} label="Calendar feed" />}
-                  <button
-                    onClick={() => {
-                      void fetchAllEvents()
-                    }}
-                    className="soc-btn-secondary self-start sm:self-auto"
-                    disabled={loading}
-                  >
-                    {error ? 'Retry calendar' : 'Refresh'}
-                  </button>
-                </>
-              }
-            />
+          <section aria-label="Calendar updates" className="command-panel mb-4 p-3 md:px-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium text-text-secondary">Philippine time</p>
+                <ReportUpdateStatus updatedAt={lastRefreshAt} loading={loading} error={error} />
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {isAdmin && <button type="button" className="soc-btn-utility" onClick={() => handleNavigate('schedule')}>Open Schedule</button>}
+                {user.role !== 'guard' && onViewChange && <button type="button" className="soc-btn-utility" onClick={() => onViewChange('schedule')}>Open schedule</button>}
+                {!error && <button type="button" className="soc-btn-utility" onClick={() => setRefreshRevision((value) => value + 1)} disabled={loading}>Check for schedule updates</button>}
+              </div>
+            </div>
+            {error && <div className="soc-alert-error mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p role="alert">{error}</p>
+              <button type="button" className="soc-btn-secondary" onClick={() => setRefreshRevision((value) => value + 1)} disabled={loading}>Retry calendar</button>
+            </div>}
             {shiftEvents.length > 0 ? (
               <div className="mt-4 flex flex-wrap gap-2" aria-label="Schedule attention filters">
                 <button type="button" onClick={() => openScheduleSummary('unassigned')} className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm">
@@ -789,7 +782,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
               </div>
 
               {/* Calendar cells */}
-              {loading ? (
+              {loading && lastRefreshAt === null && events.length === 0 ? (
                 <div className="p-4"><LoadingSkeleton variant="card" count={3} /></div>
               ) : (
                 <>

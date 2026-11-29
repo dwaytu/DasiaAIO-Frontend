@@ -5,6 +5,7 @@ interface ErrorBoundaryProps {
   children: ReactNode
   sectionLabel: string
   onRetry?: () => void
+  retryLabel?: string
   inline?: boolean
   renderRecovery?: (recovery: ReactNode) => ReactNode
 }
@@ -50,7 +51,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
           <p className="mt-2 text-sm text-text-secondary">This section could not load. Try again to recover it.</p>
         </div>
         <button type="button" onClick={this.handleRetry} className="soc-btn soc-btn-neutral mt-3 min-h-11 px-3">
-          Retry {this.props.sectionLabel.toLowerCase()}
+          {this.props.retryLabel ?? `Retry ${this.props.sectionLabel.toLowerCase()}`}
         </button>
       </section>
     )

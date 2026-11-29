@@ -1,3 +1,4 @@
+import { fetchNotificationRows } from './notificationFeed'
 import React, { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../../config';
 import { type InboxItem } from './ActionInbox';
@@ -135,7 +136,7 @@ function buildInboxItems(
       category: getNotificationCategory(notif),
       title: notif.title ?? 'Admin Notification',
       description: notif.message ?? '',
-      timestamp: notif.created_at ?? notif.timestamp ?? new Date().toISOString(),
+      timestamp: notif.created_at ?? notif.timestamp ?? '',
       actionLabel: notif.type === 'guard_compliance' || notif.type === 'firearm_compliance' ? 'Open compliance' : undefined,
       onAction: notif.type === 'guard_compliance'
         ? () => onAction?.('guard-compliance', notif.id)
@@ -184,12 +185,7 @@ export const AdminInboxPanel = ({ userId, onAction }: AdminInboxPanelProps): Rea
                 controller.signal,
               ),
           ),
-          fetchArrayPayload<AdminNotification>(
-            `${API_BASE_URL}/api/users/${encodeURIComponent(userId)}/notifications`,
-            headers,
-            ['notifications'],
-            controller.signal,
-          ),
+          fetchNotificationRows<AdminNotification>(userId),
           fetchObjectPayload<AnalyticsPayload>(
             `${API_BASE_URL}/api/analytics`,
             headers,

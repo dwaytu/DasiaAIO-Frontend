@@ -20,6 +20,7 @@ import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { buildPerformanceCsv } from '../utils/analyticsPresentation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
 import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import ReportUpdateStatus from './shared/ReportUpdateStatus'
 
 interface Props {
   user: AppUser
@@ -271,10 +272,14 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
   const [appliedFilters, setAppliedFilters] = useState<DateFilters>({ from: '', to: '' })
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string>('')
+  const [loaded, setLoaded] = useState<{ query: string; updatedAt: number } | null>(null)
+  const [revision, setRevision] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
   const [guardSearch, setGuardSearch] = useState('')
   const [guardPage, setGuardPage] = useState(1)
   const currentView = activeView || 'performance'
+  const query = buildReportUrl(appliedFilters)
+  const currentReport = loaded?.query === query ? loaded : null
 
   useEffect(() => {
     const controller = new AbortController()
@@ -284,24 +289,28 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
         setLoading(true)
         setError('')
         const data = await fetchJsonOrThrow<GuardPerformanceReport>(
-          buildReportUrl(appliedFilters),
+          query,
           { headers: getAuthHeaders(), signal: controller.signal },
           'Failed to fetch guard performance report',
         )
+        if (controller.signal.aborted) return
+        if (!data?.period || !data.summary || !Object.keys(emptySummary).every((key) => Number.isFinite(data.summary[key as keyof GuardPerformanceSummary])) || !Array.isArray(data.guards) || !data.guards.every((row) => typeof row?.guardId === 'string' && typeof row.guardName === 'string' && Number.isFinite(row.attendanceRate) && Number.isFinite(row.averageClientRating) && Number.isFinite(row.meritScore))) {
+          throw new Error('Performance records are unavailable. Please try again.')
+        }
         setReport(data)
+        setLoaded({ query, updatedAt: Date.now() })
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
         logError('Error fetching guard performance report:', err)
-        setReport(emptyReport)
         setError(err instanceof Error ? err.message : 'Unable to load performance report')
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     }
 
     void fetchPerformance()
     return () => controller.abort()
-  }, [appliedFilters])
+  }, [query, revision])
 
   const sortedByMerit = useMemo(
     () => [...report.guards].sort((a, b) => b.meritScore - a.meritScore),
@@ -374,25 +383,20 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
       onMenuClose={() => setMobileMenuOpen(false)}
       onLogoClick={() => onViewChange?.('dashboard')}
     >
-      {loading ? (
-        <div className="flex-1 p-4 md:p-8">
-          <LoadingSkeleton variant="table" />
-        </div>
-      ) : (
-        <div className="flex-1 overflow-y-auto p-4 md:p-8 w-full animate-fade-in">
+        <div className="flex-1 p-2 md:p-4 w-full">
           <section className="soc-surface mb-4 p-4 md:p-5">
             <OperationalPageHeader
               eyebrow="Performance analytics"
               title="Guard Performance Report"
               description="Review attendance, outcomes, and evaluations, then follow up on the exceptions that need attention."
               icon={TrendingUp}
-              status={<span className="soc-status-neutral">Period: {periodLabel}</span>}
+              status={currentReport ? <><span className="soc-status-neutral">Period: {periodLabel}</span><ReportUpdateStatus updatedAt={currentReport.updatedAt} loading={loading} error={error} /></> : undefined}
               actions={(
                 <>
                   <button
                     type="button"
                     onClick={downloadCsv}
-                    disabled={report.guards.length === 0}
+                    disabled={!currentReport || loading || Boolean(error) || report.guards.length === 0}
                     className="soc-btn soc-btn-neutral inline-flex min-h-11 items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
@@ -401,6 +405,7 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                   <button
                     type="button"
                     onClick={() => window.print()}
+                    disabled={!currentReport || loading || Boolean(error) || report.guards.length === 0}
                     className="soc-btn soc-btn-neutral inline-flex min-h-11 items-center justify-center gap-2"
                   >
                     <Printer className="h-4 w-4" aria-hidden="true" />
@@ -410,9 +415,9 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
               )}
             />
 
-            <div className={`mt-4 border-l-4 px-3 py-3 text-sm ${focusClass}`} role="status">
+            {currentReport && <div className={`mt-4 border-l-4 px-3 py-3 text-sm ${focusClass}`} role="status">
               <span className="font-semibold">Review next:</span> {focusMessage}
-            </div>
+            </div>}
 
             <form
               className="mt-4 grid grid-cols-1 gap-3 rounded border border-border-subtle bg-surface-elevated p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]"
@@ -450,11 +455,14 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
           </section>
 
           {error ? (
-            <div className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text" role="alert">
-              {error}
+            <div className="soc-alert-error mb-4 flex flex-wrap items-center justify-between gap-2">
+              <p role="alert">{error}</p>
+              <button type="button" className="soc-btn-secondary" onClick={() => setRevision((value) => value + 1)} disabled={loading}>Retry performance report</button>
             </div>
           ) : null}
 
+          {!currentReport && (loading || !error) && <LoadingSkeleton variant="table" />}
+          {currentReport && <>
           <div className="mb-4">
             <OperationalSummaryBand
               items={[
@@ -636,8 +644,8 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
               subtitle="Performance metrics will appear after guards receive schedules, attendance records, evaluations, or incident activity."
             />
           )}
+          </>}
         </div>
-      )}
     </OperationalShell>
   )
 }

@@ -24,13 +24,12 @@ import {
   TrendingUp,
   UsersRound,
   Wrench,
-  X,
   createLucideIcon,
   type LucideIcon,
 } from 'lucide-react'
 import SidebarBrand from './SidebarBrand'
 import { useServiceHealth } from '../hooks/useServiceHealth'
-import { useOverlayFocus } from '../hooks/useOverlayFocus'
+import { groupNavigationItems } from '../config/navigation'
 
 export interface SidebarItem {
   view: string
@@ -44,10 +43,7 @@ interface SidebarProps {
   onNavigate: (view: string) => void
   onLogout: () => void
   onLogoClick?: () => void
-  isOpen?: boolean
-  onClose?: () => void
   collapsed?: boolean
-  onToggle?: () => void
 }
 
 const FirearmIcon = createLucideIcon('Firearm', [
@@ -83,33 +79,20 @@ const navIcons: Record<string, LucideIcon> = {
   'mdr-import': FileUp,
 }
 
-const GROUP_LABELS: Record<string, string> = {
-  Intelligence: 'Reports & Insights',
-  Resources: 'Resources',
-  System: 'Administration',
-}
-
-const DESKTOP_NAVIGATION = '(min-width: 1024px)'
-
 const Sidebar: FC<SidebarProps> = ({
   items,
   activeView,
   onNavigate,
   onLogout,
   onLogoClick,
-  isOpen = true,
-  onClose,
   collapsed = false,
 }) => {
-  const SIDEBAR_GROUPS_STORAGE_KEY = 'dasi.sidebar.collapsed-groups'
+  const SIDEBAR_GROUPS_STORAGE_KEY = 'dasi.sidebar.task-groups'
   const asideRef = useRef<HTMLElement | null>(null)
   const navRef = useRef<HTMLElement | null>(null)
   const previousActiveGroupRef = useRef<string | undefined>(undefined)
-  const [mobileViewport, setMobileViewport] = useState(() => typeof window.matchMedia === 'function' && !window.matchMedia(DESKTOP_NAVIGATION).matches)
-  const drawerOpen = mobileViewport && isOpen && Boolean(onClose)
-  useOverlayFocus(asideRef, undefined, () => onClose?.(), { enabled: drawerOpen })
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
-    const defaultGroups = { Intelligence: true, Resources: true, System: true }
+    const defaultGroups = { 'Fleet & equipment': true, Reports: true, 'Settings & support': true }
 
     if (typeof window === 'undefined') {
       return defaultGroups
@@ -123,7 +106,7 @@ const Sidebar: FC<SidebarProps> = ({
     }
   })
   const scrollStorageKey = 'dasi.sidebar.scrollTop'
-  const { services } = useServiceHealth()
+  const { services } = useServiceHealth(activeView !== 'dashboard')
   const desktopSidebarWidth = collapsed ? 'var(--sidebar-width-collapsed)' : 'var(--sidebar-width-expanded)'
   const sidebarStyle: CSSProperties & Record<string, string> = {
     paddingTop: 'env(safe-area-inset-top, 0px)',
@@ -140,18 +123,6 @@ const Sidebar: FC<SidebarProps> = ({
 
     target.scrollTop = Number(savedScroll) || 0
   }, [])
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return
-    const query = window.matchMedia(DESKTOP_NAVIGATION)
-    const updateViewport = () => setMobileViewport(!query.matches)
-    query.addEventListener?.('change', updateViewport)
-    return () => query.removeEventListener?.('change', updateViewport)
-  }, [])
-
-  useEffect(() => {
-    if (!mobileViewport && isOpen) onClose?.()
-  }, [isOpen, mobileViewport, onClose])
 
   useEffect(() => {
     const el = navRef.current || asideRef.current
@@ -173,10 +144,6 @@ const Sidebar: FC<SidebarProps> = ({
       window.sessionStorage.setItem(scrollStorageKey, String(target.scrollTop))
     }
     onNavigate(view)
-    // Close sidebar on mobile after navigation
-    if (onClose) {
-      onClose()
-    }
   }
 
   useEffect(() => {
@@ -186,6 +153,11 @@ const Sidebar: FC<SidebarProps> = ({
       // Ignore storage failures and keep the navigation state in memory.
     }
   }, [collapsedGroups])
+
+  const activeGroup = items.find((item) => item.view === activeView)?.group
+  useEffect(() => {
+    if (activeGroup) setCollapsedGroups((previous) => previous[activeGroup] ? { ...previous, [activeGroup]: false } : previous)
+  }, [activeView, activeGroup])
 
   useEffect(() => {
     const activeGroup = items.find((item) => item.view === activeView)?.group
@@ -202,51 +174,26 @@ const Sidebar: FC<SidebarProps> = ({
   }, [activeView, items])
 
   return (
-    <>
-      {/* Mobile overlay */}
-      {isOpen && onClose && (
-        <div
-          className="fixed inset-0 z-(--z-drawer-backdrop) bg-black/50 transition-opacity lg:hidden"
-          onClick={onClose}
-          aria-hidden="true"
-        />
-      )}
-      
-      {/* Sidebar */}
-      <aside role={drawerOpen ? 'dialog' : undefined} aria-modal={drawerOpen || undefined} aria-label={drawerOpen ? 'Workspace navigation' : undefined} tabIndex={drawerOpen ? -1 : undefined} className={`
+      <aside className="
         fixed inset-y-0 left-0 z-(--z-drawer)
-        w-72 lg:w-[var(--sidebar-width)] soc-sidebar-width-transition
-        flex flex-col overflow-y-auto shadow-2xl soc-sidebar-shell
-        transform transition-transform duration-200 ease-out
-        lg:transform-none
-        ${isOpen ? 'translate-x-0' : 'invisible -translate-x-full lg:visible lg:translate-x-0'}
-      `} ref={asideRef} style={sidebarStyle}>
+        hidden w-[var(--sidebar-width)] flex-col overflow-y-auto lg:flex soc-sidebar-width-transition soc-sidebar-shell
+      " ref={asideRef} style={sidebarStyle}>
         {/* Top accent line */}
         <div className="h-1 w-full soc-sidebar-accent" />
 
         <div className={`flex flex-1 flex-col overflow-hidden p-4 md:p-6 ${collapsed ? 'lg:px-2 lg:py-4' : 'lg:px-6 lg:py-6'}`}>
           <div className={`mb-4 flex shrink-0 items-center gap-2 border-b border-border-subtle pb-4 ${collapsed ? 'lg:justify-center' : ''}`}>
             <SidebarBrand
-              onClick={() => { onLogoClick?.(); if (drawerOpen) onClose?.() }}
+              onClick={onLogoClick}
               compact={collapsed}
               status={systemStatus}
             />
-            {drawerOpen && <button type="button" className="soc-btn-secondary min-w-11 shrink-0 px-2" aria-label="Close navigation" onClick={onClose}>
-              <X size={18} aria-hidden="true" />
-            </button>}
           </div>
 
           <nav aria-label="Workspace routes" className="flex min-h-0 flex-1 flex-col overflow-y-auto" ref={navRef}>
             {(() => {
-              const grouped: Record<string, SidebarItem[]> = {}
-              items.forEach(item => {
-                const g = item.group || ''
-                if (!grouped[g]) grouped[g] = []
-                grouped[g].push(item)
-              })
-              const groupOrder = ['Core', 'Intelligence', 'Operations', 'Resources', 'Field', 'System', '']
-              const visibleGroups = groupOrder.filter(g => grouped[g]?.length)
-              return visibleGroups.map((groupName, index) => (
+              const visibleGroups = groupNavigationItems(items)
+              return visibleGroups.map(({ name: groupName, items: groupItems }, index) => (
                 <div key={groupName || 'other'} className={`mb-3 ${collapsed ? 'lg:mb-2' : ''}`}>
                   {groupName && (
                     <button
@@ -254,9 +201,9 @@ const Sidebar: FC<SidebarProps> = ({
                       className={`flex min-h-11 w-full items-center justify-between px-3 py-2 text-left soc-sidebar-heading text-[11px] font-bold uppercase tracking-[0.2em] ${collapsed ? 'lg:hidden' : ''}`}
                       onClick={() => setCollapsedGroups((previous) => ({ ...previous, [groupName]: !previous[groupName] }))}
                       aria-expanded={collapsed ? true : !collapsedGroups[groupName]}
-                      aria-controls={`sidebar-group-${groupName.toLowerCase().replace(/\s+/g, '-')}`}
+                      aria-controls={`sidebar-group-${groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     >
-                      <span>{GROUP_LABELS[groupName] || groupName}</span>
+                      <span>{groupName}</span>
                       <ChevronDown
                         className={`h-3.5 w-3.5 transition-transform ${collapsedGroups[groupName] && !collapsed ? '-rotate-90' : ''}`}
                         aria-hidden="true"
@@ -264,10 +211,10 @@ const Sidebar: FC<SidebarProps> = ({
                     </button>
                   )}
                   <div
-                    id={groupName ? `sidebar-group-${groupName.toLowerCase().replace(/\s+/g, '-')}` : undefined}
+                    id={groupName ? `sidebar-group-${groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : undefined}
                     className={`flex flex-col gap-1 ${collapsedGroups[groupName] && !collapsed ? 'hidden' : ''}`}
                   >
-                    {grouped[groupName].map(({ view, label }) => {
+                    {groupItems.map(({ view, label }) => {
                       const Icon = navIcons[view] || MapPinned
                       return (
                         <button
@@ -309,7 +256,6 @@ const Sidebar: FC<SidebarProps> = ({
           </button>
         </div>
       </aside>
-    </>
   )
 }
 

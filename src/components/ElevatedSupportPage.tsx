@@ -61,7 +61,7 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
       onLogoClick={() => onViewChange('dashboard')}
     >
       <div className="mx-auto w-full max-w-5xl space-y-5">
-        <section className="command-panel soc-panel-pad space-y-3" aria-label="Ticket owner filter">
+        <section className="space-y-2 border-b border-border-subtle pb-3" aria-label="Ticket owner filter">
           <div className="max-w-lg">
           <SearchableSelect
             id="ticket-owner"
@@ -87,7 +87,7 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
           {error && (
             <div className="space-y-2">
               <p className="soc-alert-error text-sm" role="alert">{error} You can still view your tickets.</p>
-              <button type="button" className="soc-btn-secondary" onClick={() => setRosterVersion((version) => version + 1)}>Retry roster</button>
+              <button type="button" disabled={loadingRoster} className="soc-btn-secondary" onClick={() => setRosterVersion((version) => version + 1)}>Retry guard roster</button>
             </div>
           )}
         </section>

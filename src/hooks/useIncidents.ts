@@ -32,15 +32,16 @@ interface IncidentListResponse {
   total?: number
 }
 
-export function useIncidents() {
+export function useIncidents(loadOnMount = true) {
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [receivedAt, setReceivedAt] = useState<number | null>(null)
   const [activeTotal, setActiveTotal] = useState<number | undefined>()
   const hasLoadedOnceRef = useRef(false)
+  const pendingRead = useRef<{ promise: Promise<void>; signal?: AbortSignal } | null>(null)
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
       if (!hasLoadedOnceRef.current) {
         setLoading(true)
@@ -50,11 +51,11 @@ export function useIncidents() {
         { headers: getAuthHeaders(), signal },
         'Failed to load incidents',
       )
-      const normalized = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.incidents)
-          ? data.incidents
-          : []
+      const normalized = Array.isArray(data) ? data : data?.incidents
+      if (signal?.aborted) return
+      if (!Array.isArray(normalized) || normalized.some((incident) => !incident || typeof incident.id !== 'string' || typeof incident.title !== 'string')) {
+        throw new Error('The incident feed returned an incomplete response.')
+      }
       setIncidents(normalized)
       setActiveTotal(Array.isArray(data) ? undefined : data?.total)
       setError('')
@@ -70,6 +71,20 @@ export function useIncidents() {
     }
   }, [])
 
+  const refresh = useCallback((signal?: AbortSignal) => {
+    if (pendingRead.current && !pendingRead.current.signal?.aborted) return pendingRead.current.promise
+    const request = load(signal).finally(() => {
+      if (pendingRead.current?.promise === request) pendingRead.current = null
+    })
+    pendingRead.current = { promise: request, signal }
+    return request
+  }, [load])
+
+  const refreshAfterWrite = useCallback(async () => {
+    if (pendingRead.current) await pendingRead.current.promise
+    await refresh()
+  }, [refresh])
+
   const reportIncident = useCallback(async (payload: CreateIncidentPayload): Promise<void> => {
     await fetchJsonOrThrow<{ id: string }>(
       `${API_BASE_URL}/api/incidents`,
@@ -83,8 +98,8 @@ export function useIncidents() {
       },
       'Failed to report incident',
     )
-    await refresh()
-  }, [refresh])
+    await refreshAfterWrite()
+  }, [refreshAfterWrite])
 
   const updateStatus = useCallback(async (id: string, status: Incident['status']): Promise<void> => {
     await fetchJsonOrThrow<void>(
@@ -99,14 +114,15 @@ export function useIncidents() {
       },
       'Failed to update incident status',
     )
-    await refresh()
-  }, [refresh])
+    await refreshAfterWrite()
+  }, [refreshAfterWrite])
 
   useEffect(() => {
+    if (!loadOnMount) return
     const controller = new AbortController()
     void refresh(controller.signal)
     return () => controller.abort()
-  }, [refresh])
+  }, [loadOnMount, refresh])
 
   const activeCount = activeTotal ?? incidents.filter(
     (i) => i.status === 'open' || i.status === 'investigating',

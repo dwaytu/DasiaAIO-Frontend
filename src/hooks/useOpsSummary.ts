@@ -4,7 +4,7 @@ import { normalizeRole } from '../types/auth'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { isTripInProgress } from '../utils/tripManagement'
 import { useAuth } from './useAuth'
-import { fetchTodayOpsShifts } from './useOpsShifts'
+import { fetchTodayOpsShifts, type OpsShift } from './useOpsShifts'
 
 export interface OpsSummary {
   activeGuardsOnDuty: number
@@ -18,7 +18,9 @@ export interface OpsSummary {
   expiringGuardPermits: number
 }
 
-function operationalRows(response: unknown, keys: string[], label: string): { status?: unknown }[] {
+interface OperationalRow { status?: unknown; id?: string; license_plate?: string }
+
+function operationalRows(response: unknown, keys: string[], label: string): OperationalRow[] {
   const payload = response && typeof response === 'object' ? response as Record<string, unknown> : {}
   const rows: unknown = Array.isArray(response) ? response : keys.map((key) => payload[key]).find(Array.isArray)
   if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
@@ -47,9 +49,13 @@ export function useOpsSummary() {
   const [degradedSources, setDegradedSources] = useState<string[]>([])
   const [lastUpdated, setLastUpdated] = useState('')
   const [alertsCheckedAt, setAlertsCheckedAt] = useState<number | null>(null)
+  const [shiftFeed, setShiftFeed] = useState<{ shifts: OpsShift[]; lastUpdated: string; error: string }>({ shifts: [], lastUpdated: '', error: '' })
+  const [fleet, setFleet] = useState<OperationalRow[]>([])
   const hasLoadedOnceRef = useRef(false)
+  const current = useRef<{ promise: Promise<void>; signal: AbortSignal } | null>(null)
+  const lifetime = useRef<AbortController | null>(null)
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (signal: AbortSignal) => {
     try {
       if (!hasLoadedOnceRef.current) {
         setLoading(true)
@@ -78,6 +84,13 @@ export function useOpsSummary() {
       const [shifts, approvals, guards, activeAllocations, overdueAllocations, trips, vehicles, expiringPermits] =
         results.map((result) => result.status === 'fulfilled' ? result.value : null)
       const failedSources = labels.filter((_, index) => results[index].status === 'rejected')
+      if (results[6].status === 'fulfilled') setFleet(results[6].value)
+      const shiftResult = results[0]
+      const checkedAt = Date.now()
+      const checkedTime = new Date(checkedAt).toLocaleTimeString()
+      setShiftFeed((previous) => shiftResult.status === 'fulfilled'
+        ? { shifts: shiftResult.value, lastUpdated: checkedTime, error: '' }
+        : { ...previous, error: 'Could not load today’s shifts.' })
 
       setSummary((previous) => ({
         activeGuardsOnDuty: shifts !== null
@@ -111,8 +124,7 @@ export function useOpsSummary() {
       setError(failedSources.length > 0
         ? `Operational summary is incomplete: ${failedSources.join(', ')}`
         : '')
-      const checkedAt = Date.now()
-      setLastUpdated(new Date(checkedAt).toLocaleTimeString())
+      if (failedSources.length === 0) setLastUpdated(checkedTime)
       setAlertsCheckedAt(shifts !== null && overdueAllocations !== null
         ? checkedAt
         : null)
@@ -129,10 +141,31 @@ export function useOpsSummary() {
     }
   }, [canApproveGuards])
 
+  const refresh = useCallback(() => {
+    const signal = lifetime.current?.signal
+    if (!signal || signal.aborted) return Promise.resolve()
+    if (current.current?.signal === signal) return current.current.promise
+    const request = load(signal).finally(() => {
+      if (current.current?.promise === request) current.current = null
+    })
+    current.current = { promise: request, signal }
+    return request
+  }, [load])
+
+  const refreshAfterWrite = useCallback(async () => {
+    const session = lifetime.current
+    if (current.current) await current.current.promise
+    if (session === lifetime.current) await refresh()
+  }, [refresh])
+
   useEffect(() => {
     const controller = new AbortController()
-    void refresh(controller.signal)
-    return () => controller.abort()
+    lifetime.current = controller
+    void refresh()
+    return () => {
+      controller.abort()
+      lifetime.current = null
+    }
   }, [refresh])
 
   return {
@@ -143,6 +176,9 @@ export function useOpsSummary() {
     degradedSources,
     lastUpdated,
     alertsCheckedAt,
+    shiftFeed,
+    fleet,
     refresh,
+    refreshAfterWrite,
   }
 }

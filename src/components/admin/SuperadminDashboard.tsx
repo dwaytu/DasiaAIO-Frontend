@@ -1,5 +1,5 @@
 import { startTransition, useState, useEffect, useMemo, useCallback, FC, Suspense, lazy } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import EditUserModal from '../EditUserModal'
 import EditScheduleModal from '../EditScheduleModal'
 import AnalyticsDashboard from '../AnalyticsDashboard'
@@ -318,23 +318,42 @@ const SuperadminOperationsMapSection: FC<SuperadminOperationsMapSectionProps> = 
   )
 }
 
+const VIEW_SECTIONS: Partial<Record<string, 'inbox' | 'dashboard' | 'approvals' | 'requests' | 'schedule' | 'missions' | 'analytics' | 'trips' | 'audit-log' | 'manage' | 'operations-map'>> = {
+  inbox: 'inbox',
+  users: 'dashboard',
+  dashboard: 'dashboard',
+  approvals: 'approvals',
+  requests: 'requests',
+  schedule: 'schedule',
+  missions: 'missions',
+  analytics: 'analytics',
+  trips: 'trips',
+  'audit-log': 'audit-log',
+  manage: 'manage',
+  'operations-map': 'operations-map',
+}
+
 const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onViewChange, activeView }) => {
   const [users, setUsers] = useState<User[]>([])
+  const [directoryError, setDirectoryError] = useState('')
   const [loading, setLoading] = useState<boolean>(true)
   const [, setStats] = useState<any>({})
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [passwordResetUser, setPasswordResetUser] = useState<User | null>(null)
   const [editingShift, setEditingShift] = useState<any | null>(null)
   const [error, setError] = useState<string>('')
-  const [activeSection, setActiveSection] = useState<'inbox' | 'dashboard' | 'approvals' | 'requests' | 'schedule' | 'missions' | 'analytics' | 'trips' | 'audit-log' | 'manage' | 'operations-map'>('dashboard')
+  const activeSection = VIEW_SECTIONS[activeView ?? 'dashboard'] ?? 'dashboard'
   const [shifts, setShifts] = useState<OpsShift[]>([])
   const [schedulePage, setSchedulePage] = useState(1)
   const schedulePageCount = Math.max(1, Math.ceil(shifts.length / SCHEDULE_PAGE_SIZE))
   const schedulePageStart = (schedulePage - 1) * SCHEDULE_PAGE_SIZE
   const visibleShifts = shifts.slice(schedulePageStart, schedulePageStart + SCHEDULE_PAGE_SIZE)
   const [shiftsLoading, setShiftsLoading] = useState<boolean>(false)
+  const [scheduleLoadError, setScheduleLoadError] = useState('')
   const [missions, setMissions] = useState<MissionListEntry[]>([])
   const [missionsLoading, setMissionsLoading] = useState<boolean>(false)
+  const [missionLoadError, setMissionLoadError] = useState('')
+  const [showMissionForm, setShowMissionForm] = useState(false)
   const [missionStatusBusy, setMissionStatusBusy] = useState(false)
   const [missionStatusError, setMissionStatusError] = useState('')
   const [assignmentResourcesError, setAssignmentResourcesError] = useState('')
@@ -371,7 +390,6 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const [selectedFirearms, setSelectedFirearms] = useState<string>('')
   const [selectedVehicles, setSelectedVehicles] = useState<string>('')
   const [showAddScheduleForm, setShowAddScheduleForm] = useState<boolean>(false)
-  const [, setRefreshing] = useState<boolean>(false)
   const [clientSitesLoading, setClientSitesLoading] = useState<boolean>(false)
   const [clientSitesError, setClientSitesError] = useState<string>('')
   const [createGuardModalOpen, setCreateGuardModalOpen] = useState<boolean>(false)
@@ -428,12 +446,12 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     activeSection === 'dashboard' ? 'Dashboard' :
     activeSection === 'approvals' ? 'Guard Approvals' :
     activeSection === 'requests' ? 'Operational Requests' :
-    activeSection === 'schedule' ? 'Guard Schedules' :
+    activeSection === 'schedule' ? 'Schedule' :
     activeSection === 'missions' ? 'Mission Assignment' :
     activeSection === 'analytics' ? 'Analytics & Reports' :
     activeSection === 'trips' ? 'Trip Management' :
     activeSection === 'audit-log' ? 'System Audit Log' :
-    activeSection === 'manage' ? 'Resource Management' :
+    activeSection === 'manage' ? 'People & Resources' :
     activeSection === 'operations-map' ? 'Operations Map' : 'Dashboard'
   const badgeLabel =
     activeSection === 'dashboard' ? 'Overview' :
@@ -457,9 +475,9 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   useEffect(() => {
     const controller = new AbortController()
 
-    if (canViewUserDirectory) {
+    if (canViewUserDirectory && activeSection === 'manage') {
       void fetchData(controller.signal)
-    } else {
+    } else if (!canViewUserDirectory) {
       setLoading(false)
       setUsers([])
       setStats({
@@ -470,9 +488,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
         guards: 0,
       })
     }
-    if (activeSection === 'dashboard') {
-      if (canApproveGuards) fetchPendingApprovals()
-    } else if (activeSection === 'approvals') {
+    if (activeSection === 'approvals' || activeSection === 'manage') {
       if (canApproveGuards) fetchPendingApprovals()
     } else if (activeSection === 'schedule') {
       void fetchAssignmentResources(false, controller.signal)
@@ -486,28 +502,6 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     return () => controller.abort()
   }, [activeSection, canViewUserDirectory, canApproveGuards])
 
-  useEffect(() => {
-    if (!activeView) return
-    const viewToSection: Record<string, 'inbox' | 'dashboard' | 'approvals' | 'requests' | 'schedule' | 'missions' | 'analytics' | 'trips' | 'audit-log' | 'manage' | 'operations-map'> = {
-      inbox: 'inbox',
-      users: 'dashboard',
-      dashboard: 'dashboard',
-      approvals: 'approvals',
-      requests: 'requests',
-      schedule: 'schedule',
-      missions: 'missions',
-      analytics: 'analytics',
-      trips: 'trips',
-      'audit-log': 'audit-log',
-      manage: 'manage',
-      'operations-map': 'operations-map',
-    }
-    const nextSection = viewToSection[activeView]
-    if (nextSection) {
-      setActiveSection((previousSection) => previousSection === nextSection ? previousSection : nextSection)
-    }
-  }, [activeView])
-
   const fetchData = async (signal?: AbortSignal) => {
     try {
       setLoading(true)
@@ -516,8 +510,11 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
         { headers: getAuthHeaders(), signal },
         'Failed to fetch users',
       )
-      const users = Array.isArray(data) ? data : (data.users || data || [])
+      if (signal?.aborted) return
+      const users = Array.isArray(data) ? data : data?.users
+      if (!Array.isArray(users)) throw new Error('Incomplete account directory response')
       setUsers(users)
+      setDirectoryError('')
       
       // Calculate stats
       const superadminCount = users.filter((u: User) => u.role === 'superadmin').length
@@ -534,6 +531,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       })
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return
+      setDirectoryError('Could not load account records. Previously loaded records may be out of date.')
       logError('Error fetching data:', err)
     } finally {
       if (!signal?.aborted) setLoading(false)
@@ -547,10 +545,10 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       if (signal?.aborted) return
       setShifts(roster)
       setSchedulePage((page) => Math.min(page, Math.max(1, Math.ceil(roster.length / SCHEDULE_PAGE_SIZE))))
-      setError('')
+      setScheduleLoadError('')
     } catch (err) {
       if (signal?.aborted) return
-      setError('Error loading shifts: ' + (err instanceof Error ? err.message : String(err)))
+      setScheduleLoadError(err instanceof Error ? err.message : 'Could not load guard assignments.')
     } finally {
       if (showLoading && !signal?.aborted) setShiftsLoading(false)
     }
@@ -559,22 +557,27 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const fetchMissions = async (signal?: AbortSignal) => {
     try {
       setMissionsLoading(true)
-      const data = await fetchJsonOrThrow<{ missions?: MissionListEntry[] }>(
+      const data = await fetchJsonOrThrow<MissionListEntry[] | { missions?: MissionListEntry[] }>(
         `${API_BASE_URL}/api/missions`,
         { headers: getAuthHeaders(), signal, cache: 'no-store' },
         'Failed to fetch missions',
       )
-      if (signal?.aborted) return
-      setMissions(data.missions || [])
-      setError('')
-    } catch (err) {
-      if (!signal?.aborted) setError('Error loading missions: ' + (err instanceof Error ? err.message : String(err)))
+      if (signal?.aborted) return false
+      const records = Array.isArray(data) ? data : data?.missions
+      if (!Array.isArray(records)) throw new Error('The mission list returned an incomplete response.')
+      setMissions(records)
+      setMissionLoadError('')
+      return true
+    } catch {
+      if (!signal?.aborted) setMissionLoadError('Could not load missions. Previously loaded missions may be out of date.')
+      return false
     } finally {
       if (!signal?.aborted) setMissionsLoading(false)
     }
   }
 
   const handleMissionStatus = async (missionId: string, status: 'in_progress' | 'completed', expectedStatus: string) => {
+    if (missionStatusBusy || missionStatusError || missionLoadError) return
     setMissionStatusBusy(true)
     setMissionStatusError('')
     try {
@@ -1056,19 +1059,6 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     }
   }
 
-  const handleRefresh = async () => {
-    try {
-      setRefreshing(true)
-      const tasks: Promise<any>[] = [fetchData()]
-      if (canApproveGuards && (activeSection === 'dashboard' || activeSection === 'approvals')) tasks.push(fetchPendingApprovals())
-      if (activeSection === 'schedule') tasks.push(fetchShifts(), fetchAssignmentResources(false))
-      if (activeSection === 'missions') tasks.push(fetchMissions(), fetchAssignmentResources(true))
-      await Promise.all(tasks)
-    } finally {
-      window.setTimeout(() => setRefreshing(false), 500)
-    }
-  }
-
   const handleApprovalAction = async (targetUserId: string, action: 'approve' | 'reject', reason?: string): Promise<boolean> => {
     try {
       setProcessingApprovalId(targetUserId)
@@ -1112,7 +1102,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     const status = mission.status
     if (status !== 'scheduled' && !isTripInProgress(status)) return null
     return (
-      <button type="button" disabled={missionStatusBusy} className="soc-btn-primary whitespace-nowrap"
+      <button type="button" disabled={missionStatusBusy || Boolean(missionStatusError || missionLoadError)} className="soc-btn-primary whitespace-nowrap"
         onClick={() => void handleMissionStatus(mission.id, status === 'scheduled' ? 'in_progress' : 'completed', status)}>
         {status === 'scheduled' ? 'Start Mission' : 'End Mission'}
       </button>
@@ -1133,108 +1123,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     </div>
   )
 
-  return (
-    <>
-      <NotificationCenter notifications={notifications} onDismiss={dismissNotification} />
-      <OperationalShell
-        user={user}
-        title={sectionTitle}
-        badgeLabel={badgeLabel}
-        navItems={navItems}
-        activeView={activeSection}
-        onNavigate={handleNavigate}
-        onLogout={onLogout}
-        mobileMenuOpen={mobileMenuOpen}
-        onMenuOpen={() => setMobileMenuOpen(true)}
-        onMenuClose={() => setMobileMenuOpen(false)}
-        onLogoClick={() => navigate(ROUTES.DASHBOARD)}
-        error={error}
-      >
-
-        {activeSection === 'inbox' ? (
-          <div className="min-w-0">
-            {isSuperadminViewer ? (
-              <SuperadminInboxPanel userId={user.id} onAction={handleInboxAction} />
-            ) : isAdminViewer ? (
-              <AdminInboxPanel userId={user.id} onAction={handleInboxAction} />
-            ) : (
-              <SupervisorInboxPanel userId={user.id} onAction={handleInboxAction} />
-            )}
-          </div>
-        ) : activeSection === 'dashboard' && error ? (
-          <div className="flex flex-1 items-center justify-center py-8">
-            <section className="w-full max-w-7xl rounded border border-danger-border bg-danger-bg/70 p-6 text-left shadow-lg backdrop-blur-sm">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-danger-text/80">Command Overview Unavailable</p>
-              <h2 className="mt-2 text-2xl font-bold text-danger-text">SENTINEL cannot reach the backend services.</h2>
-              <p className="mt-3 text-sm leading-6 text-danger-text/90">
-                Core command-center data is temporarily unavailable. Check the backend connection, then retry to restore analytics, mission status, and live operational summaries.
-              </p>
-              <div className="mt-5 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={handleRefresh}
-                  className="inline-flex min-h-11 items-center justify-center rounded border border-danger-border bg-surface px-4 py-2 text-sm font-semibold text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)"
-                >
-                  Retry Dashboard
-                </button>
-                {canApproveGuards && (
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('approvals')}
-                    className="inline-flex min-h-11 items-center justify-center rounded border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)"
-                  >
-                    Open Approvals
-                  </button>
-                )}
-              </div>
-            </section>
-          </div>
-        ) : activeSection === 'dashboard' && loading ? (
-          <div className="flex-1 flex flex-col gap-6 animate-pulse" aria-busy="true" aria-label="Loading dashboard">
-            {/* Command center skeleton */}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="rounded border border-border-subtle bg-surface-elevated px-3 py-4">
-                  <div className="h-3 w-20 rounded bg-border-subtle" />
-                  <div className="mt-2 h-6 w-12 rounded bg-border-subtle" />
-                </div>
-              ))}
-            </div>
-            {/* Table skeleton */}
-            <div className="rounded border border-border-subtle bg-surface overflow-hidden">
-              <div className="flex items-center justify-between p-5 border-b border-border-subtle">
-                <div className="h-5 w-40 rounded bg-border-subtle" />
-                <div className="h-8 w-44 rounded bg-border-subtle" />
-              </div>
-              <div className="divide-y divide-border-subtle">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="flex items-center gap-3 px-5 py-4">
-                    <div className="h-9 w-9 rounded-full bg-border-subtle shrink-0" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-4 w-32 rounded bg-border-subtle" />
-                      <div className="h-3 w-48 rounded bg-border-subtle" />
-                    </div>
-                    <div className="h-6 w-16 rounded-full bg-border-subtle" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : activeSection === 'dashboard' ? (
-          <div className="w-full animate-fade-in space-y-4 md:space-y-6">
-            <CommandCenterDashboard
-              onNavigate={handleNavigate}
-              quickActions={[
-                { label: 'Assign Shift', tone: 'primary', onClick: () => handleNavigate('schedule') },
-                ...(canApproveGuards ? [{ label: 'Approve Guard', tone: 'approval' as const, onClick: () => handleNavigate('approvals') }] : []),
-                { label: 'Allocate Firearm', tone: 'resource', onClick: () => onViewChange?.('allocation') },
-                { label: 'Assign Vehicle', tone: 'resource', onClick: () => onViewChange?.('armored-cars') },
-                { label: 'Start Trip', tone: 'primary', onClick: () => handleNavigate('trips') },
-                { label: 'End Trip', tone: 'caution', onClick: () => handleNavigate('trips') },
-                { label: 'Create Mission', tone: 'primary', onClick: () => handleNavigate('missions') },
-              ]}
-            />
-
+  const accountDirectory = (
             <section className="w-full bento-card p-0! overflow-hidden table-glass">
               {/* Table header â€” static, never scrolls */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 border-b border-border-subtle shrink-0">
@@ -1578,7 +1467,38 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 </div>
               </div>
             </section>
+  )
+
+  return (
+    <>
+      <NotificationCenter notifications={notifications} onDismiss={dismissNotification} />
+      <OperationalShell
+        user={user}
+        title={sectionTitle}
+        badgeLabel={badgeLabel}
+        navItems={navItems}
+        activeView={activeSection}
+        onNavigate={handleNavigate}
+        onLogout={onLogout}
+        mobileMenuOpen={mobileMenuOpen}
+        onMenuOpen={() => setMobileMenuOpen(true)}
+        onMenuClose={() => setMobileMenuOpen(false)}
+        onLogoClick={() => navigate(ROUTES.DASHBOARD)}
+        error={error}
+      >
+
+        {activeSection === 'inbox' ? (
+          <div className="min-w-0">
+            {isSuperadminViewer ? (
+              <SuperadminInboxPanel userId={user.id} onAction={handleInboxAction} />
+            ) : isAdminViewer ? (
+              <AdminInboxPanel userId={user.id} onAction={handleInboxAction} />
+            ) : (
+              <SupervisorInboxPanel userId={user.id} onAction={handleInboxAction} />
+            )}
           </div>
+        ) : activeSection === 'dashboard' ? (
+          <CommandCenterDashboard onNavigate={handleNavigate} />
         ) : activeSection === 'requests' ? (
           <div className="flex-1 overflow-y-auto">
             <OperationalRequestsPanel user={user} />
@@ -1655,7 +1575,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
           </div>
         ) : activeSection === 'schedule' ? (
           <div className="flex-1 flex flex-col overflow-hidden w-full animate-fade-in">
-            {shiftsLoading ? (
+            {shiftsLoading && shifts.length === 0 ? (
               <TableLoadingState
                 title="All Guard Schedules"
                 subtitle="Loading current deployment roster."
@@ -1667,24 +1587,28 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 <section className="flex flex-col flex-1 min-h-0 w-full rounded overflow-hidden table-glass mb-4">
                   <div className="shrink-0 px-6 py-5 border-b border-border-subtle flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <h2 className="text-xl font-bold text-text-primary">All Guard Schedules</h2>
-                      <p className="mt-1 text-sm text-text-secondary" role="status" aria-live="polite">
-                        {shifts.length} schedule{shifts.length === 1 ? '' : 's'} in the current roster. Select Edit to update an existing assignment.
+                      <h2 className="soc-section-title">Guard assignments</h2>
+                      <p className="mt-1 text-sm text-text-secondary" role="status">
+                        {shifts.length} scheduled {shifts.length === 1 ? 'assignment' : 'assignments'} · Philippine time
                       </p>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                    <Link to={ROUTES.CALENDAR} className="soc-btn-utility">View calendar</Link>
                     <button
                       type="button"
                       onClick={() => {
                         void fetchClientSites()
                         setShowAddScheduleForm(true)
                       }}
-                      className="soc-btn soc-btn-primary w-full shrink-0 sm:w-auto"
+                      className="soc-btn-primary"
                       title="Add a new guard schedule"
                     >
                       <CalendarPlus className="h-4 w-4" aria-hidden="true" />
                       Add Schedule
                     </button>
+                    </div>
                   </div>
+                  {scheduleLoadError && <div className="soc-alert-error m-3 space-y-2" role="alert"><p>{scheduleLoadError}</p><button type="button" className="soc-btn-secondary" disabled={shiftsLoading} onClick={() => { void fetchShifts() }}>Retry guard assignments</button></div>}
                   {shifts.length > 0 ? (
                   <div className="flex-1 min-h-0 overflow-y-auto xl:overflow-auto">
                     <ul className="divide-y divide-border-subtle xl:hidden" aria-label="Guard schedules">
@@ -1694,6 +1618,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                             <div className="min-w-0 break-words">
                               <p className="font-semibold text-text-primary">{shift.guard_name || shift.guard_username || 'Guard'}</p>
                               <p className="text-sm text-text-secondary">{shift.client_site || 'Unassigned site'}</p>
+                              <p className="mt-1 text-sm font-medium tabular-nums text-text-primary">{formatMissionTimeRange(shift.start_time ?? shift.startTime, shift.end_time)}</p>
                             </div>
                             <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-medium ${shiftStatusTone(shift.status ?? 'scheduled')}`}>
                               {shiftStatusLabel(shift.status ?? 'scheduled')}
@@ -1708,14 +1633,12 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                               Edit schedule<span className="sr-only"> for {shift.guard_name || shift.guard_username || 'guard'}</span>
                             </button>
                           </div>
-                          <details className="rounded border border-border-subtle">
+                          {shift.guard_username && <details className="rounded border border-border-subtle">
                             <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium text-text-primary">Shift details</summary>
                             <dl className="grid gap-2 border-t border-border-subtle px-3 py-2 text-sm text-text-secondary">
-                              <div><dt className="font-medium text-text-primary">Start</dt><dd>{formatScheduleDetailTime(shift.start_time ?? shift.startTime)}</dd></div>
-                              <div><dt className="font-medium text-text-primary">End</dt><dd>{formatScheduleDetailTime(shift.end_time)}</dd></div>
-                              {shift.guard_username && <div><dt className="font-medium text-text-primary">Username</dt><dd className="break-all">{shift.guard_username}</dd></div>}
+                              <div><dt className="font-medium text-text-primary">Username</dt><dd className="break-all">{shift.guard_username}</dd></div>
                             </dl>
-                          </details>
+                          </details>}
                         </li>
                       ))}
                     </ul>
@@ -1770,7 +1693,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                     </div>
                   </div>
                 ) : (
-                  <EmptyState icon={CalendarX2} title="No schedules found" subtitle="No assignments match the current roster. Create a schedule to assign a guard to a client site." />
+                  !scheduleLoadError && <EmptyState icon={CalendarX2} title="No schedules found" subtitle="Create a schedule to assign a guard to a client site." />
                 )}
                 {schedulePageCount > 1 && !shiftsLoading && (
                   <nav aria-label="Guard schedule pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm text-text-secondary">
@@ -1895,11 +1818,12 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
           </div>
         ) : activeSection === 'missions' ? (
           <div className="flex-1 overflow-y-auto w-full animate-fade-in">
-            <nav aria-label="Mission sections" className="mb-4 flex flex-wrap gap-2">
-              <a href="#mission-assignment" className="soc-btn soc-btn-neutral min-h-11">Assign mission</a>
-              <a href="#mission-history" className="soc-btn soc-btn-neutral min-h-11">View mission history</a>
-            </nav>
-            <section id="mission-assignment" tabIndex={-1} aria-labelledby="mission-assignment-heading" className="command-panel soc-panel-pad mb-4 scroll-mt-4">
+            <div className="mb-3 flex justify-end">
+              <button type="button" className={showMissionForm ? 'soc-btn-secondary' : 'soc-btn-primary'} aria-expanded={showMissionForm} aria-controls="mission-assignment" onClick={() => setShowMissionForm((visible) => !visible)}>
+                {showMissionForm ? 'Hide assignment form' : 'New mission'}
+              </button>
+            </div>
+            <section id="mission-assignment" hidden={!showMissionForm} aria-labelledby="mission-assignment-heading" className="command-panel soc-panel-pad mb-4 scroll-mt-4">
               <h2 id="mission-assignment-heading" className="soc-section-title mb-3">Assign New Mission</h2>
               {error && (
                 <div className="mb-4 p-3 bg-danger-bg border border-danger-border text-danger-text rounded text-sm">
@@ -1910,7 +1834,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 <div role="alert" className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">
                   <p>{assignmentResourcesError}</p>
                   <button type="button" className="soc-btn soc-btn-neutral mt-2" onClick={() => void fetchAssignmentResources(true)}>
-                    Retry resources
+                    Retry assignment resources
                   </button>
                 </div>
               )}
@@ -2123,20 +2047,19 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
             <section id="mission-history" tabIndex={-1} aria-labelledby="mission-history-heading" className="command-panel soc-panel-pad scroll-mt-4">
               <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                 <h2 id="mission-history-heading" className="soc-section-title">Mission History</h2>
-                <a href="#mission-assignment" className="soc-btn soc-btn-neutral min-h-11">Back to assignment</a>
               </div>
               {missionStatusError && (
                 <div role="alert" className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">
                   <p>{missionStatusError}</p>
-                  <button type="button" className="soc-btn soc-btn-neutral mt-2" onClick={() => {
-                    setMissionStatusError('')
-                    void fetchMissions()
-                  }}>Refresh missions</button>
+                  <button type="button" className="soc-btn-secondary mt-2" disabled={missionsLoading} onClick={async () => {
+                    if (await fetchMissions()) setMissionStatusError('')
+                  }}>Check current mission status</button>
                 </div>
               )}
-              {missionsLoading ? (
+              {missionLoadError && <div className="soc-alert-error mb-3 space-y-2" role="alert"><p>{missionLoadError}</p>{!missionStatusError && <button type="button" className="soc-btn-secondary" disabled={missionsLoading} onClick={() => { void fetchMissions() }}>Retry missions</button>}</div>}
+              {missionsLoading && missions.length === 0 ? (
                 <TableLoadingState
-                  title="Mission History"
+                  title="Loading missions"
                   subtitle="Loading assignments, priorities, and field status."
                   rows={5}
                   columns={6}
@@ -2182,7 +2105,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   </div>
                 </>
               ) : (
-                <EmptyState icon={Target} title="No missions found" subtitle="Missions will appear here once assigned" />
+                !missionLoadError && <EmptyState icon={Target} title="No missions found" subtitle="Missions will appear here once assigned" />
               )}
             </section>
           </div>
@@ -2212,6 +2135,10 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
         ) : activeSection === 'manage' ? (
           <ResourceManagementPanel
             users={users}
+            accountDirectory={canViewUserDirectory ? accountDirectory : undefined}
+            directoryLoading={loading && users.length === 0}
+            directoryError={directoryError}
+            onRetryDirectory={() => { void fetchData() }}
             onDeleteUser={requestDeleteUser}
             onUsersChanged={fetchData}
             canManageGuardAccounts={canCreateGuardAccounts}

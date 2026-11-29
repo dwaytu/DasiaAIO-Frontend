@@ -16,10 +16,14 @@ import EditUserModal from '../EditUserModal'
 import CreateGuardAccountModal from './CreateGuardAccountModal'
 import GuardPasswordModal from './GuardPasswordModal'
 
-type ManageTab = 'guards' | 'firearms' | 'vehicles' | 'clients'
+type ManageTab = 'guards' | 'accounts' | 'firearms' | 'vehicles' | 'clients'
 
 interface ResourceManagementPanelProps {
   users: any[]
+  accountDirectory?: React.ReactNode
+  directoryLoading?: boolean
+  directoryError?: string
+  onRetryDirectory?: () => void
   onDeleteUser: (id: string, email: string) => void
   onUsersChanged?: () => Promise<void> | void
   canManageGuardAccounts: boolean
@@ -98,6 +102,7 @@ const emptyClientSite = (): ClientSiteInput => ({ name: '', latitude: 7.4478, lo
 
 const TAB_CONFIG: { key: ManageTab; label: string; icon: FC<{ className?: string }> }[] = [
   { key: 'guards', label: 'Guards', icon: Users },
+  { key: 'accounts', label: 'Accounts', icon: KeyRound },
   { key: 'firearms', label: 'Firearms', icon: Shield },
   { key: 'vehicles', label: 'Vehicles', icon: Truck },
   { key: 'clients', label: 'Client Sites', icon: MapPin },
@@ -105,6 +110,10 @@ const TAB_CONFIG: { key: ManageTab; label: string; icon: FC<{ className?: string
 
 const ResourceManagementPanel: FC<ResourceManagementPanelProps> = ({
   users,
+  accountDirectory,
+  directoryLoading,
+  directoryError,
+  onRetryDirectory,
   onDeleteUser,
   onUsersChanged,
   canManageGuardAccounts,
@@ -112,44 +121,33 @@ const ResourceManagementPanel: FC<ResourceManagementPanelProps> = ({
   isSupervisorViewer,
 }) => {
   const [activeTab, setActiveTab] = useState<ManageTab>('guards')
+  const directoryTab = activeTab === 'guards' || activeTab === 'accounts'
 
   return (
-    <div className="flex-1 p-4 md:p-8 overflow-y-auto w-full animate-fade-in space-y-6">
-      <section className="soc-surface p-4 md:p-5">
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-text-tertiary">Operations</p>
-        <h1 className="text-2xl font-bold text-text-primary">Resource Management</h1>
-        <p className="mt-1 text-sm text-text-secondary">
-          {isSupervisorViewer
-            ? 'Create and manage guard accounts, firearms, vehicles, and client sites for your operations.'
-            : 'Centralized add, view, and remove for guards, firearms, vehicles, and client sites.'}
-        </p>
-        {isSupervisorViewer ? (
-          <p className="mt-3 text-xs text-text-secondary">
-            Limited management access: you can create and update guard accounts and operational resources. Account deletion is restricted to administrators.
-          </p>
-        ) : null}
-      </section>
-
-      <nav className="flex flex-wrap gap-2 rounded border border-border-subtle bg-surface p-2" aria-label="Resource tabs">
-        {TAB_CONFIG.map(({ key, label, icon: Icon }) => (
+    <div className="min-w-0 space-y-3">
+      <nav className="grid grid-cols-3 gap-1 border-b border-border-subtle pb-2 sm:flex sm:flex-wrap" aria-label="Resource tabs">
+        {TAB_CONFIG.filter(({ key }) => key !== 'accounts' || Boolean(accountDirectory)).map(({ key, label, icon: Icon }) => (
           <button
             key={key}
+            type="button"
             onClick={() => setActiveTab(key)}
             aria-current={activeTab === key ? 'page' : undefined}
-            className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-semibold whitespace-nowrap transition-all duration-300 ${
-              activeTab === key
-                ? 'bg-(--color-info-bg) text-(--color-info-text) border border-(--color-info-border)'
-                : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
-            }`}
+            className="soc-btn-utility min-w-0 px-1.5 text-xs sm:px-3 sm:text-sm"
           >
-            <Icon className="h-4 w-4" aria-hidden="true" />
+            <Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />
             {label}
           </button>
         ))}
       </nav>
+      {isSupervisorViewer && directoryTab && <p className="text-sm text-text-secondary">Limited management access: supervisors can update guard accounts. Account deletion requires an administrator.</p>}
 
+      {directoryTab && directoryError && <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2" role="alert">
+        <p>{directoryError}</p>
+        {onRetryDirectory && <button type="button" className="soc-btn-secondary" onClick={onRetryDirectory} disabled={directoryLoading}>Retry accounts</button>}
+      </div>}
       <div key={activeTab} className="animate-section-enter">
-        {activeTab === 'guards' && (
+        {directoryTab && directoryLoading && <LoadingSkeleton variant="table" />}
+        {activeTab === 'guards' && !directoryLoading && (!directoryError || users.length > 0) && (
           <GuardsTab
             users={users}
             onDeleteUser={onDeleteUser}
@@ -158,6 +156,7 @@ const ResourceManagementPanel: FC<ResourceManagementPanelProps> = ({
             canDeleteGuardAccounts={canDeleteGuardAccounts}
           />
         )}
+        {activeTab === 'accounts' && !directoryLoading && (!directoryError || users.length > 0) && accountDirectory}
         {activeTab === 'firearms' && <FirearmsTab />}
         {activeTab === 'vehicles' && <VehiclesTab />}
         {activeTab === 'clients' && <ClientSitesTab />}
@@ -452,16 +451,12 @@ const GuardsTab: FC<{
 
   return (
     <section className="soc-surface overflow-hidden">
-      <div className="flex flex-col gap-4 border-b border-border-subtle bg-surface-elevated/30 p-4 md:flex-row md:items-end md:justify-between md:p-6">
+      <div className="flex flex-col gap-2 border-b border-border-subtle bg-surface-elevated/30 p-3 md:flex-row md:items-end md:justify-between md:p-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-text-tertiary">Personnel</p>
+            <h2 className="soc-section-title">Guard roster</h2>
             <span className="soc-chip border border-info-border bg-info-bg text-info-text">{guards.length} guard {guards.length === 1 ? 'account' : 'accounts'}</span>
           </div>
-          <h2 className="mt-1 text-xl font-bold text-text-primary">Guard roster</h2>
-          <p className="mt-1 max-w-2xl text-sm text-text-secondary">
-            Contact and license records for registered guards, including accounts awaiting approval.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {createSuccess && (
@@ -483,7 +478,7 @@ const GuardsTab: FC<{
             <button
               type="button"
               onClick={openAddUserModal}
-              className="soc-btn soc-btn-neutral"
+              className="soc-btn-utility"
             >
               <Plus size={16} aria-hidden="true" />
               Add staff account
@@ -492,7 +487,7 @@ const GuardsTab: FC<{
         </div>
       </div>
 
-      <div className="p-4 md:p-6">
+      <div className="p-3 md:p-4">
         {createError && (
           <div className="soc-alert-error mb-4 text-sm" role="alert">
             {createError}
@@ -500,9 +495,9 @@ const GuardsTab: FC<{
         )}
 
         {guards.length > 0 && (
-          <form onSubmit={handleSearch} className="mb-4 flex flex-wrap items-end gap-2 border-b border-border-subtle pb-4" role="search">
-            <label className="min-w-0 basis-full sm:flex-1 sm:basis-64">
-              <span className="soc-form-label">Search guard roster</span>
+          <form onSubmit={handleSearch} className="mb-3 flex items-center gap-2 border-b border-border-subtle pb-3" role="search">
+            <label className="min-w-0 flex-1">
+              <span className="sr-only">Search guard roster</span>
               <input
                 type="search"
                 value={searchInput}
@@ -511,9 +506,8 @@ const GuardsTab: FC<{
                 className="soc-field"
               />
             </label>
-            <button type="submit" className="soc-btn soc-btn-primary min-h-11">
-              <Search size={16} aria-hidden="true" />
-              Search
+            <button type="submit" className="soc-btn-secondary min-w-11 p-2" aria-label="Search" title="Search guard roster">
+              <Search size={18} aria-hidden="true" />
             </button>
             {searchTerm && (
               <button type="button" onClick={clearSearch} className="soc-btn soc-btn-neutral min-h-11">

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, FC } from 'react'
-import { Shield, Wrench, CircleCheck, ClipboardCheck, Search, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Shield, ChevronLeft, ChevronRight } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { logError } from '../utils/logger'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
@@ -8,7 +8,7 @@ import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 import { getSidebarNav } from '../config/navigation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
-import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import RegisterMetrics from './shared/RegisterMetrics'
 import CompactRecord from './shared/CompactRecord'
 import FirearmCustodyReviewAction, { applyFirearmCustodyReview } from './shared/FirearmCustodyReviewAction'
 import { useFirearmInventorySummary } from '../hooks/useFirearmInventorySummary'
@@ -93,7 +93,8 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
         cache: 'no-store',
       }, 'Unable to load firearm inventory')
       if (signal?.aborted) return
-      const firearmsList = Array.isArray(data) ? data : (data.firearms || [])
+      const firearmsList = Array.isArray(data) ? data : data?.firearms
+      if (!Array.isArray(firearmsList)) throw new Error('Invalid firearm inventory response')
       const matchingTotal = typeof data?.total === 'number' ? data.total : firearmsList.length
       setFirearms(firearmsList)
       setTotal(matchingTotal)
@@ -103,7 +104,7 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
       if (err instanceof DOMException && err.name === 'AbortError') return
       if (signal?.aborted) return
       logError('Error fetching firearms:', err)
-      setReadWarning('Firearm inventory is temporarily unavailable. Reads are degraded; write actions remain server-protected.')
+      setReadWarning('Firearm inventory is temporarily unavailable.')
     } finally {
       if (!signal?.aborted) setLoading(false)
     }
@@ -173,8 +174,6 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
     setCurrentPage(1)
   }
 
-  const totalCount = summary?.totalFirearms
-
   return (
     <OperationalShell
       user={user}
@@ -188,20 +187,13 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
       onMenuClose={() => setMobileMenuOpen(false)}
       onLogoClick={() => onViewChange?.('dashboard')}
     >
-        {loading && !stockConfirmation ? (
-          <div className="flex-1 p-4 md:p-8">
-            <LoadingSkeleton variant="table" />
-          </div>
-        ) : (
-          <div className="flex-1 p-4 md:p-8 overflow-y-auto w-full animate-fade-in">
+          <div className="min-w-0 flex-1 w-full">
             
             <section className="soc-surface p-4 md:p-5">
               <OperationalPageHeader
-                eyebrow="Resource register"
                 title="Firearm Inventory"
-                description="Separate current inventory status from verified custody before assigning or servicing a firearm."
+                description="Check current stock, custody, and maintenance status."
                 icon={Shield}
-                status={totalCount !== undefined ? <span className="soc-status-neutral">{totalCount} registered firearm{totalCount === 1 ? '' : 's'}</span> : undefined}
               />
 
               {stockConfirmation ? (
@@ -212,7 +204,7 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
               {readWarning ? (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
                   <p role="alert">{readWarning}</p>
-                  <button type="button" className="soc-btn-secondary" onClick={() => setInventoryRevision((revision) => revision + 1)}>Retry inventory</button>
+                  <button type="button" disabled={loading} className="soc-btn-secondary" onClick={() => setInventoryRevision((revision) => revision + 1)}>Retry firearm inventory</button>
                 </div>
               ) : null}
               {summaryUnavailable ? (
@@ -220,13 +212,14 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
               ) : null}
 
               {summary && <div className="mt-4">
-                <OperationalSummaryBand
-                  items={[
-                    { label: 'Total firearms', value: summary.totalFirearms, tone: 'info', icon: Shield },
-                    { label: 'Available', value: summary.availableFirearms, tone: 'success', icon: CircleCheck },
-                    { label: 'Active custody', value: summary.activeCustody, tone: 'info', icon: ClipboardCheck },
-                    { label: 'Pending custody reviews', value: pendingReviewCount ?? 'Unavailable', detail: 'Documentation approvals remaining', tone: (pendingReviewCount ?? 0) > 0 ? 'warning' : 'neutral', icon: Search },
-                    { label: 'Maintenance', value: summary.maintenanceFirearms, tone: summary.maintenanceFirearms > 0 ? 'warning' : 'neutral', icon: Wrench },
+                <RegisterMetrics
+                  name="Firearm inventory summary"
+                  metrics={[
+                    { label: 'Total firearms', value: summary.totalFirearms },
+                    { label: 'Available', value: summary.availableFirearms },
+                    { label: 'Active custody', value: summary.activeCustody },
+                    { label: 'Pending custody reviews', value: pendingReviewCount ?? 'Unavailable' },
+                    { label: 'Maintenance', value: summary.maintenanceFirearms },
                   ]}
                 />
               </div>}
@@ -324,7 +317,6 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
               )}
             </section>
           </div>
-        )}
     </OperationalShell>
   )
 }

@@ -6,6 +6,7 @@ import type { InboxItem } from './inbox/ActionInbox'
 import { fetchRoleInboxSummary } from './inbox/roleInboxSummary'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { formatInboxTimestamp } from './inbox/inboxFormatting'
+import { fetchNotificationFeed, invalidateNotificationFeed } from './inbox/notificationFeed'
 
 interface NotificationPanelProps {
   user?: User | null
@@ -31,15 +32,9 @@ type PersistentNotification = PersistentNotificationPayload & {
   createdAt: string
 }
 
-interface NotificationResponse {
-  notifications?: PersistentNotificationPayload[]
-  unreadCount?: number
-  currentUnreadCount?: number
-}
-
 const FALLBACK_ITEM_TITLE = 'Inbox Update'
 const FALLBACK_ITEM_DESCRIPTION = 'Additional details unavailable.'
-const FALLBACK_ITEM_TIMESTAMP = () => new Date().toISOString()
+const RECENT_WINDOW = 7 * 24 * 60 * 60 * 1000
 
 function isInboxPriority(value: unknown): value is InboxItem['priority'] {
   return value === 'urgent' || value === 'high' || value === 'normal' || value === 'low'
@@ -70,8 +65,7 @@ function sanitizeInboxItem(item: Partial<InboxItem> | null | undefined, index: n
   const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `quick-inbox-item-${index}`
   const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : FALLBACK_ITEM_TITLE
   const description = typeof item.description === 'string' && item.description.trim() ? item.description.trim() : FALLBACK_ITEM_DESCRIPTION
-  const timestampCandidate = typeof item.timestamp === 'string' && item.timestamp.trim() ? item.timestamp.trim() : FALLBACK_ITEM_TIMESTAMP()
-  const timestamp = Number.isNaN(new Date(timestampCandidate).getTime()) ? FALLBACK_ITEM_TIMESTAMP() : timestampCandidate
+  const timestamp = typeof item.timestamp === 'string' ? item.timestamp.trim() : ''
 
   return {
     ...item,
@@ -95,7 +89,7 @@ function normalizePersistentNotification(notification: PersistentNotificationPay
   return {
     ...notification,
     read: notification.read ?? notification.is_read ?? false,
-    createdAt: notification.createdAt ?? notification.created_at ?? FALLBACK_ITEM_TIMESTAMP(),
+    createdAt: notification.createdAt ?? notification.created_at ?? '',
   }
 }
 
@@ -108,13 +102,25 @@ const NotificationPanel: React.FC<NotificationPanelProps> = ({ user, isOpen, onT
   const [notifications, setNotifications] = useState<PersistentNotification[]>([])
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationError, setNotificationError] = useState('')
+  const [notificationActionError, setNotificationActionError] = useState<{ id: string; message: string } | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const resolvedUserId = typeof user?.id === 'string' ? user.id : ''
   const resolvedUserRole = typeof user?.role === 'string' ? user.role : ''
 
   useEffect(() => {
-    const controller = new AbortController()
+    setLoading(true)
+    setItems([])
+    setNotifications([])
+    setCurrentUnreadCount(0)
+    setPanelError('')
+    setNotificationError('')
+    setNotificationActionError(null)
+    setNotice('')
+  }, [resolvedUserId, resolvedUserRole])
+
+  useEffect(() => {
     let cancelled = false
+    let reading = false
 
     const loadSummary = async () => {
       if (!resolvedUserId || !resolvedUserRole) {
@@ -128,38 +134,36 @@ const NotificationPanel: React.FC<NotificationPanelProps> = ({ user, isOpen, onT
         return
       }
 
-      setLoading(true)
+      if (reading || document.hidden) return
+      reading = true
 
       try {
         const [summaryResult, notificationResult] = await Promise.allSettled([
           fetchRoleInboxSummary(resolvedUserId, resolvedUserRole),
-          fetchJsonOrThrow<NotificationResponse>(
-            `${API_BASE_URL}/api/users/${encodeURIComponent(resolvedUserId)}/notifications`,
-            { headers: getAuthHeaders(), signal: controller.signal },
-            'Unable to load notifications.',
-          ),
+          fetchNotificationFeed<PersistentNotificationPayload>(resolvedUserId),
         ])
 
         if (cancelled) return
 
         if (summaryResult.status === 'fulfilled') {
           const sanitizedItems = sanitizeInboxItems(summaryResult.value.items)
-          setItems(sanitizedItems)
+          if (!summaryResult.value.hasError || sanitizedItems.length > 0) setItems(sanitizedItems)
           setNotice(typeof summaryResult.value.notice === 'string' ? summaryResult.value.notice : '')
           setPanelError(summaryResult.value.hasError ? 'Unable to load inbox data. Please check your connection and try again.' : '')
         } else {
-          setItems([])
-          setNotice('')
           setPanelError('Unable to load inbox data. Please check your connection and try again.')
         }
 
         if (notificationResult.status === 'fulfilled') {
-          const nextNotifications = (notificationResult.value.notifications ?? []).map(normalizePersistentNotification)
+          const payload = notificationResult.value
+          const rows = Array.isArray(payload) ? payload : payload?.notifications
+          if (!Array.isArray(rows)) throw new Error('The notification feed returned an incomplete response.')
+          const nextNotifications = rows.map(normalizePersistentNotification)
           setNotifications(nextNotifications)
           setCurrentUnreadCount(
-            typeof notificationResult.value.currentUnreadCount === 'number'
-              ? notificationResult.value.currentUnreadCount
-              : nextNotifications.filter((notification) => !notification.read && Date.now() - new Date(notification.createdAt).getTime() <= 7 * 24 * 60 * 60 * 1000).length,
+            !Array.isArray(payload) && typeof payload.currentUnreadCount === 'number'
+              ? payload.currentUnreadCount
+              : nextNotifications.filter((notification) => !notification.read && Date.now() - Date.parse(notification.createdAt) <= RECENT_WINDOW).length,
           )
           setNotificationError('')
         } else {
@@ -168,12 +172,9 @@ const NotificationPanel: React.FC<NotificationPanelProps> = ({ user, isOpen, onT
       } catch {
         if (cancelled) return
 
-        setItems([])
-        setCurrentUnreadCount(0)
-        setNotice('')
-        setPanelError('Unable to load inbox data. Please check your connection and try again.')
-        if (!cancelled) setNotificationError('Unable to load notifications.')
+        setNotificationError('Unable to load notifications.')
       } finally {
+        reading = false
         if (!cancelled) {
           setLoading(false)
         }
@@ -183,32 +184,38 @@ const NotificationPanel: React.FC<NotificationPanelProps> = ({ user, isOpen, onT
     void loadSummary()
     const intervalId = window.setInterval(() => {
       void loadSummary()
-    }, 30000)
+    }, 30_000)
+    window.addEventListener('online', loadSummary)
+    document.addEventListener('visibilitychange', loadSummary)
 
     return () => {
       cancelled = true
-      controller.abort()
       window.clearInterval(intervalId)
+      window.removeEventListener('online', loadSummary)
+      document.removeEventListener('visibilitychange', loadSummary)
     }
   }, [refreshKey, resolvedUserId, resolvedUserRole])
 
   const topItems = useMemo(() => items.filter((item) => item.category !== 'notification' && item.category !== 'compliance').slice(0, 4), [items])
-  const currentNotifications = useMemo(() => notifications.filter((notification) => Date.now() - new Date(notification.createdAt).getTime() <= 7 * 24 * 60 * 60 * 1000), [notifications])
+  const currentNotifications = useMemo(() => notifications
+    .filter(({ createdAt }) => !Number.isFinite(Date.parse(createdAt)) || Date.now() - Date.parse(createdAt) <= RECENT_WINDOW)
+    .sort((first, second) => (Date.parse(second.createdAt) || 0) - (Date.parse(first.createdAt) || 0)), [notifications])
 
   const setNotificationReadState = async (notificationId: string, read: boolean) => {
     setNotificationBusy(true)
-    setNotificationError('')
+    setNotificationActionError(null)
     try {
       await fetchJsonOrThrow(
         `${API_BASE_URL}/api/notifications/${encodeURIComponent(notificationId)}/${read ? 'read' : 'unread'}`,
         { method: 'PUT', headers: getAuthHeaders() },
         `Unable to mark notification as ${read ? 'read' : 'unread'}.`,
       )
+      invalidateNotificationFeed(resolvedUserId)
       setNotifications((current) => current.map((notification) => notification.id === notificationId ? { ...notification, read } : notification))
       setCurrentUnreadCount((current) => Math.max(0, current + (read ? -1 : 1)))
       setRefreshKey((value) => value + 1)
     } catch (error) {
-      setNotificationError(error instanceof Error ? error.message : 'Unable to update notification.')
+      setNotificationActionError({ id: notificationId, message: error instanceof Error ? error.message : 'Unable to update notification.' })
     } finally {
       setNotificationBusy(false)
     }
@@ -257,6 +264,7 @@ const NotificationPanel: React.FC<NotificationPanelProps> = ({ user, isOpen, onT
           ) : null}
 
           {notificationError ? <div className="border-b border-danger-border bg-danger-bg px-4 py-3 text-xs text-danger-text" role="alert">{notificationError}</div> : null}
+          {(panelError || notificationError) && <button type="button" className="soc-btn-utility mx-2 self-start" onClick={() => setRefreshKey((value) => value + 1)}>Retry inbox data</button>}
 
           <div className="soc-scroll-area flex-1 overflow-y-auto">
             {loading ? (
@@ -290,13 +298,13 @@ const NotificationPanel: React.FC<NotificationPanelProps> = ({ user, isOpen, onT
                 ))}
               </ul>
               </section>
-            ) : notifications.length === 0 ? (
+            ) : notifications.length === 0 && !panelError && !notificationError ? (
               <div className="p-8 text-center text-sm text-text-secondary">No unread notifications require review.</div>
             ) : null}
 
             {!loading && currentNotifications.length > 0 ? (
               <section className="border-t border-border" aria-label="Current notifications">
-                <p className="border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-text-tertiary">Current notifications</p>
+                <p className="border-b border-border px-4 py-3 text-sm font-semibold text-text-secondary">Recent notifications</p>
                 <ul className="divide-y divide-border-subtle" role="list">
                   {currentNotifications.map((notification) => (
                     <li key={notification.id} className={`flex items-start gap-3 px-4 py-3 ${notification.read ? 'bg-surface' : 'bg-primary/5'}`}>
@@ -305,8 +313,9 @@ const NotificationPanel: React.FC<NotificationPanelProps> = ({ user, isOpen, onT
                         <p className={`text-sm text-text-primary ${notification.read ? '' : 'font-semibold'}`}>{notification.title}</p>
                         <p className="mt-1 text-sm text-text-secondary">{notification.message}</p>
                         <p className="mt-1 text-xs text-text-tertiary">{formatInboxTimestamp(notification.createdAt)}</p>
+                        {notificationActionError?.id === notification.id && <p role="alert" className="mt-1 text-sm text-danger-text">{notificationActionError.message}</p>}
                       </div>
-                      <button type="button" disabled={notificationBusy} onClick={() => void setNotificationReadState(notification.id, !notification.read)} className="soc-btn soc-btn-neutral min-h-9 shrink-0 px-2 text-xs disabled:opacity-50" title={notification.read ? 'Mark notification as unread' : 'Mark notification as read'}>
+                      <button type="button" disabled={notificationBusy} onClick={() => void setNotificationReadState(notification.id, !notification.read)} className="soc-btn-utility shrink-0 px-2 text-xs disabled:opacity-50" title={notification.read ? 'Mark notification as unread' : 'Mark notification as read'}>
                         {notification.read ? 'Unread' : 'Read'}
                       </button>
                     </li>

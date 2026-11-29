@@ -1190,7 +1190,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
               : 'Map data is unavailable. Retry the connection.'}</p>
           </div>
           <div className="flex flex-wrap gap-1">
-            <button type="button" onClick={() => { void refresh() }} className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs">Retry map refresh</button>
+            <button type="button" onClick={() => { void refresh() }} className="soc-btn-secondary">Retry map data</button>
             <button type="button" onClick={() => setDismissedDegradedError(error)} className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs" aria-label="Dismiss live tracking degraded state notice">Dismiss</button>
           </div>
         </div>

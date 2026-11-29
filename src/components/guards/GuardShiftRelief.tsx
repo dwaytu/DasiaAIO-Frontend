@@ -182,7 +182,7 @@ export default function GuardShiftRelief({ guardId, online, shift, initialImmedi
           <p>{sending && online ? 'Sending to leadership…' : 'Waiting to send. Saved on this device until delivery is confirmed.'}</p>
           {pending.immediateDeparture && <p>Contact a supervisor directly if you need help now.</p>}
           {deliveryError && <p>{deliveryError}</p>}
-          {retryBlocked && <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => { setDeliveryError(''); setRetryBlocked(false) }}>Retry relief request</button>}
+          {retryBlocked && <button type="button" className="soc-btn-secondary" disabled={!online} onClick={() => { setDeliveryError(''); setRetryBlocked(false) }}>Resend relief request</button>}
         </div>
       )}
       {active.length > 0 && <div className="space-y-2" role="status">{active.map(renderRecord)}</div>}

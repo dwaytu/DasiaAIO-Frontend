@@ -39,6 +39,7 @@ test('shows source timestamps in chronological order in both feeds', async ({ pa
 
   await page.goto('/dashboard')
   const operations = page.getByRole('region', { name: 'Live operations feed' })
+  await page.getByRole('button', { name: 'Expand Detailed Monitoring' }).click()
   const alerts = page.getByRole('region', { name: 'Detailed Monitoring' }).getByRole('region', { name: 'Incident alert feed' })
   const scheduled = operations.getByRole('article').filter({ hasText: 'Fixture Guard scheduled' })
   const vehicle = operations.getByRole('article').filter({ hasText: 'Armored vehicle QA-123 is active' })

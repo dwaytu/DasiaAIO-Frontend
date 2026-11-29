@@ -113,6 +113,8 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
   const [tickets, setTickets] = useState<SupportTicket[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [hasLoaded, setHasLoaded] = useState(false)
+  const [listRevision, setListRevision] = useState(0)
   const [view, setView] = useState<'list' | 'create' | 'detail'>('list')
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null)
 
@@ -127,10 +129,10 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
   const listRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLDivElement>(null)
   const categoryRef = useRef<HTMLSelectElement>(null)
+  const submitPending = useRef(false)
 
   const fetchTickets = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
-    setError('')
     try {
       const token = getAuthToken()
       const data = await fetchJsonOrThrow<TicketListResponse>(
@@ -142,9 +144,12 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
         'Unable to load support tickets',
       )
       if (signal?.aborted) return
-      setTickets(Array.isArray(data.tickets) ? data.tickets : [])
+      if (!Array.isArray(data?.tickets)) throw new Error('The support ticket list is unavailable.')
+      setTickets(data.tickets)
+      setHasLoaded(true)
+      setError('')
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       setError(sanitizeErrorMessage(err instanceof Error ? err.message : 'Failed to load tickets.'))
     } finally {
       if (!signal?.aborted) setLoading(false)
@@ -155,7 +160,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
     const controller = new AbortController()
     fetchTickets(controller.signal)
     return () => controller.abort()
-  }, [fetchTickets])
+  }, [fetchTickets, listRevision])
 
   const categoryInvalid = touched.category && !category
   const subjectInvalid = touched.subject && !subject.trim()
@@ -165,7 +170,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
     e.preventDefault()
     setTouched({ category: true, subject: true, description: true })
 
-    if (!canCreate) return
+    if (!canCreate || submitPending.current) return
     if (!category || !subject.trim() || description.trim().length < 10) {
       const invalidField = !category ? 'category' : !subject.trim() ? 'subject' : 'description'
       const form = e.currentTarget
@@ -173,6 +178,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
       return
     }
 
+    submitPending.current = true
     setSubmitting(true)
     setSubmitError('')
     setSubmitSuccess('')
@@ -197,12 +203,13 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
       setDescription('')
       setTouched({ category: false, subject: false, description: false })
 
-      await fetchTickets()
+      setListRevision((revision) => revision + 1)
       setView('list')
       requestAnimationFrame(() => listRef.current?.focus())
     } catch (err) {
       setSubmitError(sanitizeErrorMessage(err instanceof Error ? err.message : 'Failed to submit ticket.'))
     } finally {
+      submitPending.current = false
       setSubmitting(false)
     }
   }
@@ -301,22 +308,24 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
             </div>
           )}
 
-          {loading ? (
-            <LoadingSkeleton variant="table" />
-          ) : error ? (
+          {error && (
             <DashboardCard>
               <div className="flex flex-wrap items-center gap-3">
                 <p className="soc-alert-error flex-1" role="alert">{error}</p>
                 <button
                   type="button"
-                  onClick={() => fetchTickets()}
+                  onClick={() => setListRevision((revision) => revision + 1)}
+                  disabled={loading}
                   className="soc-btn-secondary"
                 >
-                  Retry
+                  Retry support tickets
                 </button>
               </div>
             </DashboardCard>
-          ) : tickets.length === 0 ? (
+          )}
+          {loading && !hasLoaded ? (
+            <LoadingSkeleton variant="table" />
+          ) : tickets.length === 0 ? !error && (
             <EmptyState
               icon={MessageSquare}
               title="No support tickets"

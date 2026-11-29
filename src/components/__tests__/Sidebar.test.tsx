@@ -17,16 +17,16 @@ jest.mock('../../hooks/useServiceHealth', () => ({
 jest.mock('../SidebarBrand', () => () => <div>SENTINEL</div>)
 
 const items: SidebarItem[] = [
-  { view: 'dashboard', label: 'Dashboard', group: 'Core' },
-  { view: 'approvals', label: 'Approvals', group: 'Core' },
+  { view: 'dashboard', label: 'Dashboard', group: 'Operations' },
+  { view: 'approvals', label: 'Approvals', group: 'People & approvals' },
   { view: 'requests', label: 'Requests', group: 'Operations' },
-  { view: 'schedule', label: 'Schedule', group: 'Core' },
-  { view: 'calendar', label: 'Calendar', group: 'Core' },
-  { view: 'analytics', label: 'Analytics', group: 'Intelligence' },
-  { view: 'merit', label: 'Merit', group: 'Intelligence' },
-  { view: 'allocation', label: 'Allocation', group: 'Operations' },
-  { view: 'firearms', label: 'Firearms', group: 'Resources' },
-  { view: 'settings', label: 'Settings', group: 'System' },
+  { view: 'schedule', label: 'Schedule', group: 'Operations' },
+  { view: 'calendar', label: 'Calendar', group: 'Operations' },
+  { view: 'analytics', label: 'Analytics', group: 'Reports' },
+  { view: 'merit', label: 'Merit', group: 'Reports' },
+  { view: 'allocation', label: 'Allocation', group: 'Fleet & equipment' },
+  { view: 'firearms', label: 'Firearms', group: 'Fleet & equipment' },
+  { view: 'settings', label: 'Settings', group: 'Settings & support' },
 ]
 
 describe('Sidebar navigation state', () => {
@@ -67,38 +67,38 @@ describe('Sidebar navigation state', () => {
     const { rerender } = render(<Sidebar {...props} />)
 
     expect(screen.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-current', 'page')
-    fireEvent.click(screen.getByRole('button', { name: 'Reports & Insights' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reports' }))
 
-    expect(document.getElementById('sidebar-group-intelligence')).toHaveClass('hidden')
+    expect(document.getElementById('sidebar-group-reports')).toHaveClass('hidden')
     expect(screen.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('button', { name: 'Reports & Insights' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Reports' })).toHaveAttribute('aria-expanded', 'false')
 
     rerender(<Sidebar {...props} items={[...items]} />)
-    expect(screen.getByRole('button', { name: 'Reports & Insights' })).toHaveAttribute('aria-expanded', 'false')
-    expect(document.getElementById('sidebar-group-intelligence')).toHaveClass('hidden')
+    expect(screen.getByRole('button', { name: 'Reports' })).toHaveAttribute('aria-expanded', 'false')
+    expect(document.getElementById('sidebar-group-reports')).toHaveClass('hidden')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reports & Insights' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reports' }))
     expect(screen.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-current', 'page')
-    expect(document.getElementById('sidebar-group-intelligence')).not.toHaveClass('hidden')
+    expect(document.getElementById('sidebar-group-reports')).not.toHaveClass('hidden')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Core' }))
-    expect(document.getElementById('sidebar-group-core')).toHaveClass('hidden')
+    fireEvent.click(screen.getByRole('button', { name: 'Operations' }))
+    expect(document.getElementById('sidebar-group-operations')).toHaveClass('hidden')
 
     rerender(<Sidebar {...props} activeView="dashboard" />)
     expect(screen.getByRole('button', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('button', { name: 'Core' })).toHaveAttribute('aria-expanded', 'true')
-    expect(document.getElementById('sidebar-group-core')).not.toHaveClass('hidden')
+    expect(screen.getByRole('button', { name: 'Operations' })).toHaveAttribute('aria-expanded', 'true')
+    expect(document.getElementById('sidebar-group-operations')).not.toHaveClass('hidden')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Core' }))
-    expect(screen.getByRole('button', { name: 'Core' })).toHaveAttribute('aria-expanded', 'false')
-    expect(document.getElementById('sidebar-group-core')).toHaveClass('hidden')
+    fireEvent.click(screen.getByRole('button', { name: 'Operations' }))
+    expect(screen.getByRole('button', { name: 'Operations' })).toHaveAttribute('aria-expanded', 'false')
+    expect(document.getElementById('sidebar-group-operations')).toHaveClass('hidden')
   })
 
   it.each([
-    ['Operations', 'Operations'],
-    ['Resources', 'Resources'],
-    ['System', 'Administration'],
-  ])('allows %s to expand and collapse independently of the active route', (groupName, visibleName) => {
+    ['Operations', 'operations'],
+    ['Fleet & equipment', 'fleet-equipment'],
+    ['Settings & support', 'settings-support'],
+  ])('allows %s to expand and collapse independently of the active route', (groupName, groupId) => {
     render(
       <Sidebar
         items={items}
@@ -108,8 +108,8 @@ describe('Sidebar navigation state', () => {
       />,
     )
 
-    const heading = screen.getByRole('button', { name: visibleName })
-    const groupItems = document.getElementById(`sidebar-group-${groupName.toLowerCase()}`)
+    const heading = screen.getByRole('button', { name: groupName })
+    const groupItems = document.getElementById(`sidebar-group-${groupId}`)
 
     if (heading.getAttribute('aria-expanded') === 'false') {
       fireEvent.click(heading)

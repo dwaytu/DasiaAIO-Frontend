@@ -7,10 +7,11 @@ interface Candidate {
   name: string
 }
 
-export default function ShiftReliefQueue({ onAssigned }: { onAssigned: () => void }) {
+export default function ShiftReliefQueue({ onAssigned, onAvailability }: { onAssigned: () => void; onAvailability?: (available: boolean) => void }) {
   const [requests, setRequests] = useState<ReliefRequest[]>([])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
+  const [lastUpdated, setLastUpdated] = useState('')
   const [selection, setSelection] = useState<ReliefRequest | null>(null)
   const [guards, setGuards] = useState<Candidate[]>([])
   const [selectedGuard, setSelectedGuard] = useState('')
@@ -23,6 +24,7 @@ export default function ShiftReliefQueue({ onAssigned }: { onAssigned: () => voi
   const currentRead = useRef<AbortController | null>(null)
 
   useEffect(() => () => mutation.current?.abort(), [])
+  useEffect(() => { onAvailability?.(loaded && !loadError) }, [loaded, loadError, onAvailability])
   useEffect(() => {
     async function load() {
       if (document.hidden || currentRead.current || mutation.current) return
@@ -34,6 +36,7 @@ export default function ShiftReliefQueue({ onAssigned }: { onAssigned: () => voi
         if (!Array.isArray(result.requests)) throw new Error('Relief requests are currently unavailable.')
         setRequests(result.requests)
         setLoadError('')
+        setLastUpdated(new Date().toLocaleTimeString())
       } catch (cause) {
         if (request.signal.aborted) return
         setLoadError(cause instanceof Error ? cause.message : 'Could not load relief requests.')
@@ -106,9 +109,9 @@ export default function ShiftReliefQueue({ onAssigned }: { onAssigned: () => voi
     <section className="command-panel soc-panel-pad space-y-3" aria-label="Shift relief queue">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="soc-section-title">Shift relief</h2>
-        <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" onClick={() => setRefresh((value) => value + 1)}>Refresh relief requests</button>
+        {lastUpdated && <p className="text-xs text-text-secondary">Last updated {lastUpdated}</p>}
       </div>
-      {loadError && <p role="alert" className="text-sm text-warning-text">{loadError}</p>}
+      {loadError && <div className="space-y-2"><p role="alert" className="text-sm text-warning-text">{loadError} {lastUpdated && 'Showing the last successful results.'}</p><button type="button" className="soc-btn-secondary" disabled={saving} onClick={() => setRefresh((value) => value + 1)}>Retry relief requests</button></div>}
       {feedback && <p role="status" className="text-sm text-success-text">{feedback}</p>}
       {!loaded && <p className="text-sm text-text-secondary" role="status">Loading relief requests…</p>}
       {loaded && !loadError && !open.length && <p className="text-sm text-text-secondary">No open relief requests.</p>}

@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import type { User } from '../../context/AuthContext'
+import { fetchJsonOrThrow } from '../../utils/api'
 import NotificationPanel from '../NotificationPanel'
 
 jest.mock('../../config', () => ({ API_BASE_URL: 'https://example.test' }))
@@ -58,5 +59,27 @@ describe('NotificationPanel', () => {
     expect(screen.getByText('New check-in requires review')).toBeInTheDocument()
     expect(screen.queryByText('Guard license expired')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /mark all notifications as read/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps the current preview visible while the feed updates and labels undated records', async () => {
+    jest.useFakeTimers()
+    const requests = jest.mocked(fetchJsonOrThrow)
+    let publish: (value: unknown) => void = () => undefined
+    try {
+      render(<NotificationPanel user={user} isOpen onToggle={jest.fn()} onClose={jest.fn()} />)
+      expect(await screen.findByText('New check-in requires review')).toBeVisible()
+
+      requests.mockImplementationOnce(() => new Promise((resolve) => { publish = resolve }))
+      await act(async () => { jest.advanceTimersByTime(30_000) })
+      expect(screen.getByText('New check-in requires review')).toBeVisible()
+      expect(screen.queryByLabelText('Loading quick inbox')).not.toBeInTheDocument()
+
+      await act(async () => { publish({ notifications: [{ id: 'undated', title: 'Undated notice', message: 'Fixture' }] }) })
+      expect(screen.getByText('Undated notice')).toBeVisible()
+      expect(screen.getByText('Time unavailable')).toBeVisible()
+      expect(screen.getByRole('button', { name: /^Open quick inbox$/ })).toBeVisible()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

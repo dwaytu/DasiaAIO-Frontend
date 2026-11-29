@@ -1,5 +1,5 @@
 import { FC, useEffect, useState } from 'react'
-import { Check, Copy, KeyRound, RefreshCw } from 'lucide-react'
+import { Check, Copy, KeyRound, Shuffle } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
 import SentinelModal from '../shared/SentinelModal'
@@ -139,7 +139,7 @@ const GuardPasswordModal: FC<GuardPasswordModalProps> = ({ user, onClose, onSucc
                 className="soc-form-control min-w-0 flex-1 font-mono"
               />
               <button type="button" onClick={() => { setPassword(generateTemporaryPassword()); setConfirmation('') }} className="soc-btn soc-btn-neutral shrink-0" aria-label="Generate another temporary password">
-                <RefreshCw size={16} aria-hidden="true" />
+                <Shuffle size={16} aria-hidden="true" />
                 Generate
               </button>
             </div>

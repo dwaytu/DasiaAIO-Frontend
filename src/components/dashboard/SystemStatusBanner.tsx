@@ -4,6 +4,7 @@ type SystemHealthState = 'operational' | 'warning' | 'unknown'
 
 interface SystemStatusBannerProps {
   status: SystemHealthState
+  threat: string
   guardsActive: number | null
   guardsCapacity: number | null
   activeIncidents: number | null
@@ -61,26 +62,24 @@ const VehicleIcon = () => (
   </svg>
 )
 
-const STATUS_STYLE: Record<SystemHealthState, { label: string; toneClass: string; glowClass: string }> = {
+const STATUS_STYLE: Record<SystemHealthState, { label: string; toneClass: string }> = {
   operational: {
     label: 'OPERATIONAL',
     toneClass: 'border-(--color-success-border) bg-(--color-success-bg) text-(--color-success-text) status-bar-success',
-    glowClass: '',
   },
   warning: {
     label: 'DEGRADED',
     toneClass: 'border-(--color-warning-border) bg-(--color-warning-bg) text-(--color-warning-text) status-bar-warning',
-    glowClass: '',
   },
   unknown: {
     label: 'UNAVAILABLE',
     toneClass: 'border-border-elevated bg-surface-elevated text-text-secondary',
-    glowClass: '',
   },
 }
 
 const SystemStatusBanner: FC<SystemStatusBannerProps> = ({
   status,
+  threat,
   guardsActive,
   guardsCapacity,
   activeIncidents,
@@ -92,17 +91,16 @@ const SystemStatusBanner: FC<SystemStatusBannerProps> = ({
 
   return (
     <section
-      className={`animate-section-enter rounded border p-3 md:p-4 ${style.toneClass} ${style.glowClass}`}
+      className={`animate-section-enter rounded-md border px-3 py-2.5 ${style.toneClass}`}
       aria-label="Global system status"
       role="status"
       aria-live="polite"
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="inline-flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="inline-block h-2.5 w-2.5 rounded-full bg-current" aria-hidden="true" />
-          <p className="text-xs font-black uppercase tracking-[0.16em] md:text-sm">
-            Service health: {style.label}
-          </p>
+          <p className="text-sm font-semibold">Service health: {style.label.toLowerCase()}</p>
+          <span className={threat === 'High' ? 'soc-status-danger' : threat === 'Low' ? 'soc-status-neutral' : 'soc-status-warning'}>Threat {threat}</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

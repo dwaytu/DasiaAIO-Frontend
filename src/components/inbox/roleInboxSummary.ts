@@ -1,3 +1,4 @@
+import { fetchNotificationRows } from './notificationFeed'
 import { API_BASE_URL } from '../../config'
 import { normalizeRole } from '../../types/auth'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
@@ -147,7 +148,7 @@ function mapNotificationsToItems(notifications: NotificationRecord[]): InboxItem
       category: getNotificationCategory(notification),
       title: notification.title ?? 'Notification',
       description: notification.message ?? '',
-      timestamp: notification.created_at ?? notification.createdAt ?? new Date().toISOString(),
+      timestamp: notification.created_at ?? notification.createdAt ?? '',
       isRead: false,
       notificationId: notification.id,
     }))
@@ -158,7 +159,7 @@ async function fetchGuardSummary(userId: string): Promise<QuickInboxSummary> {
 
   const [shiftsResult, notificationsResult, swapFeedResult] = await Promise.allSettled([
     fetchJsonOrThrow(`${API_BASE_URL}/api/guard-replacement/guard/${encodeURIComponent(userId)}/shifts`, { headers }, 'Unable to load guard shifts.'),
-    fetchJsonOrThrow(`${API_BASE_URL}/api/users/${encodeURIComponent(userId)}/notifications`, { headers }, 'Unable to load notifications.'),
+    fetchNotificationRows<NotificationRecord>(userId),
     fetchSwapRequestsFeed(headers),
   ])
 
@@ -220,7 +221,7 @@ async function fetchSupervisorSummary(userId: string): Promise<QuickInboxSummary
   const [incidents, shifts, notifications] = await Promise.all([
     safeFetch<Incident>(`${API_BASE_URL}/api/incidents`, headers, ['incidents']),
     safeFetch<Shift>(`${API_BASE_URL}/api/guard-replacement/shifts`, headers, ['shifts']),
-    safeFetch<NotificationRecord>(`${API_BASE_URL}/api/users/${encodeURIComponent(userId)}/notifications`, headers, ['notifications']),
+    fetchNotificationRows<NotificationRecord>(userId).catch(() => []),
   ])
 
   const items: InboxItem[] = [
@@ -257,7 +258,7 @@ async function fetchAdminSummary(userId: string): Promise<QuickInboxSummary> {
   const [approvals, firearmsPrimary, notifications] = await Promise.all([
     safeFetchPendingApprovals(`${API_BASE_URL}/api/users/pending-approvals`, headers),
     safeFetch<FirearmItem>(`${API_BASE_URL}/api/firearm-allocations`, headers, ['allocations']),
-    safeFetch<NotificationRecord>(`${API_BASE_URL}/api/users/${encodeURIComponent(userId)}/notifications`, headers, ['notifications']),
+    fetchNotificationRows<NotificationRecord>(userId).catch(() => []),
   ])
   const firearms = firearmsPrimary.length > 0 ? firearmsPrimary : await safeFetch<FirearmItem>(`${API_BASE_URL}/api/firearms`, headers, ['firearms'])
 
@@ -298,7 +299,7 @@ async function fetchAdminSummary(userId: string): Promise<QuickInboxSummary> {
 async function fetchSuperadminSummary(userId: string): Promise<QuickInboxSummary> {
   const headers = getAuthHeaders({ 'Content-Type': 'application/json' })
   const [notifications, approvals, incidents] = await Promise.all([
-    safeFetch<NotificationRecord>(`${API_BASE_URL}/api/users/${encodeURIComponent(userId)}/notifications`, headers, ['notifications']),
+    fetchNotificationRows<NotificationRecord>(userId).catch(() => []),
     safeFetchPendingApprovals(`${API_BASE_URL}/api/users/pending-approvals`, headers),
     safeFetch<Incident>(`${API_BASE_URL}/api/incidents`, headers, ['incidents']),
   ])

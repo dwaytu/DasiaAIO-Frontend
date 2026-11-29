@@ -33,6 +33,7 @@ test('Missions identifies vehicles by fleet and plate numbers', async ({ page })
     }
   })
   await page.goto('/missions')
+  await page.getByRole('button', { name: 'New mission' }).click()
   const picker = page.getByRole('combobox', { name: 'Select Vehicle' })
   await expect(picker.getByRole('option')).toHaveText(['-- Select a vehicle --', '3003 - QA-123 · Driver: Driver One', '6817 · Driver: Driver Two'])
   const history = page.locator('section')

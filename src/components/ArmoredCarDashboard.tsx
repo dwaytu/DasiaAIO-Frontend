@@ -1,17 +1,17 @@
 import React, { useState, useEffect } from 'react'
-import { CircleCheck, Navigation, Truck, Wrench, X } from 'lucide-react'
+import { Truck, Wrench, X } from 'lucide-react'
 import type { User } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { logError } from '../utils/logger'
 import { Link } from 'react-router'
-import { VEHICLE_MAINTENANCE_URL } from '../router/routes'
+import { ROUTES, VEHICLE_MAINTENANCE_URL } from '../router/routes'
 import OperationalShell from './layout/OperationalShell'
 import EmptyState from './shared/EmptyState'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 import { getSidebarNav } from '../config/navigation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
-import OperationalSummaryBand from './shared/OperationalSummaryBand'
+import RegisterMetrics from './shared/RegisterMetrics'
 import CompactRecord from './shared/CompactRecord'
 
 interface ArmoredCar {
@@ -102,6 +102,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
           'Failed to fetch cars',
         )
         if (!signal.aborted) {
+          if (!Array.isArray(inventory)) throw new Error('Invalid fleet inventory response')
           setCars(inventory)
           setReadWarning('')
         }
@@ -324,46 +325,46 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
           </div>
         )}
 
-        <div className="flex-1 p-4 md:p-8 overflow-y-auto w-full animate-fade-in">
+        <div className="min-w-0 flex-1 w-full">
           {readWarning && !loading && (
             <div className="soc-alert-warning mb-4 flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
               <p role="alert">{readWarning}</p>
-              <button type="button" className="soc-btn-secondary" onClick={() => setInventoryRevision((revision) => revision + 1)}>Retry fleet inventory</button>
+              <button type="button" disabled={loading} className="soc-btn-secondary" onClick={() => setInventoryRevision((revision) => revision + 1)}>Retry fleet inventory</button>
             </div>
           )}
           <section className="soc-surface mb-6 p-4 md:p-5">
             <OperationalPageHeader
-              eyebrow="Fleet command"
-              title="Armored Fleet Operations"
-              description="Manage fleet readiness and drivers. Assign vehicles through Missions."
+              title="Fleet readiness"
+              description="Review vehicles, driver assignments, and trip history."
               icon={Truck}
-              actions={<Link to={VEHICLE_MAINTENANCE_URL} className="soc-btn inline-flex min-h-11 items-center gap-2"><Wrench size={16} aria-hidden="true" /> Vehicle maintenance</Link>}
+              actions={<Link to={VEHICLE_MAINTENANCE_URL} className="soc-btn-secondary"><Wrench size={16} aria-hidden="true" /> Vehicle maintenance</Link>}
             />
 
             <div className="mt-4">
-              <OperationalSummaryBand
-                items={[
-                  { label: 'Fleet total', value: inventoryMetric(cars.length), tone: 'info', icon: Truck },
-                  { label: 'Available', value: inventoryMetric(availableCars), tone: 'success', icon: CircleCheck },
-                  { label: 'Assigned', value: inventoryMetric(allocatedCars), tone: 'info', icon: Navigation },
-                  { label: 'Maintenance', value: inventoryMetric(maintenanceCars), tone: maintenanceCars > 0 ? 'warning' : 'neutral', icon: Wrench },
-                  { label: 'Active trips', value: tripsState === 'ready' ? activeTrips : tripsState === 'loading' ? 'Loading' : 'Unavailable', tone: activeTrips > 0 ? 'info' : 'neutral', icon: Navigation },
+              <RegisterMetrics
+                name="Fleet summary"
+                metrics={[
+                  { label: 'Fleet total', value: inventoryMetric(cars.length) },
+                  { label: 'Available', value: inventoryMetric(availableCars) },
+                  { label: 'Assigned', value: inventoryMetric(allocatedCars) },
+                  { label: 'Maintenance', value: inventoryMetric(maintenanceCars) },
+                  { label: 'Active trips', value: tripsState === 'ready' ? activeTrips : tripsState === 'loading' ? 'Loading' : 'Unavailable' },
                 ]}
               />
             </div>
           </section>
 
           {/* Tabs */}
-          <div className="mb-6 flex flex-wrap gap-2 rounded border border-border-subtle bg-surface p-2">
+          <div role="group" aria-label="Fleet records" className="mb-3 flex flex-wrap gap-1 border-b border-border-subtle pb-2">
             {(['inventory', 'trips'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 aria-pressed={activeTab === tab}
-                className={`rounded-md px-4 py-2 text-sm font-semibold uppercase tracking-wide whitespace-nowrap transition-all duration-300 ${
+                className={`whitespace-nowrap ${
                   activeTab === tab
-                    ? 'bg-(--color-info-bg) text-(--color-info-text) border border-(--color-info-border)'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
+                    ? 'soc-btn-secondary bg-info-bg text-info-text border-info-border'
+                    : 'soc-btn-utility'
                 }`}
                 onClick={() => setActiveTab(tab)}
               >
@@ -432,7 +433,10 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
           {/* Trips Tab */}
           {activeTab === 'trips' && (
             <div className="table-glass rounded p-4 md:p-6">
-              <h2 className="soc-section-title mb-4 border-b border-border-subtle pb-3">Trip history</h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+                <h2 className="soc-section-title">Trip history</h2>
+                <Link to={ROUTES.TRIPS} className="soc-btn-secondary">Open active trips</Link>
+              </div>
               {tripsState === 'loading' ? <LoadingSkeleton variant="table" /> : tripsState === 'unavailable' ? (
                 <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                   <p role="alert">Trip history is unavailable.</p>

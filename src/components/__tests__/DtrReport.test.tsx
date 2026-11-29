@@ -83,7 +83,7 @@ describe('DtrReport printing', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load attendance records')
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await user.click(screen.getByRole('button', { name: 'Retry attendance records' }))
     expect(await screen.findByRole('table')).toBeInTheDocument()
   })
 })

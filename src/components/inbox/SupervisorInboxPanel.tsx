@@ -1,3 +1,4 @@
+import { fetchNotificationRows } from './notificationFeed'
 import React, { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../../config';
 import { InboxItem } from './ActionInbox';
@@ -93,7 +94,7 @@ function toInboxItems(
       category,
       title: notif.title ?? 'Notification',
       description: notif.message ?? '',
-      timestamp: notif.created_at ?? new Date().toISOString(),
+      timestamp: notif.created_at ?? '',
       isRead: false,
       notificationId: notif.id,
       actionLabel: category === 'compliance' ? 'Open compliance' : undefined,
@@ -136,12 +137,7 @@ export const SupervisorInboxPanel = ({
             ['shifts'],
             controller.signal,
           ),
-          fetchArrayPayload<Notification>(
-            `${API_BASE_URL}/api/users/${encodeURIComponent(userId)}/notifications`,
-            headers,
-            ['notifications'],
-            controller.signal,
-          ),
+          fetchNotificationRows<Notification>(userId),
           fetchOperationalRequestInboxItems(false, controller.signal, onAction),
         ]);
 

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 
@@ -70,10 +70,18 @@ export function useAuditLogs() {
   const [meta, setMeta] = useState<AuditLogMeta | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null)
+  const request = useRef<AbortController | null>(null)
+
+  useEffect(() => () => request.current?.abort(), [])
 
   const fetchLogs = useCallback(async (filters: AuditLogFilters = BASE_FILTERS) => {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
     try {
       setLoading(true)
+      setError('')
       const params = new URLSearchParams()
       const nextFilters = { ...BASE_FILTERS, ...filters }
 
@@ -100,11 +108,15 @@ export function useAuditLogs() {
 
       const response = await fetchJsonOrThrow<AuditLogResponse>(
         url,
-        { headers: getAuthHeaders() },
+        { headers: getAuthHeaders(), signal: controller.signal },
         'Failed to load audit logs',
         20000,
       )
 
+      if (controller.signal.aborted) return response
+      if (!Array.isArray(response?.items) || !response.items.every((item) => typeof item?.id === 'string' && typeof item.action_key === 'string' && typeof item.entity_type === 'string' && typeof item.result === 'string' && typeof item.created_at === 'string') || !Number.isFinite(response?.meta?.total) || !(response.meta.page > 0) || !(response.meta.page_size > 0)) {
+        throw new Error('Activity records are unavailable. Please try again.')
+      }
       setLogs(response.items)
       setMeta({
         total: response.meta.total,
@@ -113,13 +125,14 @@ export function useAuditLogs() {
         hasMore: response.meta.has_more,
       })
       setError('')
+      setUpdatedAt(Date.now())
       return response
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load audit logs'
-      setError(message)
+      if (!controller.signal.aborted) setError(message)
       throw err
     } finally {
-      setLoading(false)
+      if (!controller.signal.aborted) setLoading(false)
     }
   }, [])
 
@@ -128,6 +141,7 @@ export function useAuditLogs() {
     meta,
     loading,
     error,
+    updatedAt,
     fetchLogs,
   }
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, FC } from 'react'
+import { useState, useEffect, useCallback, useRef, FC } from 'react'
 import { Route as RouteIcon } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
@@ -46,88 +46,147 @@ interface TripDetails extends Trip {
   firearm_count: number
 }
 
+interface TripActionState {
+  pending?: 'start' | 'complete' | 'check'
+  error?: string
+  needsCheck?: boolean
+}
+
 const TripManagement: FC = () => {
   const [trips, setTrips] = useState<Trip[]>([])
+  const [openedTrip, setOpenedTrip] = useState<Trip | null>(null)
   const [selectedTrip, setSelectedTrip] = useState<TripDetails | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [listPending, setListPending] = useState(false)
+  const [listError, setListError] = useState('')
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
+  const [detailError, setDetailError] = useState('')
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailRevision, setDetailRevision] = useState(0)
+  const [actions, setActions] = useState<Record<string, TripActionState>>({})
+  const pendingActions = useRef(new Set<string>())
+  const listRequest = useRef<AbortController | null>(null)
+  const mounted = useRef(false)
+  const openedTripId = openedTrip?.id
 
-  const fetchActiveTrips = useCallback(async (signal?: AbortSignal) => {
+  const fetchActiveTrips = useCallback(async (supersede = false) => {
+    if (listRequest.current && !supersede) return
+    listRequest.current?.abort()
+    const controller = new AbortController()
+    listRequest.current = controller
+    const { signal } = controller
+    setListPending(true)
     try {
       const data = await fetchJsonOrThrow<{ trips?: Trip[] }>(`${API_BASE_URL}/api/trip-management/active`, {
         headers: getAuthHeaders(),
         signal,
       }, 'Failed to fetch trips')
 
-      if (signal?.aborted) {
-        return
-      }
-      setTrips(data.trips || [])
-      setError('')
+      if (signal.aborted) return
+      if (!Array.isArray(data?.trips)) throw new Error('Active trips are temporarily unavailable.')
+      setTrips(data.trips)
+      setLastUpdated(new Date())
+      setListError('')
     } catch (err) {
-      if (signal?.aborted) {
-        return
-      }
-      setError(err instanceof Error ? err.message : 'Failed to load trips')
+      if (!signal.aborted) setListError(err instanceof Error ? err.message : 'Failed to load trips')
     } finally {
-      if (!signal?.aborted) {
+      if (listRequest.current === controller) {
+        listRequest.current = null
+        setListPending(false)
         setLoading(false)
       }
     }
   }, [])
 
   useEffect(() => {
-    let controller: AbortController | null = null
-
-    const refreshTrips = () => {
-      controller?.abort()
-      controller = new AbortController()
-      void fetchActiveTrips(controller.signal)
-    }
-
-    refreshTrips()
+    mounted.current = true
+    const refreshTrips = () => { if (!document.hidden) void fetchActiveTrips() }
+    void fetchActiveTrips()
     const interval = window.setInterval(refreshTrips, 30000)
+    document.addEventListener('visibilitychange', refreshTrips)
+    window.addEventListener('online', refreshTrips)
 
     return () => {
+      mounted.current = false
       window.clearInterval(interval)
-      controller?.abort()
+      document.removeEventListener('visibilitychange', refreshTrips)
+      window.removeEventListener('online', refreshTrips)
+      listRequest.current?.abort()
+      listRequest.current = null
     }
   }, [fetchActiveTrips])
 
-  const fetchTripDetails = async (tripId: string) => {
-    try {
-      const data = await fetchJsonOrThrow<any>(`${API_BASE_URL}/api/trip-management/${tripId}`, {
-        headers: getAuthHeaders()
-      }, 'Failed to fetch trip details')
-
-      setSelectedTrip({
-        ...data.trip,
-        guards: data.guards,
-        firearms: data.firearms,
-        guard_count: data.guard_count,
-        firearm_count: data.firearm_count
-      })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load trip details')
+  const fetchTripDetails = useCallback(async (tripId: string, signal?: AbortSignal): Promise<TripDetails> => {
+    const data = await fetchJsonOrThrow<{ trip?: Trip; guards?: TripDetails['guards']; firearms?: TripDetails['firearms']; guard_count?: number; firearm_count?: number }>(
+      `${API_BASE_URL}/api/trip-management/${encodeURIComponent(tripId)}`,
+      { headers: getAuthHeaders(), signal }, 'Failed to fetch trip details',
+    )
+    if (data?.trip?.id !== tripId) throw new Error('Trip details are temporarily unavailable.')
+    return {
+      ...data.trip,
+      guards: Array.isArray(data.guards) ? data.guards : [],
+      firearms: Array.isArray(data.firearms) ? data.firearms : [],
+      guard_count: data.guard_count ?? 0,
+      firearm_count: data.firearm_count ?? 0,
     }
+  }, [])
+
+  useEffect(() => {
+    if (!openedTripId) return
+    const controller = new AbortController()
+    setDetailLoading(true)
+    setDetailError('')
+    void fetchTripDetails(openedTripId, controller.signal).then((trip) => {
+      if (!controller.signal.aborted) setSelectedTrip(trip)
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setDetailError(error instanceof Error ? error.message : 'Failed to load trip details')
+    }).finally(() => {
+      if (!controller.signal.aborted) setDetailLoading(false)
+    })
+    return () => controller.abort()
+  }, [detailRevision, fetchTripDetails, openedTripId])
+
+  const updateAction = (tripId: string, state: TripActionState) => {
+    if (mounted.current) setActions((previous) => ({ ...previous, [tripId]: state }))
   }
 
   const updateTripStatus = async (tripId: string, status: 'in_progress' | 'completed', expectedStatus: string) => {
+    if (pendingActions.current.has(tripId) || actions[tripId]?.needsCheck) return
+    pendingActions.current.add(tripId)
+    updateAction(tripId, { pending: status === 'completed' ? 'complete' : 'start' })
     try {
       await saveTripStatus(tripId, status, expectedStatus)
-      
-      await fetchActiveTrips()
-      if (selectedTrip && selectedTrip.id === tripId) {
-        await fetchTripDetails(tripId)
-      }
-      setError('')
+      if (!mounted.current) return
+      setSelectedTrip((previous) => previous?.id === tripId ? { ...previous, status } : previous)
+      setTrips((previous) => status === 'completed'
+        ? previous.filter((trip) => trip.id !== tripId)
+        : previous.map((trip) => trip.id === tripId ? { ...trip, status } : trip))
+      await fetchActiveTrips(true)
+      updateAction(tripId, {})
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update trip status')
+      updateAction(tripId, { error: err instanceof Error ? err.message : 'Failed to update trip status', needsCheck: true })
+    } finally {
+      pendingActions.current.delete(tripId)
     }
   }
 
-  const completeTrip = (trip: Trip) => {
-    if (isTripInProgress(trip.status)) void updateTripStatus(trip.id, 'completed', trip.status)
+  const checkTripStatus = async (tripId: string) => {
+    if (pendingActions.current.has(tripId)) return
+    pendingActions.current.add(tripId)
+    updateAction(tripId, { ...actions[tripId], pending: 'check' })
+    try {
+      const latest = await fetchTripDetails(tripId)
+      if (!mounted.current) return
+      if (!latest.status) throw new Error('Trip status is unavailable.')
+      setSelectedTrip((previous) => previous?.id === tripId ? latest : previous)
+      setTrips((previous) => previous.map((trip) => trip.id === tripId ? { ...trip, ...latest } : trip))
+      updateAction(tripId, {})
+      void fetchActiveTrips(true)
+    } catch (error) {
+      updateAction(tripId, { error: error instanceof Error ? error.message : 'Could not check trip status', needsCheck: true })
+    } finally {
+      pendingActions.current.delete(tripId)
+    }
   }
 
   const getStatusTone = (status?: string) => {
@@ -145,43 +204,59 @@ const TripManagement: FC = () => {
     }
   }
 
-  const tripActions = (trip: Trip) => (
-    <div className="flex flex-wrap gap-2">
-      <button type="button" onClick={() => void fetchTripDetails(trip.id)} className="soc-btn-secondary">Details</button>
-      {trip.status === 'scheduled' && (
-        <button type="button" onClick={() => void updateTripStatus(trip.id, 'in_progress', 'scheduled')} className="soc-btn-primary">Start</button>
-      )}
-      {isTripInProgress(trip.status) && (
-        <button type="button" onClick={() => completeTrip(trip)} className="soc-btn-primary">Complete</button>
-      )}
-    </div>
-  )
+  const tripActions = (trip: Trip, inDialog = false) => {
+    const action = actions[trip.id]
+    const mayStart = trip.status === 'scheduled'
+    const mayComplete = isTripInProgress(trip.status)
+
+    return (
+      <div className="space-y-2">
+        {action?.error && <p role="alert" className="text-sm text-danger-text">{action.error}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          {!inDialog && <button type="button" onClick={() => {
+            setSelectedTrip(null)
+            setDetailError('')
+            setDetailLoading(true)
+            setOpenedTrip(trip)
+          }} className="soc-btn-secondary" aria-haspopup="dialog">Details</button>}
+          {action?.needsCheck ? (
+            <button type="button" disabled={Boolean(action.pending)} onClick={() => void checkTripStatus(trip.id)} className="soc-btn-secondary">
+              {action.pending === 'check' ? 'Checking trip status…' : 'Check current trip status'}
+            </button>
+          ) : (mayStart || mayComplete) && (
+            <button type="button" disabled={Boolean(action?.pending) || (inDialog && detailLoading)} className="soc-btn-primary" onClick={() => {
+              void updateTripStatus(trip.id, mayStart ? 'in_progress' : 'completed', trip.status!)
+            }}>
+              {action?.pending === 'start' ? 'Starting trip…' : action?.pending === 'complete' ? 'Completing trip…' : mayStart ? (inDialog ? 'Start Trip' : 'Start') : (inDialog ? 'Complete Trip' : 'Complete')}
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   const tripStatus = (status?: string) => <StatusBadge label={status?.replace(/_/g, ' ') || 'Status unavailable'} tone={getStatusTone(status)} />
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="soc-alert-error p-3 text-sm">
-          <div role="alert">
-            <p className="font-semibold">Trip management needs attention</p>
-            <p>{error}</p>
-          </div>
-          <button 
-            onClick={() => fetchActiveTrips()}
-            className="soc-btn-secondary mt-3"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
       {/* Active Trips */}
       <section className="command-panel soc-panel-pad" aria-labelledby="active-trips-title">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="active-trips-title" className="soc-section-title">Active Trips</h2>
-          {!loading && !error && <p className="text-sm tabular-nums text-text-secondary">{trips.length} {trips.length === 1 ? 'trip' : 'trips'}</p>}
+          {lastUpdated && <p className="text-sm tabular-nums text-text-secondary">
+            {trips.length} {trips.length === 1 ? 'trip' : 'trips'} · Last updated {lastUpdated.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: MANILA_TIME_ZONE })}
+          </p>}
         </div>
+        {listError && <div className="soc-alert-error mb-3 flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+          <p role="alert">{listError}{lastUpdated ? ' Showing the last available trip list.' : ''}</p>
+          <button type="button" disabled={listPending} onClick={() => void fetchActiveTrips()} className="soc-btn-secondary">Retry active trips</button>
+        </div>}
+        {Object.entries(actions).map(([tripId, action]) => action.needsCheck && !trips.some((trip) => trip.id === tripId) && openedTripId !== tripId ? (
+          <div key={tripId} className="soc-alert-error mb-3 flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+            <p role="alert">{action.error}</p>
+            <button type="button" disabled={Boolean(action.pending)} onClick={() => void checkTripStatus(tripId)} className="soc-btn-secondary">Check current trip status</button>
+          </div>
+        ) : null)}
         {loading ? <LoadingSkeleton variant="table" /> : trips.length > 0 ? (
           <>
           <ul className="space-y-2 lg:hidden">
@@ -236,11 +311,16 @@ const TripManagement: FC = () => {
             </table>
           </div>
           </>
-        ) : !error && <EmptyState icon={RouteIcon} title="No active trips" subtitle="Scheduled and in-progress trips will appear here." />}
+        ) : !listError && <EmptyState icon={RouteIcon} title="No active trips" subtitle="Scheduled and in-progress trips will appear here." />}
       </section>
 
       {/* Trip Details Modal */}
-      <SentinelModal open={selectedTrip !== null} onClose={() => setSelectedTrip(null)} title="Trip Details" size="lg">
+      <SentinelModal open={openedTrip !== null} onClose={() => setOpenedTrip(null)} title="Trip Details" size="lg">
+      {detailLoading && !selectedTrip && <LoadingSkeleton variant="card" />}
+      {detailError && <div className="soc-alert-error mb-3 space-y-2 p-3 text-sm">
+        <p role="alert">{detailError}</p>
+        <button type="button" disabled={detailLoading} className="soc-btn-secondary" onClick={() => setDetailRevision((revision) => revision + 1)}>Retry trip details</button>
+      </div>}
       {selectedTrip && (
             <div className="space-y-4">
               {/* Trip Information */}
@@ -320,31 +400,11 @@ const TripManagement: FC = () => {
 
               {/* Actions */}
               <div className="flex flex-wrap gap-3 border-t border-border pt-4">
-                {selectedTrip.status === 'scheduled' && (
-                  <button
-                    onClick={() => {
-                      updateTripStatus(selectedTrip.id, 'in_progress', 'scheduled')
-                      setSelectedTrip(null)
-                    }}
-                    className="soc-btn-primary flex-1"
-                  >
-                    Start Trip
-                  </button>
-                )}
-                {isTripInProgress(selectedTrip.status) && (
-                  <button
-                    onClick={() => {
-                      completeTrip(selectedTrip)
-                      setSelectedTrip(null)
-                    }}
-                    className="soc-btn-primary flex-1"
-                  >
-                    Complete Trip
-                  </button>
-                )}
+                {tripActions(selectedTrip, true)}
                 <button
-                  onClick={() => setSelectedTrip(null)}
-                  className="soc-btn soc-btn-neutral flex-1"
+                  type="button"
+                  onClick={() => setOpenedTrip(null)}
+                  className="soc-btn-secondary"
                 >
                   Close
                 </button>

@@ -1,5 +1,5 @@
 import { FC, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ClipboardList, LifeBuoy, MapPin, MapPinned, PackageCheck, Target, type LucideIcon } from 'lucide-react'
+import { CircleHelp, ClipboardList, LifeBuoy, MapPin, MapPinned, PackageCheck, Target, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { API_BASE_URL, detectRuntimePlatform, isAllocationPresentationEnabled } from '../../config'
 import { EMERGENCY_CONTACTS, phoneToTelHref } from '../../constants/emergencyContacts'
 import type { User as AppUser } from '../../context/AuthContext'
@@ -9,6 +9,7 @@ import { sanitizeErrorMessage } from '../../utils/sanitize'
 import { fetchJsonOrThrow, getAuthToken, isOfflineRequestError } from '../../utils/api'
 import { resolveDeviceLocation } from '../../utils/location'
 import { heartbeatRejectionMessage, sendLocationHeartbeat } from '../../utils/locationHeartbeat'
+import { MANILA_TIME_ZONE } from '../../utils/scheduleDateTime'
 import { reliefTime, shiftStatusLabel } from '../../utils/shiftRelief'
 import {
   enqueueOfflineAction,
@@ -132,9 +133,13 @@ function formatTimeWindow(startTime: string, endTime: string): string {
   const start = new Date(startTime)
   const end = new Date(endTime)
 
-  return `${start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return 'Shift times unavailable'
+  const clock = new Intl.DateTimeFormat('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: MANILA_TIME_ZONE })
+  return `${clock.format(start)} – ${clock.format(end)} PHT`
 }
 
+const GUARD_RECORDS = ['attendance', 'schedule', 'equipment allocations', 'permits'] as const
+type GuardRecord = typeof GUARD_RECORDS[number]
 
 
 const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, activeView }) => {
@@ -147,7 +152,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
 
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true)
   const [isSyncing, setIsSyncing] = useState<boolean>(false)
-  const [syncError, setSyncError] = useState<string>('')
+  const [unavailableRecords, setUnavailableRecords] = useState<GuardRecord[]>([])
   const [actionStatus, setActionStatus] = useState<string>('')
   const { isNetworkOnline } = useUI()
   const {
@@ -173,7 +178,8 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const workspaceHeaderRef = useRef<HTMLElement>(null)
   const workspaceMainRef = useRef<HTMLElement>(null)
   const workspaceNavRef = useRef<HTMLElement>(null)
-  const instructionsTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const helpTriggerRef = useRef<HTMLElement | null>(null)
+  const helpDetailsRef = useRef<HTMLDetailsElement>(null)
   const incidentDescriptionRef = useRef<HTMLTextAreaElement | null>(null)
   const incidentTriggerRef = useRef<HTMLElement | null>(null)
   const incidentSubmittingRef = useRef(false)
@@ -182,7 +188,6 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const [guardGuideOpen, setGuardGuideOpen] = useState<boolean>(() => !getGuardGuidePreference(user.id))
   const [guardGuideStep, setGuardGuideStep] = useState(0)
   const [hasPendingPostCheck, setHasPendingPostCheck] = useState(false)
-  const guideTriggerRef = useRef<HTMLButtonElement | null>(null)
   const guidePanelRef = useRef<HTMLElement | null>(null)
 
   const [checkInStatus, setCheckInStatus] = useState<Record<string, 'idle' | 'checked_in'>>({})
@@ -222,7 +227,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
-      instructionsTriggerRef.current?.focus()
+      helpTriggerRef.current?.focus()
     }
   }, [instructionsOpen])
   const profileTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -248,10 +253,11 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const closeGuardGuide = useCallback((preference: 'dismissed' | 'completed') => {
     saveGuardGuidePreference(user.id, preference)
     setGuardGuideOpen(false)
-    window.setTimeout(() => guideTriggerRef.current?.focus(), 0)
+    window.setTimeout(() => helpTriggerRef.current?.focus(), 0)
   }, [user.id])
 
   const reopenGuardGuide = useCallback(() => {
+    if (helpDetailsRef.current) helpDetailsRef.current.open = false
     setGuardGuideStep(0)
     setGuardGuideOpen(true)
     window.setTimeout(() => guidePanelRef.current?.focus(), 0)
@@ -365,7 +371,14 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
     }
   }, [])
 
-  const refreshData = useCallback(async (initial = false, signal?: AbortSignal) => {
+  const updateAttendance = useCallback((rows: AttendanceRecord[]) => {
+    const { checkInStatus, checkInTimes } = deriveCheckedInAttendance(rows)
+    setAttendance(rows)
+    setCheckInStatus(checkInStatus)
+    setCheckInTimes(checkInTimes)
+  }, [])
+
+  const refreshData = useCallback(async (initial = false, signal?: AbortSignal, records: readonly GuardRecord[] = GUARD_RECORDS) => {
     if (!user?.id) {
       setIsInitialLoading(false)
       setIsSyncing(false)
@@ -377,71 +390,39 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
     }
 
     setIsSyncing(true)
-    setSyncError('')
-
-    const requests = [
-      fetchJsonOrThrow<any>(
-        `${API_BASE_URL}/api/attendance/${user.id}`,
-        { headers: getAuthHeaders(), signal },
-        'Unable to load attendance records',
-      ),
-      fetchJsonOrThrow<any>(
-        `${API_BASE_URL}/api/guard-replacement/guard/${user.id}/shifts`,
-        { headers: getAuthHeaders(), signal },
-        'Unable to load schedule',
-      ),
-      fetchJsonOrThrow<any>(
-        `${API_BASE_URL}/api/guard-allocations/${user.id}`,
-        { headers: getAuthHeaders(), signal },
-        'Unable to load firearm allocations',
-      ),
-      fetchJsonOrThrow<any>(
-        `${API_BASE_URL}/api/guard-firearm-permits/${user.id}`,
-        { headers: getAuthHeaders(), signal },
-        'Unable to load permits',
-      ),
-    ] as const
-
-    const labels = ['attendance', 'schedule', 'firearms', 'permits']
-    const settled = await Promise.allSettled(requests)
-    const failures: string[] = []
+    const endpoints: Record<GuardRecord, string> = {
+      attendance: `/api/attendance/${user.id}`,
+      schedule: `/api/guard-replacement/guard/${user.id}/shifts`,
+      'equipment allocations': `/api/guard-allocations/${user.id}`,
+      permits: `/api/guard-firearm-permits/${user.id}`,
+    }
+    const settled = await Promise.allSettled(records.map((record) => fetchJsonOrThrow<any>(
+      `${API_BASE_URL}${endpoints[record]}`,
+      { headers: getAuthHeaders(), signal },
+      `Unable to load ${record}`,
+    )))
+    if (signal?.aborted) return
+    const failures: GuardRecord[] = []
 
     settled.forEach((result, index) => {
+      const record = records[index]
       if (result.status === 'rejected') {
-        const reason = result.reason
-        const isAbortError =
-          reason?.name === 'AbortError' ||
-          (typeof DOMException !== 'undefined' && reason instanceof DOMException && reason.code === 20)
-
-        // Ignore aborted requests because a re-fired effect will immediately retry.
-        if (isAbortError) {
-          return
-        }
-
-        failures.push(labels[index])
+        failures.push(record)
         return
       }
 
       const data = result.value
-      if (index === 0) {
-        const attendanceRows: AttendanceRecord[] = Array.isArray(data?.attendance) ? data.attendance : []
-        const derivedState = deriveCheckedInAttendance(attendanceRows)
-        setAttendance(attendanceRows)
-        setCheckInStatus(derivedState.checkInStatus)
-        setCheckInTimes(derivedState.checkInTimes)
-      }
-      if (index === 1) setScheduleItems(Array.isArray(data?.shifts) ? data.shifts : [])
-      if (index === 2) setFirearmItems(Array.isArray(data?.allocations) ? data.allocations : [])
-      if (index === 3) setPermitItems(Array.isArray(data?.permits) ? data.permits : [])
+      if (record === 'attendance') updateAttendance(Array.isArray(data?.attendance) ? data.attendance : [])
+      if (record === 'schedule') setScheduleItems(Array.isArray(data?.shifts) ? data.shifts : [])
+      if (record === 'equipment allocations') setFirearmItems(Array.isArray(data?.allocations) ? data.allocations : [])
+      if (record === 'permits') setPermitItems(Array.isArray(data?.permits) ? data.permits : [])
     })
 
-    if (failures.length > 0) {
-      setSyncError(`Couldn't load some data: ${failures.join(', ')}. Tap Retry.`)
-    }
+    setUnavailableRecords((previous) => [...previous.filter((record) => !records.includes(record)), ...failures])
 
     setIsInitialLoading(false)
     setIsSyncing(false)
-  }, [getAuthHeaders, user?.id])
+  }, [getAuthHeaders, updateAttendance, user?.id])
 
   const refreshAttendance = useCallback(async (signal?: AbortSignal) => {
     if (!user?.id) return
@@ -452,16 +433,15 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         { headers: getAuthHeaders(), signal },
         'Unable to refresh attendance records',
       )
-      const attendanceRows: AttendanceRecord[] = Array.isArray(data?.attendance) ? data.attendance : []
-      const derivedState = deriveCheckedInAttendance(attendanceRows)
-      setAttendance(attendanceRows)
-      setCheckInStatus(derivedState.checkInStatus)
-      setCheckInTimes(derivedState.checkInTimes)
+      if (signal?.aborted) return
+      updateAttendance(Array.isArray(data?.attendance) ? data.attendance : [])
+      setUnavailableRecords((previous) => previous.includes('attendance') ? previous.filter((record) => record !== 'attendance') : previous)
     } catch (error) {
       if (signal?.aborted) return
+      setUnavailableRecords((previous) => previous.includes('attendance') ? previous : [...previous, 'attendance'])
       logError('Unable to refresh attendance after background tracking:', error)
     }
-  }, [getAuthHeaders, user?.id])
+  }, [getAuthHeaders, updateAttendance, user?.id])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -470,6 +450,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   }, [refreshData])
 
   useEffect(() => {
+    if (isInitialLoading || isSyncing) return
     let activeController: AbortController | null = null
     const pollAttendance = () => {
       activeController?.abort()
@@ -477,14 +458,13 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       void refreshAttendance(activeController.signal)
     }
 
-    pollAttendance()
     const intervalId = window.setInterval(pollAttendance, 20000)
 
     return () => {
       window.clearInterval(intervalId)
       activeController?.abort()
     }
-  }, [refreshAttendance])
+  }, [isInitialLoading, isSyncing, refreshAttendance])
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -910,7 +890,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         title: 'Location heartbeat paused',
         message: geoNotice || 'Retry location to resume heartbeat updates.',
         action: 'retry-location' as const,
-        actionLabel: 'Retry Location',
+        actionLabel: 'Retry location sharing',
       }
     }
 
@@ -919,7 +899,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       title: 'Location sharing paused',
       message: 'Heartbeat updates are temporarily unavailable. Retry location to continue sharing your position.',
       action: 'retry-location' as const,
-      actionLabel: '',
+      actionLabel: 'Retry location sharing',
     }
   }, [geoNotice, geoPermissionState, hasLocationConsent, lastHeartbeatAt, locationHeartbeatStatus])
 
@@ -974,13 +954,13 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
             onClick={handleLocationBlockingNoticeAction}
             className="soc-btn-warning mt-2 min-h-10 px-3 py-1.5 text-xs"
           >
-            {locationBlockingNotice.actionLabel || 'Retry Location'}
+            {locationBlockingNotice.actionLabel}
           </button>
         </div>
         <button
           type="button"
           onClick={() => setDismissedTrackingNoticeKey(locationBlockingNotice.key)}
-          className="soc-btn-warning min-h-10 px-2 py-1 text-xs"
+          className="soc-btn-utility px-2 py-1 text-xs"
           aria-label="Dismiss location sharing paused notice"
         >
           Dismiss
@@ -1043,29 +1023,31 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                   ? '1 queued action reached max retry attempts.'
                   : `${failedOfflineCount} queued actions reached max retry attempts.`}
               </p>
-              <p className="mt-1 text-xs opacity-90">Tap retry after connectivity stabilizes. Server data remains the source of truth on conflicts.</p>
+              <p className="mt-1 text-xs">Resend when you have a stable connection.</p>
               <button
                 type="button"
                 onClick={() => {
                   void handleRetryFailedQueueActions()
                 }}
-                 className="soc-btn-danger mt-2 min-h-10 px-3 py-1.5 text-xs"
+                disabled={!isNetworkOnline}
+                className="soc-btn-secondary mt-2 px-3 py-1.5"
               >
-                Retry Failed Queue Actions
+                Resend failed actions
               </button>
             </div>
           ) : null}
 
-          {syncError ? (
+          {unavailableRecords.length > 0 ? (
             <div className="rounded border border-warning-border bg-warning-bg p-4 text-warning-text" role="status" aria-live="polite">
-              <p className="font-semibold">Partial sync issue</p>
-              <p className="mt-1 text-sm">{syncError}</p>
+              <p className="font-semibold">Some records are unavailable</p>
+              <p className="mt-1 text-sm">Couldn’t load {unavailableRecords.join(', ')}. Previously loaded records may be out of date.</p>
               <button
                 type="button"
-                onClick={() => { void refreshData(false) }}
-                 className="soc-btn-warning mt-3 text-sm"
+                disabled={isSyncing || !isNetworkOnline}
+                onClick={() => { void refreshData(false, undefined, unavailableRecords) }}
+                className="soc-btn-secondary mt-3"
               >
-                Retry Sync
+                {isSyncing ? 'Loading records…' : unavailableRecords.length === 1 ? `Retry loading ${unavailableRecords[0]}` : 'Retry loading records'}
               </button>
             </div>
           ) : null}
@@ -1240,34 +1222,28 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
               {dutyStatus === 'Off Duty' ? <OffDutyPanel guardId={user.id} scheduleItems={scheduleItems} /> : null}
               <>
               {/* Zone 2: Next action */}
-              <div className="space-y-3">
+              <div className="flex flex-wrap items-start gap-2">
                 <button
                   type="button"
                   onClick={(event) => {
                     openIncidentModal(event.currentTarget)
                   }}
-                   className="soc-btn-danger min-h-12 w-full border-2 px-4 py-3 text-sm font-extrabold"
+                  className="soc-btn-secondary min-h-12 grow"
                 >
-                  ⚠ Report Incident
+                  <TriangleAlert className="h-4 w-4" aria-hidden="true" /> Report Incident
                 </button>
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    instructionsTriggerRef.current = event.currentTarget
-                    setInstructionsOpen(true)
-                  }}
-                   className="soc-btn w-full min-h-10 px-4 py-2 text-xs"
-                >
-                  View Instructions
-                </button>
-                <button
-                  type="button"
-                  ref={guideTriggerRef}
-                  onClick={reopenGuardGuide}
-                  className="soc-btn soc-btn-neutral w-full min-h-10 px-4 py-2 text-xs"
-                >
-                  Open quick guide
-                </button>
+                <details ref={helpDetailsRef} className="shrink-0">
+                  <summary ref={helpTriggerRef} className="soc-btn-utility min-h-12 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                    <CircleHelp className="h-4 w-4" aria-hidden="true" /> Help
+                  </summary>
+                  <div className="mt-1 flex flex-col items-start gap-1 border-l border-border-subtle pl-2">
+                    <button type="button" className="soc-btn-utility justify-start" onClick={() => {
+                      if (helpDetailsRef.current) helpDetailsRef.current.open = false
+                      setInstructionsOpen(true)
+                    }}>Field instructions</button>
+                    <button type="button" className="soc-btn-utility justify-start" onClick={reopenGuardGuide}>Quick guide</button>
+                  </div>
+                </details>
               </div>
 
               {guardGuideOpen ? (
@@ -1462,7 +1438,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
             <ul className="mt-3 space-y-2 text-sm text-text-secondary">
               <li>Confirm assignment details before arrival at your post.</li>
               <li>Check in immediately once on-site and keep location tracking active.</li>
-              <li>Report incidents with clear title, location, and priority level.</li>
+              <li>Describe what happened and choose a priority when reporting an incident. SENTINEL includes your location when it is available.</li>
               <li>Escalate critical threats to the Security Officer without delay.</li>
               <li>Check out only after formal handoff or shift completion.</li>
             </ul>

@@ -27,7 +27,7 @@ const analyticsResponse = {
   performance_metrics: {
     mission_completion_rate: 50,
     average_mission_duration: 2,
-    guard_attendance_rate: 50,
+    guard_attendance_rate: 25,
     firearm_availability_rate: 50,
     vehicle_utilization_rate: 50,
   },
@@ -51,16 +51,16 @@ const analyticsResponse = {
   },
   attendance_analytics: {
     period_days: 30,
-    total_scheduled_shifts: 2,
+    total_scheduled_shifts: 6,
     attended_shifts: 1,
     completed_shifts: 1,
     partial_shifts: 0,
     authorized_early_releases: 0,
-    unresolved_shifts: 0,
+    unresolved_shifts: 1,
     on_time_check_ins: 1,
     late_check_ins: 0,
-    no_shows: 1,
-    attendance_rate: 50,
+    no_shows: 3,
+    attendance_rate: 25,
   },
   attendance_trend: [{
     date: '2026-09-17',
@@ -74,6 +74,19 @@ const analyticsResponse = {
     attended_shifts: 0,
     late_check_ins: 0,
     no_shows: 0,
+  }, {
+    date: '2026-09-21',
+    scheduled_shifts: 2,
+    attended_shifts: 0,
+    late_check_ins: 0,
+    no_shows: 2,
+  }, {
+    date: '2026-09-23',
+    scheduled_shifts: 1,
+    attended_shifts: 0,
+    late_check_ins: 0,
+    no_shows: 0,
+    unresolved_shifts: 1,
   }],
   evaluation_analytics: {
     period_days: 30,
@@ -154,6 +167,10 @@ test('analytics print view keeps report content compact and readable', async ({ 
 
   await page.goto('/analytics')
   await expect(page.getByRole('heading', { name: 'Operational snapshot' })).toBeVisible()
+  const trend = page.getByRole('img', { name: /Guard Attendance Trend.*2 recorded dates, unassessed dates shaded/ })
+  await expect(trend.locator('circle')).toHaveCount(2)
+  await expect(trend.locator('line[stroke-dasharray]')).toHaveCount(1)
+  await expect(trend.locator('rect')).toHaveCount(2)
   const outcomes = page.getByText('Awaiting review', { exact: true }).filter({ visible: true })
   const breakdown = page.getByRole('heading', { name: 'Guard Attendance Breakdown' }).locator('xpath=ancestor::section[1]')
   const viewData = breakdown.locator('summary')

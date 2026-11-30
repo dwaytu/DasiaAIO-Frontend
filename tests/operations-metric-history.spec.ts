@@ -2,6 +2,49 @@ import { expect, test } from '@playwright/test'
 
 test.use({ serviceWorkers: 'block', hasTouch: true })
 
+test('vehicle maintenance explains priorities and opens the real maintenance workflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'fixture-token')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'viewer', role: 'supervisor', username: 'Fixture Supervisor', legalConsentAccepted: true,
+    }))
+  })
+  let available = false
+  const predictions = [
+    { vehicleId: 'vehicle-1', licensePlate: '6473', riskScore: 0.8, riskLevel: 'HIGH', daysSinceService: 165, mileageSinceService: 7900,
+      maintenanceHistoryCount: 2, recommendedAction: 'Schedule immediate vehicle inspection and maintenance within 24 hours.' },
+    { vehicleId: 'vehicle-2', licensePlate: '6355', riskScore: 0.5, riskLevel: 'MEDIUM', daysSinceService: 90, mileageSinceService: 5000,
+      maintenanceHistoryCount: 1, recommendedAction: 'Schedule preventive maintenance within 14 days and monitor daily mileage.' },
+    { vehicleId: 'vehicle-3', licensePlate: '3003', riskScore: 0.203, riskLevel: 'LOW', daysSinceService: 73, mileageSinceService: 0,
+      maintenanceHistoryCount: 0, recommendedAction: 'Continue routine monitoring and keep next scheduled maintenance date.' },
+  ]
+  await page.route('**/api/**', (route) => {
+    if (new URL(route.request().url()).pathname !== '/api/analytics/vehicle-maintenance-risk') return route.fulfill({ json: [] })
+    return available ? route.fulfill({ json: predictions }) : route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } })
+  })
+
+  await page.goto('/dashboard')
+  await page.getByRole('button', { name: 'Expand Asset Monitoring' }).click()
+  const panel = page.getByRole('region', { name: 'Vehicle maintenance priorities' })
+  await expect(panel.getByRole('alert')).toHaveText('Vehicle maintenance priorities are unavailable.')
+  available = true
+  await panel.getByRole('button', { name: 'Retry priorities' }).click()
+  const urgent = panel.getByRole('listitem').filter({ hasText: 'Vehicle 6473' })
+  await expect(urgent).toContainText('Inspection needed')
+  await expect(urgent).toContainText('within 24 hours')
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Vehicle 6355' })).toContainText('Plan service')
+  const routine = panel.getByRole('listitem').filter({ hasText: 'Vehicle 3003' })
+  await expect(routine).toContainText('Routine service')
+  await expect(routine).toContainText('73 days')
+  await expect(routine).toContainText('None recorded')
+  await expect(panel.getByText(/confidence|0\.203/i)).toHaveCount(0)
+  await panel.locator('summary').click()
+  await expect(panel.getByText(/Time and mileage carry equal weight/)).toBeVisible()
+  await panel.getByRole('link', { name: 'Open vehicle maintenance' }).click()
+  await expect(page).toHaveURL(/\/maintenance\?asset=armored-cars$/)
+})
+
 test('plots only observed checks and reveals the selected reading', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.clock.install({ time: new Date('2026-11-19T12:00:00Z') })

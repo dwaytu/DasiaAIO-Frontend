@@ -636,6 +636,8 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
             loading={vehicleMaintenancePredictionState.loading}
             error={vehicleMaintenancePredictionState.error}
             lastUpdated={vehicleMaintenancePredictionState.lastUpdated}
+            canOpenMaintenance={can(user?.role, 'manage_maintenance')}
+            onRetry={() => vehicleMaintenancePredictionState.refresh(lifecycle.current?.signal)}
           />
           <FirearmsStatusPanel
             firearms={assetsState.firearms}

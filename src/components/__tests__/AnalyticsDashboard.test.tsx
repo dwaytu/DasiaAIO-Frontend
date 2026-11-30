@@ -56,7 +56,7 @@ jest.mock('../../utils/api', () => ({
     },
     attendance_analytics: {
       period_days: 30,
-      total_scheduled_shifts: 8,
+      total_scheduled_shifts: 9,
       attended_shifts: 4,
       on_time_check_ins: 4,
       late_check_ins: 0,
@@ -69,6 +69,7 @@ jest.mock('../../utils/api', () => ({
       { date: '2026-09-03', scheduled_shifts: 1, attended_shifts: 0, late_check_ins: 0, no_shows: 0 },
       { date: '2026-09-10', scheduled_shifts: 2, attended_shifts: 0, late_check_ins: 0, no_shows: 2 },
       { date: '2026-09-11', scheduled_shifts: 1, attended_shifts: 1, late_check_ins: 0, no_shows: 0 },
+      { date: '2026-09-12', scheduled_shifts: 1, attended_shifts: 0, late_check_ins: 0, no_shows: 0, unresolved_shifts: 1 },
     ],
     evaluation_analytics: {
       period_days: 30,
@@ -146,11 +147,17 @@ describe('AnalyticsDashboard', () => {
     const attendanceChart = screen.getByRole('img', { name: /Guard Attendance Trend line chart, 4 recorded dates/ })
     expect(attendanceChart.querySelectorAll('path[fill="none"]')).toHaveLength(2)
     expect(attendanceChart.querySelectorAll('circle')).toHaveLength(4)
+    const bridge = attendanceChart.querySelector('line[stroke-dasharray]')
+    const assessedPoints = attendanceChart.querySelectorAll('circle')
+    expect(bridge).toHaveAttribute('x1', assessedPoints[1].getAttribute('cx'))
+    expect(bridge).toHaveAttribute('x2', assessedPoints[2].getAttribute('cx'))
+    expect(attendanceChart.querySelectorAll('rect')).toHaveLength(2)
     expect(within(attendanceChart).getByText('100%')).toBeInTheDocument()
     await user.click(screen.getByText('for Guard Attendance Trend').closest('summary')!)
     const attendanceTable = screen.getByRole('table', { name: 'Guard Attendance Trend data' })
     expect(within(attendanceTable).getByRole('cell', { name: /50%.*1 of 2 assessed/ })).toBeInTheDocument()
-    expect(within(attendanceTable).getByRole('cell', { name: /No assessed shifts.*1 scheduled/ })).toBeInTheDocument()
+    expect(within(attendanceTable).getAllByRole('cell', { name: /No assessed shifts.*1 scheduled/ })).toHaveLength(2)
+    expect(within(attendanceTable).getByRole('cell', { name: /No assessed shifts.*1 awaiting review/ })).toBeInTheDocument()
     expect(within(attendanceTable).getByRole('cell', { name: /^0%.*0 of 2 assessed/ })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Shift count' }))
     expect(within(attendanceTable).getByRole('cell', { name: /0 attended.*2 scheduled/ })).toBeInTheDocument()

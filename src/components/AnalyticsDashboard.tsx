@@ -236,11 +236,24 @@ function SimpleLineChart({
     if (!prior || prior.y === null || hasGap) segments.push([])
     segments[segments.length - 1].push({ x, y })
   })
+  const gapBridges = breakOnMissingDays ? segments.slice(1).map((segment, index) => {
+    const previous = segments[index]
+    return { from: previous[previous.length - 1], to: segment[0] }
+  }) : []
+  const gapBands = breakOnMissingDays && segments.length > 0 && dayCount > 0 ? (() => {
+    const halfDay = innerW / dayCount / 2
+    const lastSegment = segments[segments.length - 1]
+    return [
+      { left: padding.left, right: segments[0][0].x - halfDay },
+      ...gapBridges.map(({ from, to }) => ({ left: from.x + halfDay, right: to.x - halfDay })),
+      { left: lastSegment[lastSegment.length - 1].x + halfDay, right: rightEdge },
+    ].filter(({ left, right }) => right > left)
+  })() : []
   const displayValue = ({ value, detail }: LineChartData) => {
     const formatted = value === null ? 'No assessed shifts' : `${value}${suffix}`
     return detail ? `${formatted} · ${detail}` : formatted
   }
-  const description = `${title} line chart, ${values.length} recorded ${values.length === 1 ? 'date' : 'dates'}`
+  const description = `${title} line chart, ${values.length} recorded ${values.length === 1 ? 'date' : 'dates'}${gapBands.length > 0 ? ', unassessed dates shaded' : ''}`
 
   return (
     <>
@@ -260,6 +273,9 @@ function SimpleLineChart({
                 <stop offset="100%" stopColor={lineColor} stopOpacity={0.02} />
               </linearGradient>
             </defs>
+            {gapBands.map(({ left, right }) => (
+              <rect key={left} x={left} y={padding.top} width={right - left} height={innerH} fill="var(--color-text-tertiary)" fillOpacity={0.12} />
+            ))}
             {showValueAxis ? valueTicks.map((value) => {
               const y = padding.top + innerH - ((value - minVal) / range) * innerH
               return (
@@ -281,6 +297,9 @@ function SimpleLineChart({
                 </g>
               )
             })}
+            {gapBridges.map(({ from, to }) => (
+              <line key={from.x} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="var(--color-text-secondary)" strokeWidth={1.5} strokeDasharray="5 5" opacity={0.8} />
+            ))}
             {points.map((point, i) => point.y !== null && (
               <circle key={data[i].date} cx={point.x} cy={point.y} r={values.length > innerW / 12 ? 2 : 3.5} fill={lineColor} stroke="var(--color-surface)" strokeWidth={1}>
                 <title>{`${data[i].label} · ${displayValue(data[i])}`}</title>
@@ -634,7 +653,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
       date: point.date,
       label: toChartDateLabel(point.date),
       value: showAttendanceRate ? rate : assessed > 0 ? point.attended_shifts : null,
-      detail: `${showAttendanceRate && assessed > 0 ? `${point.attended_shifts} of ${assessed} assessed · ` : ''}${point.scheduled_shifts} scheduled`,
+      detail: `${showAttendanceRate && assessed > 0 ? `${point.attended_shifts} of ${assessed} assessed · ` : ''}${point.scheduled_shifts} scheduled${point.unresolved_shifts ? ` · ${point.unresolved_shifts} awaiting review` : ''}`,
     }
   })
   const evaluationDistributionData: BarChartData[] = evaluations?.rating_distribution.map((bucket) => ({
@@ -809,7 +828,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
                     <button type="button" className={`min-h-11 rounded px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-focus ${!showAttendanceRate ? 'bg-surface-hover text-text-primary' : 'text-text-secondary hover:bg-surface-hover'}`} aria-pressed={!showAttendanceRate} onClick={() => setAttendanceTrendMode('count')}>Shift count</button>
                   </div>
                 </div>
-                <p className="text-xs text-text-secondary">Gaps mark dates without assessed shifts.</p>
+                <p className="text-xs text-text-secondary">Shaded dates have no assessed shifts. Dashed lines connect the recorded points on either side.</p>
                 <SimpleLineChart
                   title="Guard Attendance Trend"
                   data={attendanceTrendData}

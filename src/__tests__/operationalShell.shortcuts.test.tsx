@@ -2,6 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import OperationalShell from '../components/layout/OperationalShell'
 import type { User } from '../context/AuthContext'
 
+jest.mock('../hooks/useServiceHealth', () => ({
+  ServiceHealthContext: jest.requireActual<typeof import('react')>('react').createContext(null),
+  useServiceHealth: jest.fn(),
+}))
+
 jest.mock('../components/Sidebar', () => ({ __esModule: true, default: () => <aside /> }))
 jest.mock('../components/shared/Header', () => ({ __esModule: true, default: () => <header /> }))
 

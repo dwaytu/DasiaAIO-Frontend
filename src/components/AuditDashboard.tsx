@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState, Fragment, type CSSProperties } from 'react'
-import { ChevronDown, ChevronRight, FileSearch, Filter } from 'lucide-react'
+import { FileSearch, Filter } from 'lucide-react'
+import DisclosureArrow from './shared/DisclosureArrow'
 import type { User } from '../context/AuthContext'
 import OperationalShell from './layout/OperationalShell'
 import { getSidebarNav } from '../config/navigation'
@@ -438,9 +439,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
             <Filter className="h-4 w-4 text-text-tertiary" aria-hidden="true" />
             Filters{activeFilterCount > 0 ? ` (${activeFilterCount} active)` : ''}
           </span>
-          {filtersExpanded
-            ? <ChevronDown className="h-4 w-4 text-text-tertiary" aria-hidden="true" />
-            : <ChevronRight className="h-4 w-4 text-text-tertiary" aria-hidden="true" />}
+          <DisclosureArrow expanded={filtersExpanded} className="text-text-secondary" />
         </button>
 
         {filtersExpanded && (
@@ -655,7 +654,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                                 aria-controls={expanded ? detailsId : undefined}
                                 aria-label={`${expanded ? 'Hide' : 'View'} details for ${activity}`}
                               >
-                                {expanded ? 'Hide' : 'View'}
+                                <DisclosureArrow expanded={expanded} />
                               </button>
                             </td>
                           </tr>
@@ -694,7 +693,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
                         aria-controls={expanded ? detailsId : undefined}
                         aria-label={`${expanded ? 'Hide' : 'View'} details for ${activity}`}
                       >
-                        {expanded ? 'Hide details' : 'View details'}
+                        <DisclosureArrow expanded={expanded} />
                       </button>
                       {expanded && <AuditRecordDetails log={log} id={detailsId} onInspect={inspectActor} />}
                     </CompactRecord>

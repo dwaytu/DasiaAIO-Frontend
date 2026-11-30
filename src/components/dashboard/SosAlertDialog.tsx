@@ -74,7 +74,7 @@ const SosAlertDialog: FC<SosAlertDialogProps> = ({ incident, onUpdateStatus, onD
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/75 p-4 pt-6 backdrop-blur-sm animate-fade-in sm:items-center"
+      className="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/75 p-4 pt-6 backdrop-blur-[var(--modal-backdrop-blur)] animate-fade-in sm:items-center"
       role="presentation"
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !processing) onDismiss()

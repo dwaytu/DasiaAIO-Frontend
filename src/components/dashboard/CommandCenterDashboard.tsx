@@ -25,7 +25,7 @@ import { formatCompactNumber, formatRatioLabel } from '../../utils/numberFormat'
 import { useOpsSummary } from '../../hooks/useOpsSummary'
 import { getOpsAlerts } from '../../hooks/useOpsAlerts'
 import { useOpsAssets } from '../../hooks/useOpsAssets'
-import { useServiceHealth } from '../../hooks/useServiceHealth'
+import { useWorkspaceServiceHealth } from '../../hooks/useServiceHealth'
 import { useIncidents } from '../../hooks/useIncidents'
 import { useMetricHistory } from '../../hooks/useMetricHistory'
 import { usePredictiveAlerts } from '../../hooks/usePredictiveAlerts'
@@ -68,7 +68,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
   const summaryState = useOpsSummary()
   const shiftsState = summaryState.shiftFeed
   const assetsState = useOpsAssets()
-  const serviceState = useServiceHealth()
+  const serviceState = useWorkspaceServiceHealth()
   const incidentsState = useIncidents(false)
   const predictiveAlertsState = usePredictiveAlerts()
   const guardAbsencePredictionState = useGuardAbsencePrediction()
@@ -228,18 +228,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
       }
     })
 
-    summaryState.fleet.slice(0, 3).forEach((vehicle, index) => {
-      const status = typeof vehicle.status === 'string' ? vehicle.status.toLowerCase() : ''
-      const plate = vehicle.license_plate || vehicle.id || `Fleet-${index + 1}`
-      if (status === 'dispatched' || status === 'on_mission' || status === 'active') {
-        items.push({
-          id: `veh-active-${vehicle.id || index}`,
-          category: 'vehicle',
-          description: `Armored vehicle ${plate} is active in field operations.`,
-        })
-      }
-    })
-
     displayIncidents.slice(0, 4).forEach((incident) => {
       items.push({
         id: `incident-${incident.id}`,
@@ -260,7 +248,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
     })
 
     return items.slice(0, 12)
-  }, [assetsState.firearms, summaryState.fleet, displayIncidents, displayShifts])
+  }, [assetsState.firearms, displayIncidents, displayShifts])
 
   const visibleLiveOperationsItems = useMemo(
     () => liveOperationsItems

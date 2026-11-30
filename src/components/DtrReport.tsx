@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FC, type FormEvent } from 'react'
-import { ChevronLeft, ChevronRight, Download, FileText, Filter, Printer, RefreshCw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, FileText, Printer, RefreshCw } from 'lucide-react'
+import DisclosureArrow from './shared/DisclosureArrow'
 import OperationalShell from './layout/OperationalShell'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 import type { User } from '../context/AuthContext'
@@ -259,7 +260,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
       <div className="flex-1 space-y-4">
         <section className="soc-surface p-3 md:p-4 print:hidden" aria-label="Attendance record filters">
           <div className="md:hidden"><button type="button" className="soc-btn-utility" aria-expanded={filtersExpanded} aria-controls="dtr-filters" onClick={() => setFiltersExpanded((open) => !open)}>
-            <Filter className="h-4 w-4" aria-hidden="true" /> Filters{hasFilters ? ' in use' : ''}
+            <DisclosureArrow expanded={filtersExpanded} /> Filters{hasFilters ? ' in use' : ''}
           </button></div>
           <form id="dtr-filters" onSubmit={submitFilters} aria-label="Filter records" className={`${filtersExpanded ? 'block' : 'hidden'} space-y-3 md:block`}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">

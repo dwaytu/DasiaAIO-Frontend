@@ -7,7 +7,6 @@ import {
   CalendarDays,
   CarFront,
   ClipboardCheck,
-  ChevronDown,
   FileSearch,
   FileUp,
   KeyRound,
@@ -28,7 +27,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import SidebarBrand from './SidebarBrand'
-import { useServiceHealth } from '../hooks/useServiceHealth'
+import DisclosureArrow from './shared/DisclosureArrow'
+import { useWorkspaceServiceHealth } from '../hooks/useServiceHealth'
 import { groupNavigationItems } from '../config/navigation'
 
 export interface SidebarItem {
@@ -106,7 +106,7 @@ const Sidebar: FC<SidebarProps> = ({
     }
   })
   const scrollStorageKey = 'dasi.sidebar.scrollTop'
-  const { services } = useServiceHealth(activeView !== 'dashboard')
+  const { services } = useWorkspaceServiceHealth()
   const desktopSidebarWidth = collapsed ? 'var(--sidebar-width-collapsed)' : 'var(--sidebar-width-expanded)'
   const sidebarStyle: CSSProperties & Record<string, string> = {
     paddingTop: 'env(safe-area-inset-top, 0px)',
@@ -204,10 +204,7 @@ const Sidebar: FC<SidebarProps> = ({
                       aria-controls={`sidebar-group-${groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     >
                       <span>{groupName}</span>
-                      <ChevronDown
-                        className={`h-3.5 w-3.5 transition-transform ${collapsedGroups[groupName] && !collapsed ? '-rotate-90' : ''}`}
-                        aria-hidden="true"
-                      />
+                      <DisclosureArrow expanded={collapsed || !collapsedGroups[groupName]} />
                     </button>
                   )}
                   <div

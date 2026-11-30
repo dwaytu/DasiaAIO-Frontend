@@ -50,6 +50,10 @@ const analyticsResponse = {
     period_days: 30,
     total_scheduled_shifts: 2,
     attended_shifts: 1,
+    completed_shifts: 1,
+    partial_shifts: 0,
+    authorized_early_releases: 0,
+    unresolved_shifts: 0,
     on_time_check_ins: 1,
     late_check_ins: 0,
     no_shows: 1,
@@ -61,6 +65,12 @@ const analyticsResponse = {
     attended_shifts: 1,
     late_check_ins: 0,
     no_shows: 1,
+  }, {
+    date: '2026-09-18',
+    scheduled_shifts: 1,
+    attended_shifts: 0,
+    late_check_ins: 0,
+    no_shows: 0,
   }],
   evaluation_analytics: {
     period_days: 30,
@@ -101,15 +111,30 @@ test('analytics keeps the displayed reporting period tied to loaded data', async
 
   await page.goto('/analytics')
   const print = page.getByRole('button', { name: 'Print analytics report' })
+  const exportCsv = page.getByRole('button', { name: 'Export CSV' })
   await expect(print).toBeEnabled()
+  await expect(exportCsv).toBeEnabled()
   await page.getByLabel('Reporting period').selectOption('7')
   await expect(print).toBeDisabled()
+  await expect(exportCsv).toBeDisabled()
   await expect(page.getByText(/Showing the last 30-day report/)).toBeVisible()
   failShortReport = false
   await page.getByRole('button', { name: 'Retry now' }).click()
   await expect(print).toBeEnabled()
+  const [download] = await Promise.all([page.waitForEvent('download'), exportCsv.click()])
+  expect(download.suggestedFilename()).toMatch(/^sentinel-analytics-7-days-\d{4}-\d{2}-\d{2}\.csv$/)
+  const stream = await download.createReadStream()
+  const chunks: Buffer[] = []
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
+  const csv = Buffer.concat(chunks).toString('utf8')
+  expect(csv).toContain('"Section","Date (Manila)","Metric","Value","Unit"')
+  expect(csv).toContain('"Report","","Period","7","days"')
+  expect(csv).toContain('"Daily attendance","2026-09-17","Attendance rate","50","%"')
+  expect(csv).toContain('"Daily attendance","2026-09-18","Attendance rate","","%"')
+  expect(csv).toContain('"Daily evaluations","2026-09-17","Average rating","4","out of 5"')
   await page.emulateMedia({ media: 'print' })
-  await expect(page.locator('.analytics-print-heading')).toContainText('Period: last 7 days')
+  await expect(page.locator('.analytics-print-heading')).toContainText('Last 7 days')
+  await expect(page.locator('.analytics-print-heading')).toContainText('PHT')
 })
 
 test('analytics print view keeps report content compact and readable', async ({ page }) => {
@@ -125,6 +150,14 @@ test('analytics print view keeps report content compact and readable', async ({ 
 
   await page.goto('/analytics')
   await expect(page.getByRole('heading', { name: 'Operational snapshot' })).toBeVisible()
+  const outcomes = page.getByText('Awaiting review', { exact: true }).filter({ visible: true })
+  const breakdown = page.getByRole('heading', { name: 'Guard Attendance Breakdown' }).locator('xpath=ancestor::section[1]')
+  const viewData = breakdown.locator('summary')
+  await expect(outcomes).toHaveCount(0)
+  await viewData.click()
+  await expect(outcomes).toHaveCount(1)
+  await viewData.click()
+  await expect(outcomes).toHaveCount(0)
 
   await page.emulateMedia({ media: 'print' })
 
@@ -132,6 +165,9 @@ test('analytics print view keeps report content compact and readable', async ({ 
   await expect(page.locator('.analytics-screen-hero')).toBeHidden()
   await expect(page.getByText('SENTINEL Operational Analytics')).toHaveCSS('color', 'rgb(0, 0, 0)')
   await expect(page.getByLabel('Operational summary').first()).toHaveCSS('display', 'grid')
+  await expect(page.locator('.analytics-report-grid').first()).toHaveCSS('grid-template-columns', /^\S+ \S+$/)
+  await expect(page.getByLabel('Operational summary').first().locator('svg').first()).toBeHidden()
+  await expect(outcomes).toHaveCount(1)
 })
 
 test('DTR print view identifies the report and excludes internal guard UUIDs', async ({ page }) => {

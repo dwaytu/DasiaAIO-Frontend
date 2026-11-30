@@ -7,6 +7,7 @@ import KeyboardShortcutsDialog, { type KeyboardShortcut } from '../shared/Keyboa
 import type { User } from '../../context/AuthContext'
 import ErrorBoundary from '../ErrorBoundary'
 import MobileBottomNavigation from './MobileBottomNavigation'
+import { ServiceHealthContext, useServiceHealth } from '../../hooks/useServiceHealth'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'dasi.sidebar.collapsed'
 
@@ -171,7 +172,9 @@ const OperationalShell: FC<OperationalShellProps> = ({
     }
   }
 
-  return (
+  const serviceHealth = useServiceHealth(navItems.length > 0)
+
+  const workspace = (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-background font-sans">
       <a href="#maincontent" className="skip-link">Skip to main content</a>
       {navItems.length > 0 && (
@@ -252,6 +255,8 @@ const OperationalShell: FC<OperationalShellProps> = ({
       ) : null}
     </div>
   )
+
+  return <ServiceHealthContext.Provider value={serviceHealth}>{workspace}</ServiceHealthContext.Provider>
 }
 
 export default OperationalShell

@@ -7,6 +7,7 @@ import type { User } from '../context/AuthContext'
 import { BentoCard } from './BentoGrid'
 import StatusBadge from './dashboard/ui/StatusBadge'
 import ReportUpdateStatus from './shared/ReportUpdateStatus'
+import DisclosureArrow from './shared/DisclosureArrow'
 import { isElevatedRole } from '../types/auth'
 import { getSidebarNav } from '../config/navigation'
 import EmptyState from './shared/EmptyState'
@@ -607,35 +608,10 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
       onMenuClose={() => setMobileMenuOpen(false)}
       onLogoClick={() => onViewChange?.('dashboard')}
     >
-          <section aria-label="Calendar updates" className="command-panel mb-4 p-3 md:px-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-medium text-text-secondary">Philippine time</p>
-                <ReportUpdateStatus updatedAt={lastRefreshAt} loading={loading} error={error} />
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                {isAdmin && <button type="button" className="soc-btn-utility" onClick={() => handleNavigate('schedule')}>Open Schedule</button>}
-                {user.role !== 'guard' && onViewChange && <button type="button" className="soc-btn-utility" onClick={() => onViewChange('schedule')}>Open schedule</button>}
-                {!error && <button type="button" className="soc-btn-utility" onClick={() => setRefreshRevision((value) => value + 1)} disabled={loading}>Check for schedule updates</button>}
-              </div>
-            </div>
-            {error && <div className="soc-alert-error mt-2 flex flex-wrap items-center justify-between gap-2">
-              <p role="alert">{error}</p>
-              <button type="button" className="soc-btn-secondary" onClick={() => setRefreshRevision((value) => value + 1)} disabled={loading}>Retry calendar</button>
-            </div>}
-            {shiftEvents.length > 0 ? (
-              <div className="mt-4 flex flex-wrap gap-2" aria-label="Schedule attention filters">
-                <button type="button" onClick={() => openScheduleSummary('unassigned')} className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm">
-                  Needs assignment ({scheduleSummary.unassigned.length})
-                </button>
-                <button type="button" onClick={() => openScheduleSummary('starting-soon')} className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm">
-                  Starting soon ({scheduleSummary.startingSoon.length})
-                </button>
-                {scheduleSummary.overlapping.length > 0 ? <button type="button" onClick={() => openScheduleSummary('overlapping')} className="soc-btn soc-btn-warning min-h-11 px-3 text-sm">Overlapping shifts ({scheduleSummary.overlapping.length})</button> : null}
-                {scheduleSummary.overnight.length > 0 ? <button type="button" onClick={() => openScheduleSummary('overnight')} className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm">Overnight shifts ({scheduleSummary.overnight.length})</button> : null}
-              </div>
-            ) : null}
-          </section>
+          {error && <div className="soc-alert-error mb-4 flex flex-wrap items-center justify-between gap-2">
+            <p role="alert">{error}</p>
+            <button type="button" className="soc-btn-secondary" onClick={() => setRefreshRevision((value) => value + 1)} disabled={loading}>Retry calendar</button>
+          </div>}
 
           {!isAdmin && selectedEvent && (
             <section ref={eventDetailsRef} tabIndex={-1} aria-labelledby="calendar-event-details" className="command-panel soc-panel-pad mb-4" onKeyDown={(event) => { if (event.key === 'Escape') closeEventDetails() }}>
@@ -663,7 +639,8 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                 aria-controls="calendar-filter-legend"
                 className="soc-btn-neutral text-xs md:hidden"
               >
-                {mobileFiltersOpen ? 'Hide filters' : 'Show filters'}
+                <DisclosureArrow expanded={mobileFiltersOpen} />
+                Filters
               </button>
             </div>
 
@@ -707,6 +684,36 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                 <StatusBadge label="Completed" tone="success" />
               </div>
             </div>
+
+            <details className="group/schedule">
+              <summary className="soc-btn-utility cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                <DisclosureArrow className="group-open/schedule:rotate-90" /> Schedule options
+              </summary>
+              <div className="mt-2 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium text-text-secondary">Philippine time</p>
+                    <ReportUpdateStatus updatedAt={lastRefreshAt} loading={loading} error={error} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {user.role !== 'guard' && onViewChange && <button type="button" className="soc-btn-utility" onClick={() => handleNavigate('schedule')}>Open schedule</button>}
+                    {!error && <button type="button" className="soc-btn-utility" onClick={() => setRefreshRevision((value) => value + 1)} disabled={loading}>Check for schedule updates</button>}
+                  </div>
+                </div>
+                {shiftEvents.length > 0 && (
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Schedule attention filters">
+                    <button type="button" onClick={() => openScheduleSummary('unassigned')} className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm">
+                      Needs assignment ({scheduleSummary.unassigned.length})
+                    </button>
+                    <button type="button" onClick={() => openScheduleSummary('starting-soon')} className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm">
+                      Starting soon ({scheduleSummary.startingSoon.length})
+                    </button>
+                    {scheduleSummary.overlapping.length > 0 && <button type="button" onClick={() => openScheduleSummary('overlapping')} className="soc-btn soc-btn-warning min-h-11 px-3 text-sm">Overlapping shifts ({scheduleSummary.overlapping.length})</button>}
+                    {scheduleSummary.overnight.length > 0 && <button type="button" onClick={() => openScheduleSummary('overnight')} className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm">Overnight shifts ({scheduleSummary.overnight.length})</button>}
+                  </div>
+                )}
+              </div>
+            </details>
           </div>
 
           {viewMode === 'list' ? (

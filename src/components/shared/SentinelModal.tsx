@@ -160,7 +160,7 @@ const SentinelModal = ({
             </button>
           ) : null}
         </div>
-        <div className="min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">{children}</div>
       </div>
     </div>,
     document.body,

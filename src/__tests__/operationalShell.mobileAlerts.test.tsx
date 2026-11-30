@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event'
 import OperationalShell from '../components/layout/OperationalShell'
 import type { User } from '../context/AuthContext'
 
+jest.mock('../hooks/useServiceHealth', () => ({
+  ServiceHealthContext: jest.requireActual<typeof import('react')>('react').createContext(null),
+  useServiceHealth: jest.fn(),
+}))
+
 jest.mock('../components/Sidebar', () => ({
   __esModule: true,
   default: () => <aside data-testid="sidebar" />,

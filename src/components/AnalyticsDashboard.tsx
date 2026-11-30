@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useId, FC } from 'react'
-import { BarChart3, ClipboardCheck, Printer, ShieldCheck, Target, Truck, UsersRound } from 'lucide-react'
+import { useState, useEffect, useCallback, useId, useRef, FC, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { BarChart3, ClipboardCheck, Download, Printer, ShieldCheck, Target, Truck, UsersRound } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { sanitizeErrorMessage } from '../utils/sanitize'
@@ -13,7 +14,8 @@ import LiveFreshnessPill from './dashboard/ui/LiveFreshnessPill'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 import OperationalSummaryBand, { type OperationalSummaryItem } from './shared/OperationalSummaryBand'
 import { formatCompactNumber } from '../utils/numberFormat'
-import { resolveUnavailable } from '../utils/analyticsPresentation'
+import { buildAnalyticsCsv, calculateAttendanceRate, resolveUnavailable, type AnalyticsData } from '../utils/analyticsPresentation'
+import { MANILA_TIME_ZONE, toManilaDateInputValue } from '../utils/scheduleDateTime'
 
 interface AnalyticsDashboardProps {
   user: User
@@ -22,98 +24,23 @@ interface AnalyticsDashboardProps {
   activeView: string
 }
 
-interface AnalyticsData {
-  overview: {
-    total_guards: number
-    active_guards: number
-    total_missions: number
-    completed_missions: number
-    active_missions: number
-    total_firearms: number
-    allocated_firearms: number
-    total_vehicles: number
-    deployed_vehicles: number
-  }
-  performance_metrics: {
-    mission_completion_rate: number
-    average_mission_duration: number
-    guard_attendance_rate: number
-    firearm_availability_rate: number
-    vehicle_utilization_rate: number
-  }
-  resource_utilization: {
-    firearms_in_use: number
-    firearms_available: number
-    firearms_unavailable: number
-    firearms_custody_review?: number
-    firearms_maintenance?: number
-    vehicles_deployed: number
-    vehicles_available: number
-    vehicles_unavailable: number
-    guards_on_duty: number
-    guards_available: number
-    guards_unavailable?: number
-  }
-  mission_stats: {
-    total_missions_this_month: number
-    completed_missions_this_month: number
-    pending_missions: number
-    average_guards_per_mission: number
-    average_duration_hours: number
-  }
-  attendance_analytics: {
-    period_days: number
-    total_scheduled_shifts: number
-    attended_shifts: number
-    completed_shifts?: number
-    partial_shifts?: number
-    authorized_early_releases?: number
-    unresolved_shifts?: number
-    on_time_check_ins: number
-    late_check_ins: number
-    no_shows: number
-    attendance_rate: number
-  }
-  attendance_trend: Array<{
-    date: string
-    scheduled_shifts: number
-    attended_shifts: number
-    late_check_ins: number
-    no_shows: number
-  }>
-  evaluation_analytics?: {
-    period_days: number
-    total_evaluations: number
-    guards_evaluated: number
-    average_rating: number
-    low_rating_count: number
-    rating_distribution: Array<{
-      rating: number
-      count: number
-    }>
-  }
-  evaluation_trend?: Array<{
-    date: string
-    average_rating: number
-    evaluation_count: number
-  }>
-}
-
 /* ── SVG Chart Components ─────────────────────────────────── */
 
 interface BarChartData { label: string; value: number }
 
-function ChartValues({ title, label, valueLabel, rows }: {
+function ChartValues({ title, label, valueLabel, rows, children }: {
   title: string
   label: string
   valueLabel: string
   rows: { label: string; value: string | number }[]
+  children?: ReactNode
 }) {
   return (
     <details className="analytics-print-control mt-3 border-t border-border-subtle pt-2">
       <summary className="min-h-11 cursor-pointer rounded-md px-1 py-3 text-sm font-semibold text-info-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
         View data <span className="sr-only">for {title}</span>
       </summary>
+      {children}
       <table className="mt-1 w-full text-sm">
         <caption className="sr-only">{title} data</caption>
         <thead className="border-y border-border-subtle text-text-secondary">
@@ -135,11 +62,12 @@ function ChartValues({ title, label, valueLabel, rows }: {
   )
 }
 
-function SimpleBarChart({ title, data, height = 200, barColor = 'var(--color-info-text)' }: {
+function SimpleBarChart({ title, data, height = 200, barColor = 'var(--color-info-text)', dataDetails }: {
   title: string
   data: BarChartData[]
   height?: number
   barColor?: string
+  dataDetails?: ReactNode
 }) {
   if (data.length === 0) return null
   const maxVal = Math.max(...data.map(d => d.value), 1)
@@ -210,21 +138,27 @@ function SimpleBarChart({ title, data, height = 200, barColor = 'var(--color-inf
           strokeWidth={1}
         />
       </svg>
-      <ChartValues title={title} label="Category" valueLabel="Count" rows={data} />
+      <ChartValues title={title} label="Category" valueLabel="Count" rows={data}>
+        {dataDetails}
+      </ChartValues>
     </>
   )
 }
 
-interface LineChartData { date: string; label: string; value: number; detail?: string }
+interface LineChartData { date: string; label: string; value: number | null; detail?: string }
+
+const DAY_MS = 86_400_000
 
 function SimpleLineChart({
   title,
-  data,
+  data: readings,
   height = 200,
   lineColor = 'var(--color-success-text)',
   maxValue,
   suffix = '',
   showValueAxis = false,
+  percentageAxis = false,
+  breakOnMissingDays = false,
 }: {
   title: string
   data: LineChartData[]
@@ -233,98 +167,155 @@ function SimpleLineChart({
   maxValue?: number
   suffix?: string
   showValueAxis?: boolean
+  percentageAxis?: boolean
+  breakOnMissingDays?: boolean
 }) {
   const gradientId = useId()
-  if (data.length === 0) return null
-  const maxVal = Math.max(maxValue ?? 0, ...data.map(d => d.value), 1)
-  const minVal = Math.min(...data.map(d => d.value), 0)
+  const plotRef = useRef<HTMLDivElement>(null)
+  const [plotWidth, setPlotWidth] = useState(400)
+  const [printing, setPrinting] = useState(false)
+  const chartWidth = printing ? 540 : plotWidth
+
+  useEffect(() => {
+    const plot = plotRef.current
+    if (!plot) return
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width)
+      if (width > 0) setPlotWidth(width)
+    })
+    observer?.observe(plot)
+    const preparePrint = () => flushSync(() => setPrinting(true))
+    const finishPrint = () => setPrinting(false)
+    window.addEventListener('beforeprint', preparePrint)
+    window.addEventListener('afterprint', finishPrint)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('beforeprint', preparePrint)
+      window.removeEventListener('afterprint', finishPrint)
+    }
+  }, [])
+
+  const data = readings
+    .filter(({ date }) => Number.isFinite(Date.parse(date)))
+    .sort((a, b) => a.date.localeCompare(b.date))
+  if (data.length === 0) return <p className="py-5 text-sm text-text-secondary">No dated records are available.</p>
+  const values = data.flatMap(({ value }) => value === null ? [] : [value])
+  const maxVal = Math.max(maxValue ?? 0, ...values, 1)
+  const minVal = Math.min(...values, 0)
   const range = maxVal - minVal || 1
-  const padding = { top: 20, right: 16, bottom: 36, left: showValueAxis ? 38 : 16 }
-  const chartWidth = 400
+  const padding = { top: 18, right: 12, bottom: 30, left: percentageAxis ? 46 : showValueAxis ? 38 : 16 }
   const chartHeight = height
   const innerW = chartWidth - padding.left - padding.right
   const innerH = chartHeight - padding.top - padding.bottom
+  const bottomEdge = padding.top + innerH
 
   const dates = data.map(({ date }) => Date.parse(date))
   const firstDate = dates[0]
   const dateSpan = dates[dates.length - 1] - firstDate
   const rightEdge = padding.left + innerW
-  const valueTicks = maxVal > 1 ? [minVal, Math.floor(maxVal / 2), maxVal] : [minVal, maxVal]
-  let lastLabelX = padding.left
-  const points = data.map((d, index) => {
-    const x = padding.left + (dateSpan > 0 ? ((dates[index] - firstDate) / dateSpan) * innerW : innerW / 2)
-    const showLabel = index === 0 || index === data.length - 1 || (x - lastLabelX >= 68 && rightEdge - x >= 68)
-    if (showLabel) lastLabelX = x
-    return { x, y: padding.top + innerH - ((d.value - minVal) / range) * innerH, showLabel }
+  const valueTicks = percentageAxis ? [0, 25, 50, 75, 100] : maxVal > 1 ? [minVal, Math.floor(maxVal / 2), maxVal] : [minVal, maxVal]
+  const dateX = (date: number) => padding.left + (dateSpan > 0 ? (date - firstDate) / dateSpan * innerW : innerW / 2)
+  const dayCount = Math.round(dateSpan / DAY_MS)
+  const tickIntervals = Math.min(dayCount, Math.max(1, Math.floor(innerW / 86)))
+  const dateTicks = Array.from({ length: tickIntervals + 1 }, (_, index) => {
+    const offset = tickIntervals === 0 ? 0 : Math.round(dayCount * index / tickIntervals)
+    return firstDate + offset * DAY_MS
   })
+  const points = data.map(({ value }, index) => ({
+    x: dateX(dates[index]),
+    y: value === null ? null : bottomEdge - ((value - minVal) / range) * innerH,
+  }))
 
-  const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
-  const areaPath = `${linePath} L ${points[points.length - 1].x} ${padding.top + innerH} L ${points[0].x} ${padding.top + innerH} Z`
-
-  const pointLabels = data.map((point) => `${point.label} · ${point.value}${suffix}${point.detail ? ` · ${point.detail}` : ''}`)
-  const description = `${title} line chart, ${data.length} recorded ${data.length === 1 ? 'date' : 'dates'}`
+  const segments: Array<Array<{ x: number; y: number }>> = []
+  points.forEach(({ x, y }, index) => {
+    if (y === null) return
+    const prior = points[index - 1]
+    const hasGap = breakOnMissingDays && dates[index] - dates[index - 1] > DAY_MS
+    if (!prior || prior.y === null || hasGap) segments.push([])
+    segments[segments.length - 1].push({ x, y })
+  })
+  const displayValue = ({ value, detail }: LineChartData) => {
+    const formatted = value === null ? 'No assessed shifts' : `${value}${suffix}`
+    return detail ? `${formatted} · ${detail}` : formatted
+  }
+  const description = `${title} line chart, ${values.length} recorded ${values.length === 1 ? 'date' : 'dates'}`
 
   return (
     <>
-      <svg
-        viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-        className="block h-auto w-full"
-        style={{ maxHeight: `${height}px` }}
-        role="img"
-        aria-label={description}
-      >
-        <title>{description}</title>
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={lineColor} stopOpacity={0.2} />
-            <stop offset="100%" stopColor={lineColor} stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        {showValueAxis ? valueTicks.map((value) => {
-          const y = padding.top + innerH - ((value - minVal) / range) * innerH
-          return (
-            <g key={value}>
-              <line x1={padding.left} x2={rightEdge} y1={y} y2={y} stroke="var(--color-border-elevated)" />
-              <text x={padding.left - 8} y={y} textAnchor="end" dominantBaseline="middle" fill="var(--color-text-secondary)" fontSize={15}>
-                {value}
+      <div ref={plotRef}>
+        {values.length > 0 ? (
+          <svg
+            viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+            className="block w-full"
+            style={{ height }}
+            role="img"
+            aria-label={description}
+          >
+            <title>{description}</title>
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={lineColor} stopOpacity={0.14} />
+                <stop offset="100%" stopColor={lineColor} stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            {showValueAxis ? valueTicks.map((value) => {
+              const y = padding.top + innerH - ((value - minVal) / range) * innerH
+              return (
+                <g key={value}>
+                  <line x1={padding.left} x2={rightEdge} y1={y} y2={y} stroke="var(--color-border-elevated)" />
+                  <text x={padding.left - 8} y={y} textAnchor="end" dominantBaseline="middle" fill="var(--color-text-secondary)" fontSize={12}>
+                    {percentageAxis ? `${value}%` : value}
+                  </text>
+                </g>
+              )
+            }) : null}
+            {segments.filter((segment) => segment.length > 1).map((segment) => {
+              const linePath = segment.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
+              const areaPath = `${linePath} L ${segment[segment.length - 1].x} ${bottomEdge} L ${segment[0].x} ${bottomEdge} Z`
+              return (
+                <g key={segment[0].x}>
+                  <path d={areaPath} fill={`url(#${gradientId})`} />
+                  <path d={linePath} fill="none" stroke={lineColor} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                </g>
+              )
+            })}
+            {points.map((point, i) => point.y !== null && (
+              <circle key={data[i].date} cx={point.x} cy={point.y} r={values.length > innerW / 12 ? 2 : 3.5} fill={lineColor} stroke="var(--color-surface)" strokeWidth={1}>
+                <title>{`${data[i].label} · ${displayValue(data[i])}`}</title>
+              </circle>
+            ))}
+            {dateTicks.map((date, index) => (
+              <text
+                key={date}
+                x={dateX(date)}
+                y={chartHeight - 8}
+                textAnchor={tickIntervals === 0 ? 'middle' : index === 0 ? 'start' : index === tickIntervals ? 'end' : 'middle'}
+                fill="var(--color-text-secondary)"
+                fontSize={12}
+              >
+                {toChartDateLabel(new Date(date).toISOString().slice(0, 10))}
               </text>
-            </g>
-          )
-        }) : null}
-        <path d={areaPath} fill={`url(#${gradientId})`} />
-        <path d={linePath} fill="none" stroke={lineColor} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
-        {points.map((p, i) => (
-          <g key={data[i].date}>
-            <circle cx={p.x} cy={p.y} r={4} fill={lineColor} stroke="var(--color-surface)" strokeWidth={2}>
-              <title>{pointLabels[i]}</title>
-            </circle>
-            {p.showLabel ? <text
-              x={p.x}
-              y={chartHeight - 8}
-              textAnchor={data.length === 1 ? 'middle' : i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle'}
-              fill="var(--color-text-secondary)"
-              style={{ fontSize: '16px' }}
-            >
-              {data[i].label}
-            </text> : null}
-          </g>
-        ))}
-        <line
-          x1={padding.left}
-          y1={padding.top + innerH}
-          x2={padding.left + innerW}
-          y2={padding.top + innerH}
-          stroke="var(--color-border-elevated)"
-          strokeWidth={1}
-        />
-      </svg>
+            ))}
+            {!showValueAxis && <line
+              x1={padding.left}
+              y1={padding.top + innerH}
+              x2={padding.left + innerW}
+              y2={padding.top + innerH}
+              stroke="var(--color-border-elevated)"
+              strokeWidth={1}
+            />}
+          </svg>
+        ) : (
+          <p className="py-5 text-sm text-text-secondary">No shifts have been assessed for these dates.</p>
+        )}
+      </div>
       <ChartValues
         title={title}
         label="Date"
         valueLabel="Recorded value"
         rows={data.map((point) => ({
           label: point.date,
-          value: `${point.value}${suffix}${point.detail ? ` · ${point.detail}` : ''}`,
+          value: displayValue(point),
         }))}
       />
     </>
@@ -340,7 +331,7 @@ interface AvailabilityRow {
 
 function AvailabilityComparison({ rows }: { rows: AvailabilityRow[] }) {
   return (
-    <div className="space-y-5">
+    <div className="analytics-resource-rows space-y-5">
       {rows.map((row) => {
         const total = row.available + row.unavailable
 
@@ -474,8 +465,22 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
   const navItems = getSidebarNav(user.role, { homeView })
 
   const awaitingPeriod = analytics !== null && dateRange !== displayedDateRange
-  const canPrint = analytics !== null && !awaitingPeriod
+  const canOutputReport = analytics !== null && lastRefreshAt !== null && !awaitingPeriod
   const displayedAt = lastRefreshAt === null ? null : formatTime(lastRefreshAt)
+
+  const downloadAnalytics = () => {
+    if (!analytics || !displayedDateRange || lastRefreshAt === null || !canOutputReport) return
+    const csv = buildAnalyticsCsv(analytics, Number(displayedDateRange), lastRefreshAt, Boolean(error))
+    const date = toManilaDateInputValue(new Date(lastRefreshAt).toISOString())
+    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `sentinel-analytics-${displayedDateRange}-days-${date}.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 
   return (
     <OperationalShell
@@ -504,7 +509,7 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
                   setLoading(true)
                   setDateRange(event.target.value)
                 }}
-                className="soc-form-control min-h-11 w-0 min-w-0 flex-1 sm:w-44 sm:flex-none"
+                className="soc-form-control min-h-11 w-full sm:w-44"
               >
                 {DATE_RANGE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>{option.label}</option>
@@ -512,13 +517,17 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
               </select>
               <button
                 type="button"
-                disabled={!canPrint}
+                disabled={!canOutputReport}
                 onClick={() => window.print()}
                 className="soc-btn-secondary"
                 aria-label="Print analytics report"
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
                 Print report
+              </button>
+              <button type="button" disabled={!canOutputReport} onClick={downloadAnalytics} className="soc-btn-secondary">
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Export CSV
               </button>
               {analytics && !error && !awaitingPeriod && (
                 <div className="basis-full sm:ml-auto sm:basis-auto">
@@ -554,7 +563,7 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
         </div>
 
         {analytics && displayedDateRange && lastRefreshAt !== null ? (
-          <AnalyticsReport data={analytics} period={displayedDateRange} updatedAt={lastRefreshAt} />
+          <AnalyticsReport data={analytics} period={displayedDateRange} updatedAt={lastRefreshAt} stale={Boolean(error)} />
         ) : loading ? (
           <LoadingSkeleton variant="kpi" />
         ) : !error ? (
@@ -575,7 +584,8 @@ function toChartDateLabel(date: string): string {
   return new Date(`${date}T00:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
-function AnalyticsReport({ data, period, updatedAt }: { data: AnalyticsData; period: string; updatedAt: number }) {
+function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsData; period: string; updatedAt: number; stale: boolean }) {
+  const [attendanceTrendMode, setAttendanceTrendMode] = useState<'rate' | 'count'>('rate')
   const { overview, resource_utilization: resources, mission_stats: missions, attendance_analytics: attendance } = data
   const evaluations = data.evaluation_analytics
   const guardUnavailable = resolveUnavailable(overview.total_guards, resources.guards_available, resources.guards_unavailable)
@@ -615,12 +625,27 @@ function AnalyticsReport({ data, period, updatedAt }: { data: AnalyticsData; per
     { label: 'Authorized early release', count: attendance.authorized_early_releases },
     { label: 'Awaiting review', count: attendance.unresolved_shifts },
   ]
-  const attendanceTrendData: LineChartData[] = data.attendance_trend.map((point) => ({
-    date: point.date,
-    label: toChartDateLabel(point.date),
-    value: point.attended_shifts,
-    detail: `${point.scheduled_shifts} scheduled`,
-  }))
+  const attendanceOutcomeDetails = attendanceOutcomes.some((entry) => entry.count !== undefined) && (
+    <dl className="my-3 grid grid-cols-2 gap-2 text-sm">
+      {attendanceOutcomes.map((entry) => (
+        <div key={entry.label} className="min-w-0 rounded-md bg-surface-elevated px-3 py-2">
+          <dt className="text-text-secondary">{entry.label}</dt>
+          <dd className="font-semibold tabular-nums text-text-primary">{formatOptionalCount(entry.count)}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+  const showAttendanceRate = attendanceTrendMode === 'rate'
+  const attendanceTrendData: LineChartData[] = data.attendance_trend.map((point) => {
+    const assessed = point.attended_shifts + point.no_shows
+    const rate = calculateAttendanceRate(point.attended_shifts, point.no_shows)
+    return {
+      date: point.date,
+      label: toChartDateLabel(point.date),
+      value: showAttendanceRate ? rate : assessed > 0 ? point.attended_shifts : null,
+      detail: `${showAttendanceRate && assessed > 0 ? `${point.attended_shifts} of ${assessed} assessed · ` : ''}${point.scheduled_shifts} scheduled`,
+    }
+  })
   const evaluationDistributionData: BarChartData[] = evaluations?.rating_distribution.map((bucket) => ({
     label: `${bucket.rating} ${bucket.rating === 1 ? 'star' : 'stars'}`,
     value: bucket.count,
@@ -700,7 +725,11 @@ function AnalyticsReport({ data, period, updatedAt }: { data: AnalyticsData; per
       <div className="hidden analytics-print-heading">
         <p className="soc-label">SENTINEL Operational Analytics</p>
         <h2 className="soc-page-title">Analytics Report</h2>
-        <p className="mt-1 text-sm">Period: last {period} days | Report created {new Date(updatedAt).toLocaleString()}</p>
+        <dl className="analytics-print-meta">
+          <div><dt>Period</dt><dd>Last {period} days</dd></div>
+          <div><dt>Data loaded</dt><dd>{new Date(updatedAt).toLocaleString('en-PH', { timeZone: MANILA_TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' })} PHT</dd></div>
+        </dl>
+        {stale && <p className="analytics-print-note">Latest refresh failed. This report uses the last loaded data.</p>}
       </div>
 
       <section aria-labelledby="analytics-operations" className="space-y-3">
@@ -715,12 +744,12 @@ function AnalyticsReport({ data, period, updatedAt }: { data: AnalyticsData; per
           />
         </div>
         <OperationalSummaryBand items={operationalSummary} />
-        <div className="grid gap-3 xl:grid-cols-2">
+        <div className="analytics-report-grid grid gap-3 xl:grid-cols-2">
           <DashboardCard title="Resource Availability">
             <AvailabilityComparison rows={resourceAvailabilityRows} />
           </DashboardCard>
           <DashboardCard title="Resource Utilization">
-            <div className="space-y-4">
+            <div className="analytics-resource-rows space-y-4">
               {resourceBars.map((resource) => {
                 const rate = resource.total > 0 && resource.inUse <= resource.total
                   ? Math.round((resource.inUse / resource.total) * 100)
@@ -752,30 +781,54 @@ function AnalyticsReport({ data, period, updatedAt }: { data: AnalyticsData; per
           <h2 id="analytics-attendance" className="text-lg font-semibold text-text-primary">Guard attendance</h2>
           <p className="text-sm text-text-secondary">Last {period} days</p>
         </div>
-        <div className="grid gap-3 xl:grid-cols-2">
+        <div className="analytics-report-grid grid gap-3 xl:grid-cols-2">
           <DashboardCard title="Guard Attendance Breakdown">
             <p className="text-sm text-text-secondary">
               {assessedAttendanceCount > 0
                 ? `${attendance.attendance_rate.toFixed(1)}% attendance rate across ${assessedAttendanceCount} assessed shifts`
                 : 'No assessed shifts for this period.'}
             </p>
-            <SimpleBarChart title="Guard Attendance Breakdown" data={attendanceBreakdownData} height={220} barColor="var(--color-success-text)" />
-            {attendanceOutcomes.some((entry) => entry.count !== undefined) && (
-              <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-                {attendanceOutcomes.map((entry) => (
-                  <div key={entry.label} className="min-w-0 rounded-md bg-surface-elevated px-3 py-2">
-                    <dt className="text-text-secondary">{entry.label}</dt>
-                    <dd className="font-semibold tabular-nums text-text-primary">{formatOptionalCount(entry.count)}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            <div className="print:hidden">
+              <SimpleBarChart
+                title="Guard Attendance Breakdown"
+                data={attendanceBreakdownData}
+                height={220}
+                barColor="var(--color-success-text)"
+                dataDetails={attendanceOutcomeDetails}
+              />
+            </div>
+            <dl className="analytics-print-counts hidden print:grid">
+              {[...attendanceBreakdownData.map(({ label, value }) => ({ label, count: value })), ...attendanceOutcomes].map(({ label, count }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{formatOptionalCount(count)}</dd>
+                </div>
+              ))}
+            </dl>
           </DashboardCard>
-          <DashboardCard title="Guard Attendance Trend">
+          <DashboardCard title="Guard Attendance Trend" className="self-start">
             {attendanceTrendData.length > 0 ? (
               <>
-                <p className="text-sm text-text-secondary">Attended shifts per day</p>
-                <SimpleLineChart title="Guard Attendance Trend" data={attendanceTrendData} height={220} suffix=" attended" showValueAxis />
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-text-secondary">
+                    {showAttendanceRate ? 'Daily share of assessed shifts attended' : 'Attended shifts per day'}
+                  </p>
+                  <div role="group" aria-label="Attendance trend measure" className="analytics-print-control inline-flex gap-1 rounded-md border border-border bg-surface p-1">
+                    <button type="button" className={`min-h-11 rounded px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-focus ${showAttendanceRate ? 'bg-surface-hover text-text-primary' : 'text-text-secondary hover:bg-surface-hover'}`} aria-pressed={showAttendanceRate} onClick={() => setAttendanceTrendMode('rate')}>Rate</button>
+                    <button type="button" className={`min-h-11 rounded px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-focus ${!showAttendanceRate ? 'bg-surface-hover text-text-primary' : 'text-text-secondary hover:bg-surface-hover'}`} aria-pressed={!showAttendanceRate} onClick={() => setAttendanceTrendMode('count')}>Shift count</button>
+                  </div>
+                </div>
+                <p className="text-xs text-text-secondary">Gaps mark dates without assessed shifts.</p>
+                <SimpleLineChart
+                  title="Guard Attendance Trend"
+                  data={attendanceTrendData}
+                  height={236}
+                  maxValue={showAttendanceRate ? 100 : undefined}
+                  suffix={showAttendanceRate ? '%' : ' attended'}
+                  percentageAxis={showAttendanceRate}
+                  showValueAxis
+                  breakOnMissingDays
+                />
               </>
             ) : <p className="py-4 text-sm text-text-secondary">No attendance records for this period.</p>}
           </DashboardCard>
@@ -788,7 +841,7 @@ function AnalyticsReport({ data, period, updatedAt }: { data: AnalyticsData; per
           <p className="text-sm text-text-secondary">Last {period} days</p>
         </div>
         {evaluations && <OperationalSummaryBand items={evaluationSummary} />}
-        <div className="grid gap-3 xl:grid-cols-2">
+        <div className="analytics-report-grid grid gap-3 xl:grid-cols-2">
           <DashboardCard title="Guard Evaluation Trend">
             {evaluationTrendData.length > 0 ? (
               <>

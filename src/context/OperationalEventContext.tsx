@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState } from 'react'
 
 export interface OperationalEvent {
   id: string
-  type: 'incident' | 'alert' | 'guard' | 'vehicle'
+  type: 'incident' | 'alert' | 'guard'
   title: string
   detail?: string
 }

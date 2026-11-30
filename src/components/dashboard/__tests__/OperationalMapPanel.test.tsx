@@ -49,7 +49,6 @@ jest.mock('../../../hooks/useOperationalMapData', () => ({
 jest.mock('../../../utils/trackingPolicy', () => ({
   getTrackingAccuracyMode: () => 'balanced',
   getPersonRecencyMinutes: () => 5,
-  getVehicleRecencyMinutes: () => 5,
 }))
 
 jest.mock('../mapTileUrls', () => ({
@@ -92,24 +91,6 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
           scheduleEndTime: '20:00',
           recordedAt: new Date().toISOString(),
         },
-        {
-          id: 'vehicle-point',
-          entityType: 'vehicle',
-          entityId: 'vehicle-8',
-          label: 'Unit V-8',
-          latitude: 7.45,
-          longitude: 125.81,
-          accuracyMeters: 12,
-          movementStatus: 'moving',
-          heartbeatStatus: 'active',
-          scheduleClientSite: 'North Post',
-          scheduleStartTime: '06:00',
-          scheduleEndTime: '18:00',
-          speedKph: 18.5,
-          ageSeconds: 54_522,
-          source: 'vehicle-telemetry',
-          recordedAt: new Date().toISOString(),
-        },
       ],
       geofenceAlerts: [
         { id: 'alert-1', guardId: 'guard-1', eventType: 'exit', siteId: 'site-1', siteName: 'Central Post', createdAt: new Date().toISOString() },
@@ -132,13 +113,14 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
 
   it('keeps real layer counts visible when operators hide a layer', async () => {
     const user = userEvent.setup()
-    render(<OperationalMapPanel recentVehicleReports={1} recentGuardReports={1} />)
+    render(<OperationalMapPanel />)
 
-    expect(screen.getByRole('region', { name: 'Live operations map with guard, vehicle, and client site markers' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Live operations map with guard and client site markers' })).toBeInTheDocument()
 
     const guardsLayer = screen.getByRole('button', { name: 'Guards (1) layer visible' })
     expect(guardsLayer).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Vehicles (1) layer visible' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /vehicle.*layer/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Map controls' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sites (2) layer visible' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Alerts (1) layer visible' })).toBeInTheDocument()
 
@@ -157,28 +139,28 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
       fetchGuardPath: jest.fn().mockResolvedValue([]), fetchActiveGuards: jest.fn(() => new Promise(() => undefined)), isElevatedUser: false, hasTrackingAccess: false,
     } as unknown as ReturnType<typeof useOperationalMapData>)
 
-    render(<OperationalMapPanel recentVehicleReports={0} recentGuardReports={0} />)
+    render(<OperationalMapPanel />)
 
     expect(screen.getByLabelText('Operational map')).toHaveTextContent('Coverage unavailable')
   })
 
   it('opens a truthful asset drawer and reveals schedule and activity details', async () => {
     const user = userEvent.setup()
-    render(<OperationalMapPanel recentVehicleReports={1} recentGuardReports={1} />)
+    render(<OperationalMapPanel />)
 
-    await user.click(screen.getByRole('button', { name: /Armored Vehicle Unit V-8/i }))
+    await user.click(screen.getByRole('button', { name: /Guard Reysan Cabanag/i }))
 
-    expect(screen.getByRole('heading', { name: 'Vehicle: Unit V-8' })).toBeInTheDocument()
-    const inspector = screen.getByRole('complementary', { name: 'Vehicle: Unit V-8' })
-    expect(within(inspector).getByText(/15h 8m ago/)).toBeInTheDocument()
-    expect(within(inspector).getByText('North Post')).toBeInTheDocument()
-    expect(within(inspector).getByText('±12 m')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Guard: Reysan Cabanag' })).toBeInTheDocument()
+    const inspector = screen.getByRole('complementary', { name: 'Guard: Reysan Cabanag' })
+    expect(within(inspector).getByText(/Live/)).toBeInTheDocument()
+    expect(within(inspector).getByText('Central Post')).toBeInTheDocument()
+    expect(within(inspector).getByText('±8 m')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'View Schedule' }))
-    expect(screen.getByRole('region', { name: 'Asset schedule details' })).toHaveTextContent('06:00 – 18:00')
+    expect(screen.getByRole('region', { name: 'Asset schedule details' })).toHaveTextContent('08:00 – 20:00')
 
     await user.click(screen.getByRole('button', { name: 'Inspect Activity' }))
-    expect(screen.getByRole('region', { name: 'Asset activity details' })).toHaveTextContent('18.5 km/h')
+    expect(screen.getByRole('region', { name: 'Asset activity details' })).toHaveTextContent('Speed: Not reported')
   })
 
   it('places degraded-data recovery before the map controls so it cannot cover them', () => {
@@ -201,7 +183,7 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
       hasTrackingAccess: true,
     } as unknown as ReturnType<typeof useOperationalMapData>)
 
-    render(<OperationalMapPanel recentVehicleReports={0} recentGuardReports={0} />)
+    render(<OperationalMapPanel />)
 
     const notice = screen.getByRole('status')
     const controls = screen.getByLabelText('Map layer visibility')

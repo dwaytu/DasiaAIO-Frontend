@@ -1,4 +1,4 @@
-import { startTransition, useState, useEffect, useMemo, useCallback, FC, Suspense, lazy } from 'react'
+import { startTransition, useState, useEffect, useMemo, useCallback, useRef, FC, Suspense, lazy } from 'react'
 import { Link, useNavigate } from 'react-router'
 import EditUserModal from '../EditUserModal'
 import EditScheduleModal from '../EditScheduleModal'
@@ -31,17 +31,10 @@ import { shiftStatusLabel, shiftStatusTone } from '../../utils/shiftRelief'
 import { fetchOpsShifts, type OpsShift } from '../../hooks/useOpsShifts'
 import { can } from '../../utils/permissions'
 import { isTripInProgress, saveTripStatus } from '../../utils/tripManagement'
-import {
-  getPersonRecencyMinutes,
-  getTrackingAccuracyMode,
-  getVehicleRecencyMinutes,
-  TrackingAccuracyMode,
-} from '../../utils/trackingPolicy'
 import { logError } from '../../utils/logger'
 import { SupervisorInboxPanel } from '../inbox/SupervisorInboxPanel'
 import { AdminInboxPanel } from '../inbox/AdminInboxPanel'
 import { SuperadminInboxPanel } from '../inbox/SuperadminInboxPanel'
-import { useOperationalMapData } from '../../hooks/useOperationalMapData'
 import CreateGuardAccountModal from './CreateGuardAccountModal'
 import GuardPasswordModal from './GuardPasswordModal'
 import { manilaScheduleToUtc, MANILA_TIME_ZONE, toManilaDateInputValue } from '../../utils/scheduleDateTime'
@@ -69,6 +62,7 @@ interface MissionListEntry {
 
 
 const SCHEDULE_PAGE_SIZE = 10
+const MISSION_HISTORY_PAGE_SIZE = 10
 const scheduleDetailTime = new Intl.DateTimeFormat('en-PH', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: MANILA_TIME_ZONE,
 })
@@ -256,59 +250,12 @@ interface SuperadminDashboardProps {
   activeView?: string
 }
 
-interface SuperadminOperationsMapSectionProps {
-  trackingAccuracyMode: TrackingAccuracyMode
-}
-
-const SuperadminOperationsMapSection: FC<SuperadminOperationsMapSectionProps> = ({ trackingAccuracyMode }) => {
-  const { trackingPoints, hasTrackingAccess } = useOperationalMapData()
-
-  const mapCounts = useMemo(() => {
-    if (!hasTrackingAccess || trackingPoints.length === 0) {
-      return { recentVehicleReports: 0, recentGuardReports: 0 }
-    }
-
-    const personRecencyMinutes = getPersonRecencyMinutes(trackingAccuracyMode)
-    const vehicleRecencyMinutes = getVehicleRecencyMinutes(trackingAccuracyMode)
-    const now = Date.now()
-    const recentGuardReportIds = new Set<string>()
-    const recentVehicleReportIds = new Set<string>()
-
-    for (const point of trackingPoints) {
-      const recordedAt = new Date(point.recordedAt).getTime()
-      if (Number.isNaN(recordedAt)) continue
-
-      const pointAgeMinutes = (now - recordedAt) / 60000
-      const pointKey = point.entityId || point.userId || point.id
-      if (!pointKey) continue
-
-      if (point.entityType.toLowerCase() === 'vehicle') {
-        const movementStatus = point.movementStatus?.trim().toLowerCase()
-        if (pointAgeMinutes <= vehicleRecencyMinutes && movementStatus !== 'offline') {
-          recentVehicleReportIds.add(pointKey)
-        }
-        continue
-      }
-
-      if (pointAgeMinutes <= personRecencyMinutes) {
-        recentGuardReportIds.add(pointKey)
-      }
-    }
-
-    return {
-      recentVehicleReports: recentVehicleReportIds.size,
-      recentGuardReports: recentGuardReportIds.size,
-    }
-  }, [hasTrackingAccess, trackingAccuracyMode, trackingPoints])
-
+const SuperadminOperationsMapSection: FC = () => {
   return (
     <div className="w-full min-w-0 space-y-4 animate-fade-in">
       <ErrorBoundary sectionLabel="Operations Map" inline>
         <OperationalEventProvider>
-          <OperationalMapPanel
-            recentVehicleReports={mapCounts.recentVehicleReports}
-            recentGuardReports={mapCounts.recentGuardReports}
-          />
+          <OperationalMapPanel />
         </OperationalEventProvider>
       </ErrorBoundary>
       <ErrorBoundary sectionLabel="Post checks" inline>
@@ -351,9 +298,15 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const [shiftsLoading, setShiftsLoading] = useState<boolean>(false)
   const [scheduleLoadError, setScheduleLoadError] = useState('')
   const [missions, setMissions] = useState<MissionListEntry[]>([])
+  const [missionPage, setMissionPage] = useState(1)
+  const missionPageCount = Math.max(1, Math.ceil(missions.length / MISSION_HISTORY_PAGE_SIZE))
+  const missionPageStart = (missionPage - 1) * MISSION_HISTORY_PAGE_SIZE
+  const visibleMissions = missions.slice(missionPageStart, missionPageStart + MISSION_HISTORY_PAGE_SIZE)
   const [missionsLoading, setMissionsLoading] = useState<boolean>(false)
   const [missionLoadError, setMissionLoadError] = useState('')
   const [showMissionForm, setShowMissionForm] = useState(false)
+  const [missionSubmitting, setMissionSubmitting] = useState(false)
+  const missionNameRef = useRef<HTMLInputElement>(null)
   const [missionStatusBusy, setMissionStatusBusy] = useState(false)
   const [missionStatusError, setMissionStatusError] = useState('')
   const [assignmentResourcesError, setAssignmentResourcesError] = useState('')
@@ -377,7 +330,6 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [quickUserFilter, setQuickUserFilter] = useState<'all' | 'active' | 'pending' | 'supervisor' | 'guard'>('all')
-  const [trackingAccuracyMode] = useState<TrackingAccuracyMode>(getTrackingAccuracyMode())
   const [userPage, setUserPage] = useState(1)
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([])
   const [bulkProcessing, setBulkProcessing] = useState<boolean>(false)
@@ -566,6 +518,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       const records = Array.isArray(data) ? data : data?.missions
       if (!Array.isArray(records)) throw new Error('The mission list returned an incomplete response.')
       setMissions(records)
+      setMissionPage((page) => Math.min(page, Math.max(1, Math.ceil(records.length / MISSION_HISTORY_PAGE_SIZE))))
       setMissionLoadError('')
       return true
     } catch {
@@ -709,6 +662,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
 
   const handleMissionSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (missionSubmitting) return
     setError('')
     const errors: MissionFieldErrors = {}
     if (!missionFormData.mission_name) errors['mission-name'] = 'Enter a mission name.'
@@ -731,7 +685,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     if (Object.keys(errors).length > 0) return
 
     try {
-      setMissionsLoading(true)
+      setMissionSubmitting(true)
       const data = await fetchJsonOrThrow<any>(`${API_BASE_URL}/api/missions/assign`, {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -766,6 +720,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       setSelectedGuards([''])
       setSelectedFirearms('')
       setSelectedVehicles('')
+      setShowMissionForm(false)
 
       // Refresh missions list
       await Promise.all([fetchMissions(), fetchAssignmentResources(true)])
@@ -779,7 +734,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
         addNotification('error', 'Mission Assignment Failed', message)
       }
     } finally {
-      setMissionsLoading(false)
+      setMissionSubmitting(false)
     }
   }
 
@@ -1819,14 +1774,20 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
         ) : activeSection === 'missions' ? (
           <div className="flex-1 overflow-y-auto w-full animate-fade-in">
             <div className="mb-3 flex justify-end">
-              <button type="button" className={showMissionForm ? 'soc-btn-secondary' : 'soc-btn-primary'} aria-expanded={showMissionForm} aria-controls="mission-assignment" onClick={() => setShowMissionForm((visible) => !visible)}>
-                {showMissionForm ? 'Hide assignment form' : 'New mission'}
+              <button type="button" className="soc-btn-primary" aria-haspopup="dialog" onClick={() => { setError(''); setShowMissionForm(true) }}>
+                New mission
               </button>
             </div>
-            <section id="mission-assignment" hidden={!showMissionForm} aria-labelledby="mission-assignment-heading" className="command-panel soc-panel-pad mb-4 scroll-mt-4">
-              <h2 id="mission-assignment-heading" className="soc-section-title mb-3">Assign New Mission</h2>
+            <SentinelModal
+              open={showMissionForm}
+              onClose={() => setShowMissionForm(false)}
+              title="Assign New Mission"
+              size="lg"
+              closeDisabled={missionSubmitting}
+              initialFocusRef={missionNameRef}
+            >
               {error && (
-                <div className="mb-4 p-3 bg-danger-bg border border-danger-border text-danger-text rounded text-sm">
+                <div role="alert" className="mb-4 p-3 bg-danger-bg border border-danger-border text-danger-text rounded text-sm">
                   {error}
                 </div>
               )}
@@ -1835,26 +1796,6 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   <p>{assignmentResourcesError}</p>
                   <button type="button" className="soc-btn soc-btn-neutral mt-2" onClick={() => void fetchAssignmentResources(true)}>
                     Retry assignment resources
-                  </button>
-                </div>
-              )}
-              {missionResponse && (
-                <div className="mb-4 p-4 bg-success-bg border border-success-border rounded">
-                  <h3 className="font-bold text-success-text mb-2">Mission Assigned Successfully!</h3>
-                  <p className="text-sm text-text-primary mb-2">Mission ID: {missionResponse.mission_id}</p>
-                  <div className="text-sm text-text-primary">
-                    <p className="font-semibold">Allocated Resources:</p>
-                    <ul className="ml-4 mt-1">
-                      <li>Guards: {missionResponse.allocated_resources?.guards?.length || 0}</li>
-                      <li>Firearms: {missionResponse.allocated_resources?.firearms?.length || 0}</li>
-                      <li>Vehicles: {missionResponse.allocated_resources?.vehicles?.length || 0}</li>
-                    </ul>
-                  </div>
-                  <button 
-                    onClick={() => setMissionResponse(null)}
-                    className="mt-2 text-sm text-success-text underline"
-                  >
-                    Dismiss
                   </button>
                 </div>
               )}
@@ -1879,6 +1820,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   <label className="soc-form-label" htmlFor="mission-name">Mission Name</label>
                   <input
                     id="mission-name"
+                    ref={missionNameRef}
                     {...missionControlA11y('mission-name')}
                     type="text"
                     required
@@ -2034,20 +1976,40 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 <div className="md:col-span-2">
                   <button
                     type="submit"
-                    disabled={missionsLoading || missionStatusBusy || Boolean(assignmentResourcesError)}
+                    disabled={missionSubmitting || missionsLoading || missionStatusBusy || Boolean(assignmentResourcesError)}
                     className="soc-btn-primary w-full min-h-12 sm:w-auto"
                   >
                     <Target size={18} aria-hidden="true" />
-                    {missionsLoading ? 'Assigning Mission...' : 'Assign Mission'}
+                    {missionSubmitting ? 'Assigning Mission...' : 'Assign Mission'}
                   </button>
                 </div>
               </form>
-            </section>
+            </SentinelModal>
 
             <section id="mission-history" tabIndex={-1} aria-labelledby="mission-history-heading" className="command-panel soc-panel-pad scroll-mt-4">
               <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                 <h2 id="mission-history-heading" className="soc-section-title">Mission History</h2>
               </div>
+              {missionResponse && (
+                <div role="status" className="mb-4 p-4 bg-success-bg border border-success-border rounded">
+                  <h3 className="font-bold text-success-text mb-2">Mission Assigned Successfully!</h3>
+                  <p className="text-sm text-text-primary mb-2">Mission ID: {missionResponse.mission_id}</p>
+                  <div className="text-sm text-text-primary">
+                    <p className="font-semibold">Allocated Resources:</p>
+                    <ul className="ml-4 mt-1">
+                      <li>Guards: {missionResponse.allocated_resources?.guards?.length || 0}</li>
+                      <li>Firearms: {missionResponse.allocated_resources?.firearms?.length || 0}</li>
+                      <li>Vehicles: {missionResponse.allocated_resources?.vehicles?.length || 0}</li>
+                    </ul>
+                  </div>
+                  <button type="button"
+                    onClick={() => setMissionResponse(null)}
+                    className="mt-2 text-sm text-success-text underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
               {missionStatusError && (
                 <div role="alert" className="mb-4 rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">
                   <p>{missionStatusError}</p>
@@ -2067,7 +2029,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
               ) : missions.length > 0 ? (
                 <>
                   <ul className="space-y-2 lg:hidden">
-                    {missions.map((mission) => (
+                    {visibleMissions.map((mission) => (
                       <li key={mission.id} className="space-y-2 rounded-lg border border-border p-3">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <p className="font-semibold text-text-primary">{formatVehicleIdentifier(mission.vehicle_fleet_number, mission.vehicle_plate_number) || 'Vehicle not recorded'}</p>
@@ -2091,7 +2053,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                         </tr>
                       </thead>
                       <tbody>
-                        {missions.map((mission) => (
+                        {visibleMissions.map((mission) => (
                           <tr key={mission.id} className="border-b border-border-subtle text-sm text-text-primary hover:bg-surface-hover">
                             <td className="px-3 py-3 tabular-nums">{formatMissionTimeRange(mission.start_time, mission.end_time)}</td>
                             <td className="px-3 py-3">{formatVehicleIdentifier(mission.vehicle_fleet_number, mission.vehicle_plate_number) || 'Not recorded'}</td>
@@ -2106,6 +2068,16 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 </>
               ) : (
                 !missionLoadError && <EmptyState icon={Target} title="No missions found" subtitle="Missions will appear here once assigned" />
+              )}
+              {missionPageCount > 1 && (
+                <nav aria-label="Mission history pages" className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border py-3 text-sm text-text-secondary">
+                  <span role="status">Showing {missionPageStart + 1}–{missionPageStart + visibleMissions.length} of {missions.length} missions</span>
+                  <div className="flex items-center gap-2">
+                    <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={missionPage === 1} onClick={() => setMissionPage((page) => Math.max(1, page - 1))}>Previous</button>
+                    <span>Page {missionPage} of {missionPageCount}</span>
+                    <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={missionPage === missionPageCount} onClick={() => setMissionPage((page) => Math.min(missionPageCount, page + 1))}>Next</button>
+                  </div>
+                </nav>
               )}
             </section>
           </div>
@@ -2146,7 +2118,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
             isSupervisorViewer={isSupervisorViewer}
           />
         ) : activeSection === 'operations-map' ? (
-          <SuperadminOperationsMapSection trackingAccuracyMode={trackingAccuracyMode} />
+          <SuperadminOperationsMapSection />
         ) : null}
 
         <RejectApprovalDialog

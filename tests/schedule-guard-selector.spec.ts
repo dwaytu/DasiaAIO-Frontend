@@ -66,6 +66,7 @@ test('scheduler searches guards and client sites while preserving the schedule p
   await page.getByRole('button', { name: 'Add Schedule' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Add New Schedule' })
+  await expect(dialog.locator('..')).toHaveCSS('backdrop-filter', 'blur(7px)')
   const guardSearch = dialog.getByRole('combobox', { name: 'Select Guard' })
   await guardSearch.click()
   const guardResults = dialog.getByRole('listbox', { name: 'Select Guard results' })

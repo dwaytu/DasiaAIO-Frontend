@@ -269,7 +269,13 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
 
   const applySnapshot = useCallback((data: MapDataResponse) => {
     setClientSites(Array.isArray(data.clientSites) ? data.clientSites : [])
-    setTrackingPoints(Array.isArray(data.trackingPoints) ? withoutSampleCheckpoints(data.trackingPoints) : [])
+    const personPoints = Array.isArray(data.trackingPoints)
+      ? data.trackingPoints.filter((point) => {
+          const entityType = point.entityType?.trim().toLowerCase()
+          return entityType === 'guard' || entityType === 'user'
+        })
+      : []
+    setTrackingPoints(withoutSampleCheckpoints(personPoints))
     setGeofenceAlerts(Array.isArray(data.geofenceAlerts) ? data.geofenceAlerts : [])
     setLastUpdated(new Date().toLocaleTimeString())
   }, [])

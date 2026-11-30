@@ -1,4 +1,5 @@
 import { FC, ReactNode, useId, useState } from 'react'
+import DisclosureArrow from '../shared/DisclosureArrow'
 
 interface SectionPanelProps {
   title: string
@@ -30,13 +31,13 @@ const SectionPanel: FC<SectionPanelProps> = ({ title, subtitle, actions, childre
           {collapsible && (
             <button
               type="button"
-              className="min-h-11 rounded-md border border-border-subtle bg-surface px-3 py-2 text-xs font-semibold uppercase tracking-wide text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               onClick={() => setCollapsed((prev) => !prev)}
               aria-expanded={!collapsed}
               aria-controls={contentId}
               aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
             >
-              {collapsed ? 'Expand' : 'Collapse'}
+              <DisclosureArrow expanded={!collapsed} />
             </button>
           )}
         </div>}

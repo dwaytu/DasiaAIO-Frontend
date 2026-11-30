@@ -1,24 +1,19 @@
 import { FC, FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
-import { Activity, CalendarClock, Car, ChevronDown, ChevronLeft, ChevronRight, MapPin, Pencil, Shield, Trash2, X } from 'lucide-react'
+import { Activity, CalendarClock, ChevronLeft, ChevronRight, MapPin, Pencil, Shield, Trash2, X } from 'lucide-react'
 import { Circle, CircleMarker, MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { type ActiveGuard, type ClientSiteInput, type ClientSiteSetupInput, type GeofenceZoneInput, type GuardMovementTrail, type MapTrackingPoint, useOperationalMapData } from '../../hooks/useOperationalMapData'
-import { getPersonRecencyMinutes, getTrackingAccuracyMode, getVehicleRecencyMinutes } from '../../utils/trackingPolicy'
+import { getPersonRecencyMinutes, getTrackingAccuracyMode } from '../../utils/trackingPolicy'
 import { useTheme } from '../../context/ThemeProvider'
 import { useOperationalEvent } from '../../context/OperationalEventContext'
 import { getOperationalMapTileUrl } from './mapTileUrls'
 import ConfirmationDialog from '../shared/ConfirmationDialog'
+import DisclosureArrow from '../shared/DisclosureArrow'
 import {
-  hasCurrentUserTrackingPosition,
   isCurrentUserTrackingPoint,
   type MapPickMode,
 } from './operationalMapTruthfulness'
-
-interface OperationalMapPanelProps {
-  recentVehicleReports: number
-  recentGuardReports: number
-}
 
 interface SelectedGuardEventMatch {
   guardId?: string
@@ -34,7 +29,6 @@ type ScheduleState = 'scheduled' | 'unscheduled'
 
 type LayerVisibility = {
   guards: boolean
-  vehicles: boolean
   clientSites: boolean
   alerts: boolean
 }
@@ -50,21 +44,19 @@ type TelemetryEntry = {
 type AssetInspectorView = 'summary' | 'schedule' | 'activity'
 
 function assetName(entry: TelemetryEntry) {
-  return entry.point.label || entry.guardMetadata?.guardName || 'Field unit'
+  return entry.point.label || entry.guardMetadata?.guardName || 'Guard'
 }
 
-const eventTypeBadgeClass: Record<'incident' | 'alert' | 'guard' | 'vehicle', string> = {
+const eventTypeBadgeClass: Record<'incident' | 'alert' | 'guard', string> = {
   incident: 'border-danger-border bg-danger-bg text-danger-text',
   alert: 'border-warning-border bg-warning-bg text-warning-text',
   guard: 'border-info-border bg-info-bg text-info-text',
-  vehicle: 'border-warning-border bg-warning-bg text-warning-text',
 }
 
-const eventTypeLabel: Record<'incident' | 'alert' | 'guard' | 'vehicle', string> = {
+const eventTypeLabel: Record<'incident' | 'alert' | 'guard', string> = {
   incident: 'Incident',
   alert: 'Alert',
   guard: 'Guard',
-  vehicle: 'Vehicle',
 }
 
 const normalizeEventToken = (value?: string): string => value?.trim().toLowerCase() ?? ''
@@ -129,9 +121,9 @@ interface MapViewportSyncProps {
 
 const MapViewportSync: FC<MapViewportSyncProps> = ({ center }) => {
   const map = useMap()
+  const [lat, lng] = center
 
   useEffect(() => {
-    const [lat, lng] = center
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
 
     const currentCenter = map.getCenter()
@@ -139,8 +131,8 @@ const MapViewportSync: FC<MapViewportSyncProps> = ({ center }) => {
     if (!centerChanged) return
 
     map.stop()
-    map.setView(center, Math.max(map.getZoom(), 13), { animate: false })
-  }, [center, map])
+    map.setView([lat, lng], Math.max(map.getZoom(), 13), { animate: false })
+  }, [lat, lng, map])
 
   return null
 }
@@ -197,51 +189,6 @@ const MapResizeObserver: FC = () => {
   return null
 }
 
-interface MapViewCommandControllerProps {
-  commandId: number
-  commandType: 'fit-all' | 'center-tagum' | 'center-user'
-  bounds: [number, number][]
-  currentUserPosition: [number, number] | null
-}
-
-const MapViewCommandController: FC<MapViewCommandControllerProps> = ({
-  commandId,
-  commandType,
-  bounds,
-  currentUserPosition,
-}) => {
-  const map = useMap()
-
-  useEffect(() => {
-    if (commandId === 0) return
-
-    if (commandType === 'center-tagum') {
-      map.stop()
-      map.setView(TAGUM_CENTER, Math.max(map.getZoom(), 12), { animate: true })
-      return
-    }
-
-    if (commandType === 'center-user') {
-      if (!hasCurrentUserTrackingPosition(currentUserPosition)) {
-        return
-      }
-
-      map.stop()
-      map.setView(currentUserPosition, Math.max(map.getZoom(), 13), { animate: true })
-      return
-    }
-
-    const safeBounds = bounds.length > 0 ? bounds : [TAGUM_CENTER]
-    map.stop()
-    map.fitBounds(L.latLngBounds(safeBounds), {
-      animate: true,
-      maxZoom: 15,
-      padding: [36, 36],
-    })
-  }, [bounds, commandId, commandType, currentUserPosition, map])
-
-  return null
-}
 
 const currentUserPin = L.divIcon({
   className: 'current-user-pin',
@@ -276,9 +223,8 @@ function resolvePointAgeSeconds(point: Pick<MapTrackingPoint, 'ageSeconds' | 're
 }
 
 function normalizeHeartbeatState(
-  point: Pick<MapTrackingPoint, 'heartbeatStatus' | 'entityType' | 'recordedAt' | 'ageSeconds'>,
+  point: Pick<MapTrackingPoint, 'heartbeatStatus' | 'recordedAt' | 'ageSeconds'>,
   personRecencyMinutes: number,
-  vehicleRecencyMinutes: number,
 ): HeartbeatState {
   const status = point.heartbeatStatus?.trim().toLowerCase()
   if (status === 'active') return 'active'
@@ -286,11 +232,8 @@ function normalizeHeartbeatState(
   if (status === 'offline') return 'offline'
 
   const ageMinutes = resolvePointAgeSeconds(point) / 60
-  const recency = point.entityType === 'vehicle' ? vehicleRecencyMinutes : personRecencyMinutes
-
-  if (ageMinutes <= recency) return 'active'
-  if (point.entityType === 'vehicle') return 'offline'
-  if (ageMinutes <= Math.max(recency * 2, personRecencyMinutes * 2)) return 'stale'
+  if (ageMinutes <= personRecencyMinutes) return 'active'
+  if (ageMinutes <= personRecencyMinutes * 2) return 'stale'
   return 'offline'
 }
 
@@ -300,11 +243,7 @@ function normalizeScheduleState(rawStatus?: string): ScheduleState {
   return 'scheduled'
 }
 
-function movementTone(entityType: string, heartbeatState: HeartbeatState) {
-  if (entityType === 'vehicle') {
-    return { color: '#2563eb', fillColor: '#2563eb', ring: 'status-light-info' }
-  }
-
+function movementTone(heartbeatState: HeartbeatState) {
   if (heartbeatState === 'active') {
     return { color: '#16a34a', fillColor: '#16a34a', ring: 'status-light-success' }
   }
@@ -316,7 +255,7 @@ function movementTone(entityType: string, heartbeatState: HeartbeatState) {
   return { color: '#dc2626', fillColor: '#dc2626', ring: 'status-light-danger' }
 }
 
-const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReports, recentGuardReports }) => {
+const OperationalMapPanel: FC = () => {
   const { theme } = useTheme()
   const { selectedEvent, clearSelection } = useOperationalEvent()
   const {
@@ -357,13 +296,8 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
   const [followSelectedGuard, setFollowSelectedGuard] = useState<boolean>(true)
   const [layerVisibility, setLayerVisibility] = useState<LayerVisibility>({
     guards: true,
-    vehicles: true,
     clientSites: true,
     alerts: true,
-  })
-  const [mapViewCommand, setMapViewCommand] = useState<{ id: number; type: 'fit-all' | 'center-tagum' | 'center-user' }>({
-    id: 0,
-    type: 'fit-all',
   })
   const [saving, setSaving] = useState<boolean>(false)
   const [formError, setFormError] = useState<string>('')
@@ -378,7 +312,6 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
   const selectedEventPanelRef = useRef<HTMLElement | null>(null)
   const assetInspectorRef = useRef<HTMLElement | null>(null)
   const siteManagerRef = useRef<HTMLDetailsElement | null>(null)
-  const siteSettingsSummaryRef = useRef<HTMLElement | null>(null)
   const siteNameInputRef = useRef<HTMLInputElement | null>(null)
   const mapRegionRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -386,7 +319,6 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
   const assetInspectionOriginRef = useRef<HTMLElement | null>(null)
   const trackingMode = getTrackingAccuracyMode()
   const personRecencyMinutes = getPersonRecencyMinutes(trackingMode)
-  const vehicleRecencyMinutes = getVehicleRecencyMinutes(trackingMode)
 
   const currentUserId = useMemo(() => {
     try {
@@ -438,16 +370,27 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
     return metadata
   }, [activeGuardsIntel])
 
-  const pointTelemetry = useMemo<TelemetryEntry[]>(() => {
-    return trackingPoints.map((point) => {
+  const personPoints = useMemo(() => {
+    const reportedIds = new Set(trackingPoints.map((point) => normalizeEventToken(point.entityId)))
+    const points = [...trackingPoints]
+    // Older snapshots may present a driver as a vehicle. Use the guard feed for those missing guards.
+    for (const guard of activeGuardsIntel) {
+      const guardId = normalizeEventToken(guard.guardId)
+      if (!guardId || reportedIds.has(guardId)) continue
+      points.push({ ...guard, entityId: guard.guardId, entityType: 'guard', label: guard.guardName || guard.label })
+      reportedIds.add(guardId)
+    }
+    return points
+  }, [activeGuardsIntel, trackingPoints])
+
+  const guardTelemetry = useMemo<TelemetryEntry[]>(() => {
+    return personPoints.map((point) => {
       const guardMetadata =
         guardMetadataById.get(point.entityId.trim().toLowerCase()) ||
         (point.userId ? guardMetadataById.get(point.userId.trim().toLowerCase()) : undefined)
 
-      const heartbeatState = normalizeHeartbeatState(point, personRecencyMinutes, vehicleRecencyMinutes)
-      const scheduleState = point.entityType === 'vehicle'
-        ? 'scheduled'
-        : normalizeScheduleState(point.scheduleStatus || guardMetadata?.scheduleStatus)
+      const heartbeatState = normalizeHeartbeatState(point, personRecencyMinutes)
+      const scheduleState = normalizeScheduleState(point.scheduleStatus || guardMetadata?.scheduleStatus)
 
       return {
         point,
@@ -457,48 +400,31 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
         guardMetadata,
       }
     })
-  }, [guardMetadataById, personRecencyMinutes, trackingPoints, vehicleRecencyMinutes])
+  }, [guardMetadataById, personRecencyMinutes, personPoints])
 
-  const guardTelemetry = useMemo(
-    () => pointTelemetry.filter((entry) => entry.point.entityType !== 'vehicle'),
-    [pointTelemetry],
-  )
+  const visibleTelemetry = useMemo(() => layerVisibility.guards ? guardTelemetry : [], [guardTelemetry, layerVisibility.guards])
 
-  const vehicleTelemetry = useMemo(
-    () => pointTelemetry.filter((entry) => entry.point.entityType === 'vehicle'),
-    [pointTelemetry],
-  )
-
-  const visibleTelemetry = useMemo(
-    () => pointTelemetry.filter((entry) => {
-      if (entry.point.entityType === 'vehicle') {
-        return layerVisibility.vehicles
-      }
-      return layerVisibility.guards
-    }),
-    [layerVisibility.guards, layerVisibility.vehicles, pointTelemetry],
-  )
+  const recentGuardReports = useMemo(() => {
+    const cutoff = Date.now() - personRecencyMinutes * 60_000
+    return new Set(personPoints
+      .filter((point) => new Date(point.recordedAt).getTime() >= cutoff)
+      .map((point) => point.entityId || point.userId || point.id)
+      .filter(Boolean)).size
+  }, [personRecencyMinutes, personPoints])
 
   const currentUserEntry = useMemo(() => {
     if (!currentUserId) return null
 
     return (
-      pointTelemetry
+      guardTelemetry
         .filter((entry) => isCurrentUserTrackingPoint(currentUserId, entry.point.entityId, entry.point.userId))
         .sort((left, right) => {
           return new Date(right.point.recordedAt).getTime() - new Date(left.point.recordedAt).getTime()
         })[0] || null
     )
-  }, [pointTelemetry, currentUserId])
+  }, [guardTelemetry, currentUserId])
 
   const showClientSiteDraftMarker = isElevatedUser && locationSelected
-
-  const currentUserPosition = useMemo<[number, number] | null>(() => {
-    if (!currentUserEntry) return null
-    return [currentUserEntry.point.latitude, currentUserEntry.point.longitude]
-  }, [currentUserEntry])
-
-  const canCenterOnCurrentUser = hasCurrentUserTrackingPosition(currentUserPosition)
 
   const geofenceZonesBySite = useMemo(() => {
     const grouped = new Map<string, typeof geofenceZones>()
@@ -631,8 +557,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
       }
     }
 
-    const trackingMatch = pointTelemetry.map((entry) => entry.point).find((point) => {
-      if (point.entityType === 'vehicle') return false
+    const trackingMatch = guardTelemetry.map((entry) => entry.point).find((point) => {
 
       const entityIdToken = normalizeEventToken(point.entityId)
       const userIdToken = normalizeEventToken(point.userId)
@@ -652,7 +577,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
       latitude: trackingMatch.latitude,
       longitude: trackingMatch.longitude,
     }
-  }, [activeGuardsIntel, pointTelemetry, selectedEvent])
+  }, [activeGuardsIntel, guardTelemetry, selectedEvent])
 
   const selectedGuardMarkerTokens = useMemo(() => {
     if (!selectedEvent || selectedEvent.type !== 'guard' || !selectedGuardEventMatch) {
@@ -665,7 +590,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
   }, [selectedEvent, selectedGuardEventMatch])
 
   const isSelectedGuardTrackingPoint = (point: Pick<MapTrackingPoint, 'entityType' | 'entityId' | 'userId' | 'latitude' | 'longitude'>) => {
-    if (selectedEvent?.type !== 'guard' || point.entityType === 'vehicle') {
+    if (selectedEvent?.type !== 'guard') {
       return false
     }
 
@@ -775,7 +700,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
     setTrailErrorGuardId('')
   }, [selectedGuardId])
 
-  const selectedGuardReadingAt = trackingPoints.find((point) =>
+  const selectedGuardReadingAt = personPoints.find((point) =>
     point.entityType === 'guard' && point.entityId === selectedGuardId,
   )?.recordedAt
 
@@ -919,21 +844,6 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
   const coverageStatus = loading
     ? 'Updating coverage'
     : (!hasTrackingAccess || Boolean(error) ? 'Coverage unavailable' : 'Live coverage')
-
-  const issueMapCommand = (type: 'fit-all' | 'center-tagum' | 'center-user') => {
-    setMapViewCommand((previous) => ({
-      id: previous.id + 1,
-      type,
-    }))
-  }
-
-  const openSiteSettings = () => {
-    const settings = siteManagerRef.current
-    if (!settings) return
-    settings.open = true
-    settings.scrollIntoView({ block: 'start' })
-    siteSettingsSummaryRef.current?.focus({ preventScroll: true })
-  }
 
   const beginMapPick = () => {
     setMapPickMode(editingSiteId ? 'edit' : 'add')
@@ -1099,10 +1009,8 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
 
     setAssetInspectorView('activity')
     setFocusCenter([selectedTelemetry.point.latitude, selectedTelemetry.point.longitude])
-    if (selectedTelemetry.point.entityType !== 'vehicle') {
-      setSelectedGuardId(selectedTelemetry.point.entityId)
-      setFollowSelectedGuard(true)
-    }
+    setSelectedGuardId(selectedTelemetry.point.entityId)
+    setFollowSelectedGuard(true)
   }
 
   const selectedAssetName = selectedTelemetry
@@ -1130,41 +1038,6 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
             <span>{coverageStatus}</span>
             <span className="tabular-nums">{lastUpdated ? `Updated ${lastUpdated}` : 'Waiting for first sync'}</span>
           </p>
-        </div>
-        <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap" role="group" aria-label="Map controls">
-          <button
-            type="button"
-            onClick={() => issueMapCommand('fit-all')}
-            className="soc-btn-secondary min-h-11 px-2 sm:px-3"
-          >
-            Fit all
-          </button>
-          <button
-            type="button"
-            onClick={() => issueMapCommand('center-tagum')}
-            className="soc-btn-neutral min-h-11 px-2 sm:px-3"
-          >
-            Center Tagum
-          </button>
-          <button
-            type="button"
-            onClick={() => issueMapCommand('center-user')}
-            disabled={!canCenterOnCurrentUser}
-            aria-label={canCenterOnCurrentUser ? 'Center map on your live location' : 'Center Me unavailable because no current self-location is available'}
-            title={canCenterOnCurrentUser ? 'Center map on your live location' : 'Center Me unavailable until a current tracking point exists for your account'}
-            className="soc-btn-neutral min-h-11 px-2 sm:px-3"
-          >
-            Center Me
-          </button>
-          {isElevatedUser ? (
-            <button
-              type="button"
-              onClick={openSiteSettings}
-              className="soc-btn-neutral min-h-11 px-2 sm:px-3"
-            >
-              Site settings
-            </button>
-          ) : null}
         </div>
       </div>
 
@@ -1203,7 +1076,6 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
       >
         {([
           ['guards', `Guards (${guardTelemetry.length})`, 'bg-success'],
-          ['vehicles', `Vehicles (${vehicleTelemetry.length})`, 'bg-info'],
           ['clientSites', `Sites (${clientSites.length})`, 'bg-warning'],
           ['alerts', `Alerts (${alertMarkers.length})`, 'bg-danger'],
         ] as const).map(([layer, label, dot]) => (
@@ -1232,22 +1104,16 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs" onClick={cancelMapPick}>Cancel location selection</button>
         </div>
       )}
-      <div ref={mapRegionRef} className="relative isolate h-80 overflow-hidden rounded border border-border-elevated bg-surface md:h-96" role="region" aria-label="Live operations map with guard, vehicle, and client site markers">
+      <div ref={mapRegionRef} className="relative isolate h-80 overflow-hidden rounded border border-border-elevated bg-surface md:h-96" role="region" aria-label="Live operations map with guard and client site markers">
         <MapContainer
           ref={mapRef}
           center={mapCenter}
           zoom={12}
-          className="h-full w-full"
-          scrollWheelZoom={false}
+          className="operations-leaflet-map h-full w-full"
+          scrollWheelZoom
           bounds={mapBounds}
         >
           <MapViewportSync center={mapCenter} />
-          <MapViewCommandController
-            commandId={mapViewCommand.id}
-            commandType={mapViewCommand.type}
-            bounds={mapBounds}
-            currentUserPosition={currentUserPosition}
-          />
           <MapZoomTracker onZoomChange={setMapZoom} />
           <MapResizeObserver />
           <MapClickPicker enabled={isElevatedUser && mapPickMode !== 'idle'} onPick={handleMapPick} onCancel={cancelMapPick} />
@@ -1394,12 +1260,10 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
                 const point = entry.point
               const isCurrentUser = isCurrentUserTrackingPoint(currentUserId, point.entityId, point.userId)
                 const isSelectedGuardPoint = isSelectedGuardTrackingPoint(point)
-                const tone = movementTone(point.entityType, entry.heartbeatState)
+                const tone = movementTone(entry.heartbeatState)
                 const markerColor = isSelectedGuardPoint ? 'var(--color-info)' : tone.color
-                const sourceLabel = point.source || (point.entityType === 'vehicle' ? 'vehicle-telemetry' : 'unknown')
-                const scheduleLabel = point.entityType === 'vehicle'
-                  ? 'scheduled'
-                  : (point.scheduleStatus || entry.guardMetadata?.scheduleStatus || entry.scheduleState)
+                const sourceLabel = point.source || 'unknown'
+                const scheduleLabel = point.scheduleStatus || entry.guardMetadata?.scheduleStatus || entry.scheduleState
 
                 if (isCurrentUser) {
                   return (
@@ -1448,12 +1312,12 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
                         fillColor: markerColor,
                         fillOpacity: isSelectedGuardPoint ? 0.95 : 0.8,
                         weight: isSelectedGuardPoint ? 3 : 1,
-                        dashArray: point.entityType !== 'vehicle' && entry.scheduleState === 'unscheduled' ? '4 3' : undefined,
+                        dashArray: entry.scheduleState === 'unscheduled' ? '4 3' : undefined,
                       }}
                       eventHandlers={{ click: () => openAssetInspector(entry) }}
                     >
                       <Popup>
-                        <strong>{point.entityType === 'vehicle' ? 'Armored Vehicle' : 'Guard'}</strong>
+                        <strong>Guard</strong>
                         <div>{point.label || entry.guardMetadata?.guardName || 'Entity'}</div>
                         {isSelectedGuardPoint ? <div>Linked to selected operational event</div> : null}
                         {point.status ? <div>Status: {point.status}</div> : null}
@@ -1484,8 +1348,9 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           ) : null}
         </MapContainer>
 
-        <details className="absolute bottom-3 left-3 z-[410] max-w-[calc(100%-1.5rem)] rounded-lg border border-border-subtle bg-surface/95 px-3 py-2 shadow-sm backdrop-blur-md sm:hidden">
-          <summary className="cursor-pointer list-none text-xs font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+        <details className="group/coverage absolute bottom-3 left-3 z-[410] max-w-[calc(100%-1.5rem)] rounded-lg border border-border-subtle bg-surface/95 px-3 py-2 shadow-sm backdrop-blur-md sm:hidden">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden">
+            <DisclosureArrow className="group-open/coverage:rotate-90" />
             Coverage: {coverageStatus}
           </summary>
           <div className="mt-2 space-y-1 border-t border-border-subtle pt-2 text-xs text-text-secondary" aria-label="Territorial coverage">
@@ -1507,7 +1372,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
           <div className="pointer-events-none absolute inset-0 z-[360] grid place-items-center bg-surface/70 backdrop-blur-[1px]">
             <div className="rounded-md border border-border-subtle bg-surface-elevated px-4 py-3 text-center shadow-sm">
               <p className="text-sm font-semibold text-text-primary">Loading live map data</p>
-              <p className="mt-1 text-xs text-text-secondary">Synchronizing guard, vehicle, and client site positions.</p>
+              <p className="mt-1 text-xs text-text-secondary">Synchronizing guard and client site positions.</p>
             </div>
           </div>
         ) : null}
@@ -1524,7 +1389,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
         {showNoPersonnelOverlay ? (
           <div className="pointer-events-none absolute inset-0 z-[320] flex items-center justify-center p-4">
             <div className="max-w-md rounded border border-border bg-surface-elevated px-4 py-3 text-center shadow-sm">
-              <p className="text-sm font-semibold text-text-primary">No tracked field units yet</p>
+              <p className="text-sm font-semibold text-text-primary">No tracked guards yet</p>
               <p className="mt-1 text-xs text-text-secondary">Tracked guards appear here as soon as heartbeat updates arrive, even when unscheduled.</p>
               <p className="mt-1 text-xs text-text-secondary">
                 {shouldPromptClientSiteSetup
@@ -1591,14 +1456,14 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
             <div className="flex items-start justify-between gap-3 border-b border-border-subtle pb-3">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-border-subtle bg-surface-elevated text-text-primary" aria-hidden="true">
-                  {selectedTelemetry.point.entityType === 'vehicle' ? <Car size={20} /> : <Shield size={20} />}
+                  <Shield size={20} />
                 </span>
                 <div className="min-w-0">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">
-                    {selectedTelemetry.point.entityType === 'vehicle' ? 'Vehicle' : 'Guard'}
+                    Guard
                   </p>
                   <h4 id="asset-inspector-title" className="break-words text-sm font-bold text-text-primary">
-                    {selectedTelemetry.point.entityType === 'vehicle' ? 'Vehicle' : 'Guard'}: {selectedAssetName}
+                    Guard: {selectedAssetName}
                   </h4>
                   <p className={`mt-1 text-xs font-semibold ${selectedTelemetry.heartbeatState === 'active' ? 'text-success-text' : selectedTelemetry.heartbeatState === 'stale' ? 'text-warning-text' : 'text-danger-text'}`}>
                     {selectedTelemetry.heartbeatState === 'active' ? 'Live' : selectedTelemetry.heartbeatState === 'stale' ? 'Stale' : 'Offline'} • {formatReadingAge(selectedTelemetry.ageSeconds)}
@@ -1645,7 +1510,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
                 </div>
                 <p className="mt-2 text-xs text-text-secondary">Source: <span className="font-semibold text-text-primary">{selectedTelemetry.point.source || 'Not reported'}</span></p>
                 <p className="mt-1 text-xs text-text-secondary">Speed: <span className="font-semibold text-text-primary">{selectedTelemetry.point.speedKph != null ? `${selectedTelemetry.point.speedKph.toFixed(1)} km/h` : 'Not reported'}</span></p>
-                <p className="mt-1 text-xs text-text-secondary">The map is centered on this asset.{selectedTelemetry.point.entityType !== 'vehicle' ? ' Its available movement trail is loading below.' : ''}</p>
+                <p className="mt-1 text-xs text-text-secondary">The available guard movement trail is shown below.</p>
               </section>
             ) : null}
 
@@ -1675,7 +1540,7 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
 
       {visibleTelemetry.length > 0 && (
         <details className="mt-3 rounded border border-border-subtle bg-surface-elevated px-3">
-          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-text-primary">Inspect tracked assets</summary>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-text-primary">Inspect tracked guards</summary>
           <ul className="grid max-h-64 gap-1 overflow-y-auto pb-3 sm:grid-cols-2 lg:grid-cols-3">
             {visibleTelemetry.map((entry) => (
               <li key={entry.point.id}>
@@ -1688,21 +1553,16 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
         </details>
       )}
 
-      <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
-        <div className="rounded-md border border-info-border bg-info-bg px-3 py-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Vehicles Reporting</p>
-          <p className="text-xl font-black text-text-primary">{recentVehicleReports}</p>
-          <p className="text-[11px] text-text-tertiary">Reports within the current tracking window</p>
-        </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5">
         <div className="rounded-md border border-success-border bg-success-bg px-3 py-2">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Guards Reporting</p>
           <p className="text-xl font-black text-text-primary">{recentGuardReports}</p>
           <p className="text-[11px] text-text-tertiary">Reports within the current tracking window</p>
         </div>
         <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Tracked Units</p>
-          <p className="text-xl font-black text-text-primary">{pointTelemetry.length}</p>
-          <p className="text-[11px] text-text-tertiary">Latest guard and vehicle reports</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Tracked Guards</p>
+          <p className="text-xl font-black text-text-primary">{guardTelemetry.length}</p>
+          <p className="text-[11px] text-text-tertiary">Latest reported guard positions</p>
         </div>
         <div className="rounded-md border border-info-border bg-info-bg px-3 py-2">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">Scheduled Guard Tracking</p>
@@ -1813,17 +1673,16 @@ const OperationalMapPanel: FC<OperationalMapPanelProps> = ({ recentVehicleReport
 
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-border-subtle bg-surface-elevated px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
         <span className="inline-flex items-center gap-1"><span className="status-light status-light-success" aria-hidden="true" /> Guards</span>
-        <span className="inline-flex items-center gap-1"><span className="status-light status-light-info" aria-hidden="true" /> Vehicles</span>
         <span className="inline-flex items-center gap-1"><span className="status-light status-light-warning" aria-hidden="true" /> Client sites / check-in areas</span>
         <span className="inline-flex items-center gap-1"><span className="status-light status-light-danger" aria-hidden="true" /> Alerts / your location</span>
-        <span className="w-full text-text-tertiary normal-case tracking-normal">Guard colors: green active, yellow stale, red offline. Purple markers group nearby units.</span>
+        <span className="w-full text-text-tertiary normal-case tracking-normal">Guard colors: green active, yellow stale, red offline. Purple markers group nearby guards.</span>
       </div>
 
       {isElevatedUser ? (
         <details ref={siteManagerRef} className="group/site mt-4 scroll-mt-4 rounded border border-border-subtle bg-surface-elevated px-3">
-          <summary ref={siteSettingsSummaryRef} className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
             Site settings
-            <ChevronDown size={17} className="group-open/site:rotate-180" aria-hidden="true" />
+            <DisclosureArrow className="group-open/site:rotate-90" />
           </summary>
           <div className="border-t border-border-subtle pb-3 pt-2">
           <p className="mt-1 text-xs text-text-tertiary">Add a site and its automatic guard check-in area in one step.</p>

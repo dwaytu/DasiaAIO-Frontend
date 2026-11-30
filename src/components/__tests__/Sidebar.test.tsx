@@ -2,12 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import Sidebar, { SidebarItem } from '../Sidebar'
 
 jest.mock('../../hooks/useServiceHealth', () => ({
-  useServiceHealth: () => ({
+  useWorkspaceServiceHealth: () => ({
     services: {
       database: 'online',
       apiGateway: 'online',
       monitoringNodes: 'online',
-      vehicleTelemetry: 'online',
       authenticationService: 'online',
       lastChecked: '12:00 PM',
     },

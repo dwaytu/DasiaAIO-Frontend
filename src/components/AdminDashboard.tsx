@@ -1246,7 +1246,7 @@ const AdminDashboard: FC<AdminDashboardProps> = ({ user, onLogout, onViewChange,
             <div className="fixed inset-0 z-[95] flex">
               <button
                 type="button"
-                className="h-full flex-1 bg-black/45 backdrop-blur-[1px]"
+                className="h-full flex-1 bg-black/45 backdrop-blur-[var(--modal-backdrop-blur)]"
                 onClick={() => setSelectedApproval(null)}
                 aria-label="Close approval details"
               />

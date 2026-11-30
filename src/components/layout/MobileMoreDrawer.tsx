@@ -31,7 +31,7 @@ export default function MobileMoreDrawer({ id, items, activeView, onNavigate, on
 
   return (
     <div className="fixed inset-0 z-(--z-overlay) lg:hidden" onClick={onClose}>
-      <div className="absolute inset-0 bg-(--color-overlay) backdrop-blur-[2px]" />
+      <div className="absolute inset-0 bg-(--color-overlay) backdrop-blur-[var(--modal-backdrop-blur)]" />
       <div
         id={id}
         ref={panelRef}

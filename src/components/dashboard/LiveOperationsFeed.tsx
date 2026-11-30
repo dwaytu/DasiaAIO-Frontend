@@ -3,7 +3,7 @@ import { Check, CheckCircle2, X } from 'lucide-react'
 import { useOperationalEvent } from '../../context/OperationalEventContext'
 import EventTimestamp from './EventTimestamp'
 
-export type FeedCategory = 'guard' | 'vehicle' | 'mission' | 'equipment' | 'system'
+export type FeedCategory = 'guard' | 'mission' | 'equipment' | 'system'
 
 export interface LiveFeedItem {
   id: string
@@ -20,7 +20,6 @@ interface LiveOperationsFeedProps {
 
 const categoryStyles: Record<FeedCategory, string> = {
   guard: 'status-bar-success border-success-border bg-success-bg text-success-text',
-  vehicle: 'status-bar-info border-info-border bg-info-bg text-info-text',
   mission: 'status-bar-warning border-warning-border bg-warning-bg text-warning-text',
   equipment: 'status-bar-info border-info-border bg-info-bg text-info-text',
   system: 'critical-glow border-danger-border bg-danger-bg text-danger-text',
@@ -28,7 +27,6 @@ const categoryStyles: Record<FeedCategory, string> = {
 
 const categoryLabel: Record<FeedCategory, string> = {
   guard: 'Guard Activity',
-  vehicle: 'Vehicle Movement',
   mission: 'Mission Update',
   equipment: 'Equipment Allocation',
   system: 'System Alert',
@@ -39,12 +37,6 @@ const categoryIcon: Record<FeedCategory, JSX.Element> = {
     <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
       <path d="M12 12a4 4 0 100-8 4 4 0 000 8z" />
       <path d="M4 21a8 8 0 0116 0" />
-    </svg>
-  ),
-  vehicle: (
-    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <rect x="3" y="7" width="18" height="10" rx="2" />
-      <path d="M7 17v2M17 17v2M3 12h18" />
     </svg>
   ),
   mission: (
@@ -89,7 +81,7 @@ const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onU
               ? 'incident'
               : item.category === 'guard'
                 ? 'guard'
-                : 'vehicle'
+                : 'alert'
             const isIncidentItem = item.id.startsWith('incident-')
             const incidentId = isIncidentItem ? item.id.slice('incident-'.length) : ''
 

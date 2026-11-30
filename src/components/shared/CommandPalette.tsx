@@ -76,7 +76,7 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
   }
 
   return (
-    <div className="fixed inset-0 z-(--z-modal) flex items-start justify-center bg-(--color-overlay) p-4 pt-[12dvh] backdrop-blur-sm" role="presentation" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-(--z-modal) flex items-start justify-center bg-(--color-overlay) p-4 pt-[12dvh] backdrop-blur-[var(--modal-backdrop-blur)]" role="presentation" onMouseDown={onClose}>
       <section
         ref={panelRef}
         tabIndex={-1}

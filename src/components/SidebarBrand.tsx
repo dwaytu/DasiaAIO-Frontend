@@ -27,7 +27,7 @@ const SidebarBrand: FC<SidebarBrandProps> = ({ onClick, compact = false, status 
       title={status ? `SENTINEL - System ${status}` : 'SENTINEL'}
     >
       <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center text-info-text">
-        <SentinelLogo size={38} variant="IconOnly" />
+        <SentinelLogo size={38} variant="IconOnly" animated />
       </span>
 
       <span className={`min-w-0 items-center gap-2.5 ${compact ? 'inline-flex lg:hidden' : 'inline-flex'}`}>

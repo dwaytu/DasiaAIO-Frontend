@@ -45,7 +45,7 @@ export default function KeyboardShortcutsDialog({ shortcuts, onClose }: Keyboard
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center bg-(--color-overlay) p-4 backdrop-blur-sm" role="presentation">
+    <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center bg-(--color-overlay) p-4 backdrop-blur-[var(--modal-backdrop-blur)]" role="presentation">
       <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="keyboard-shortcuts-title" className="soc-modal-surface w-full max-w-lg rounded-lg border border-border-elevated bg-surface shadow-2xl">
         <header className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
           <div>

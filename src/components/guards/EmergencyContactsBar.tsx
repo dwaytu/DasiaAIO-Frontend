@@ -1,6 +1,7 @@
 import { FC, useState } from 'react'
-import { ChevronDown, Phone } from 'lucide-react'
+import { Phone } from 'lucide-react'
 import { EMERGENCY_CONTACTS, phoneToTelHref } from '../../constants/emergencyContacts'
+import DisclosureArrow from '../shared/DisclosureArrow'
 
 const EmergencyContactsBar: FC = () => {
   const [expanded, setExpanded] = useState(true)
@@ -18,7 +19,7 @@ const EmergencyContactsBar: FC = () => {
           <Phone className="h-4 w-4" aria-hidden="true" />
           <span className="guard-contact-title">Emergency Contacts</span>
         </span>
-        <ChevronDown className={`guard-contact-chevron h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+        <DisclosureArrow expanded={expanded} />
       </button>
 
       {expanded ? (

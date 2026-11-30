@@ -33,7 +33,3 @@ export function getRequiredAccuracyMeters(isMobileClient: boolean, mode: Trackin
 export function getPersonRecencyMinutes(mode: TrackingAccuracyMode): number {
   return mode === 'balanced' ? 8 : 3
 }
-
-export function getVehicleRecencyMinutes(mode: TrackingAccuracyMode): number {
-  return mode === 'balanced' ? 20 : 10
-}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { API_BASE_URL } from '../config'
 
 export type BinaryServiceStatus = 'online' | 'offline'
@@ -7,7 +7,6 @@ export interface ServiceHealthResult {
   database: BinaryServiceStatus
   apiGateway: BinaryServiceStatus
   monitoringNodes: BinaryServiceStatus
-  vehicleTelemetry: BinaryServiceStatus
   authenticationService: BinaryServiceStatus
   lastChecked: string
   checkedAt: number | null
@@ -22,7 +21,6 @@ const initialState: ServiceHealthResult = {
   database: 'offline',
   apiGateway: 'offline',
   monitoringNodes: 'offline',
-  vehicleTelemetry: 'offline',
   authenticationService: 'offline',
   lastChecked: '--',
   checkedAt: null,
@@ -79,7 +77,6 @@ export function useServiceHealth(enabled = true) {
       database: healthProbe.reachable && databaseOnline ? 'online' : 'offline',
       apiGateway: healthProbe.reachable && apiOnline ? 'online' : 'offline',
       monitoringNodes: healthProbe.reachable && websocketOnline ? 'online' : 'offline',
-      vehicleTelemetry: healthProbe.reachable && websocketOnline ? 'online' : 'offline',
       authenticationService: healthProbe.reachable && apiOnline ? 'online' : 'offline',
       lastChecked: new Date(checkedAt).toLocaleTimeString(),
       checkedAt: healthProbe.reachable && servicesPayload ? checkedAt : null,
@@ -107,4 +104,12 @@ export function useServiceHealth(enabled = true) {
   }, [enabled, refresh])
 
   return { services, refresh }
+}
+
+export const ServiceHealthContext = createContext<ReturnType<typeof useServiceHealth> | null>(null)
+
+export function useWorkspaceServiceHealth() {
+  const shared = useContext(ServiceHealthContext)
+  const standalone = useServiceHealth(shared === null)
+  return shared ?? standalone
 }

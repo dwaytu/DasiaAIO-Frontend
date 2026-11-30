@@ -23,7 +23,7 @@ describe('Operations Map reconnect', () => {
     const reading = { entityType: 'guard', entityId: 'guard-1', latitude: 7.44, longitude: 125.80 }
     request.mockImplementation(async (url) => {
       if (String(url).endsWith('/geofences')) throw new Error('Geofences temporarily unavailable')
-      return { trackingPoints: [{ ...reading }] }
+      return { trackingPoints: [{ ...reading }, { ...reading, entityType: 'vehicle', entityId: 'vehicle-1' }] }
     })
     const { result } = renderHook(useOperationalMapData)
     await waitFor(() => expect(result.current.trackingPoints).toEqual([reading]))

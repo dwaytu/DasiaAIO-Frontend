@@ -32,7 +32,7 @@ jest.mock('../../utils/api', () => ({
     performance_metrics: {
       mission_completion_rate: 50,
       average_mission_duration: 2,
-      guard_attendance_rate: 50,
+      guard_attendance_rate: 57.1,
       firearm_availability_rate: 50,
       vehicle_utilization_rate: 50,
     },
@@ -56,20 +56,20 @@ jest.mock('../../utils/api', () => ({
     },
     attendance_analytics: {
       period_days: 30,
-      total_scheduled_shifts: 2,
-      attended_shifts: 1,
-      on_time_check_ins: 1,
+      total_scheduled_shifts: 8,
+      attended_shifts: 4,
+      on_time_check_ins: 4,
       late_check_ins: 0,
-      no_shows: 1,
-      attendance_rate: 50,
+      no_shows: 3,
+      attendance_rate: 57.1,
     },
-    attendance_trend: [{
-      date: '2026-09-17',
-      scheduled_shifts: 2,
-      attended_shifts: 1,
-      late_check_ins: 0,
-      no_shows: 1,
-    }],
+    attendance_trend: [
+      { date: '2026-09-01', scheduled_shifts: 2, attended_shifts: 1, late_check_ins: 0, no_shows: 1 },
+      { date: '2026-09-02', scheduled_shifts: 2, attended_shifts: 2, late_check_ins: 0, no_shows: 0 },
+      { date: '2026-09-03', scheduled_shifts: 1, attended_shifts: 0, late_check_ins: 0, no_shows: 0 },
+      { date: '2026-09-10', scheduled_shifts: 2, attended_shifts: 0, late_check_ins: 0, no_shows: 2 },
+      { date: '2026-09-11', scheduled_shifts: 1, attended_shifts: 1, late_check_ins: 0, no_shows: 0 },
+    ],
     evaluation_analytics: {
       period_days: 30,
       total_evaluations: 1,
@@ -143,7 +143,17 @@ describe('AnalyticsDashboard', () => {
     const evaluationTable = screen.getByRole('table', { name: 'Guard Evaluation Trend data' })
     expect(within(evaluationTable).getByRole('rowheader', { name: '2026-09-01' })).toBeInTheDocument()
     expect(within(evaluationTable).getByRole('cell', { name: '4.36/5 · 11 evaluations' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /Guard Attendance Trend line chart, 1 recorded date/ })).toBeInTheDocument()
+    const attendanceChart = screen.getByRole('img', { name: /Guard Attendance Trend line chart, 4 recorded dates/ })
+    expect(attendanceChart.querySelectorAll('path[fill="none"]')).toHaveLength(2)
+    expect(attendanceChart.querySelectorAll('circle')).toHaveLength(4)
+    expect(within(attendanceChart).getByText('100%')).toBeInTheDocument()
+    await user.click(screen.getByText('for Guard Attendance Trend').closest('summary')!)
+    const attendanceTable = screen.getByRole('table', { name: 'Guard Attendance Trend data' })
+    expect(within(attendanceTable).getByRole('cell', { name: /50%.*1 of 2 assessed/ })).toBeInTheDocument()
+    expect(within(attendanceTable).getByRole('cell', { name: /No assessed shifts.*1 scheduled/ })).toBeInTheDocument()
+    expect(within(attendanceTable).getByRole('cell', { name: /^0%.*0 of 2 assessed/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Shift count' }))
+    expect(within(attendanceTable).getByRole('cell', { name: /0 attended.*2 scheduled/ })).toBeInTheDocument()
   })
 
   it('gives a live-service recovery hint instead of a local development port', async () => {
@@ -197,10 +207,17 @@ describe('AnalyticsDashboard', () => {
     expect(screen.getByText('Overall mission completion unavailable')).toBeInTheDocument()
     expect(screen.getByText('0 active / 0 total')).toBeInTheDocument()
     expect(screen.getByText('Utilization rate unavailable')).toBeInTheDocument()
-    const attendanceOutcomes = screen.getByText('Awaiting review').closest('dl')
+    const disclosure = screen.getByText('for Guard Attendance Breakdown').closest('summary')!
+    const attendanceOutcomes = within(disclosure.closest('details')!).getByText('Awaiting review').closest('dl')
     expect(attendanceOutcomes).not.toBeNull()
+    expect(attendanceOutcomes).not.toBeVisible()
+    const user = userEvent.setup()
+    await user.click(disclosure)
+    expect(attendanceOutcomes).toBeVisible()
     expect(within(attendanceOutcomes!).getByText('0')).toBeInTheDocument()
     expect(within(attendanceOutcomes!).getAllByText('Unavailable')).toHaveLength(3)
+    await user.click(disclosure)
+    expect(attendanceOutcomes).not.toBeVisible()
     expect(screen.queryByRole('img', { name: /Guard Evaluation Distribution/ })).not.toBeInTheDocument()
   })
 })

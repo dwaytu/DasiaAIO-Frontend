@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Bell, Download, Printer, RefreshCw } from 'lucide-react'
 import ReportUpdateStatus from './ReportUpdateStatus'
+import DisclosureArrow from './DisclosureArrow'
 
 interface DocumentReportFilters {
   status: string
@@ -70,7 +71,11 @@ export default function DocumentReportLayout({
             </div>
           ))}
         </dl>}
-        <div className="mt-2 md:hidden print:hidden"><button type="button" className="soc-btn-utility" aria-expanded={showFilters} aria-controls="document-report-filters" onClick={() => setShowFilters((open) => !open)}>Filters</button></div>
+        <div className="mt-2 md:hidden print:hidden">
+          <button type="button" className="soc-btn-utility" aria-expanded={showFilters} aria-controls="document-report-filters" onClick={() => setShowFilters((open) => !open)}>
+            <DisclosureArrow expanded={showFilters} /> Filters
+          </button>
+        </div>
         <form id="document-report-filters"
           aria-label="Report filters"
           className={`${showFilters ? 'grid' : 'hidden'} my-3 max-w-3xl grid-cols-2 items-end gap-3 border-b border-border-subtle pb-3 md:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] print:hidden`}

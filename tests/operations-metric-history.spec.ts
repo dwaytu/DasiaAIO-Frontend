@@ -28,6 +28,15 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   })
 
   await page.goto('/dashboard')
+  const sidebarBrand = page.getByRole('button', { name: 'Go to dashboard' })
+  const beam = sidebarBrand.locator('.sentinel-beam-sweep')
+  await expect(beam).toBeVisible()
+  await expect(beam).toHaveCSS('animation-name', 'sentinel-beam-rotate, sentinel-beam-opacity')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(beam).toHaveCSS('animation-name', 'none')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(sidebarBrand).toHaveAccessibleDescription('System operational')
+  await expect(sidebarBrand.locator('.status-light-success')).toBeVisible()
   await page.getByText('Source status and readings', { exact: true }).click()
   const system = page.getByRole('button', { name: 'System readings' })
   const threat = page.getByRole('button', { name: 'Threat readings' })
@@ -44,6 +53,8 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
 
   nextReading = true
   await page.clock.fastForward(16_000)
+  await expect(sidebarBrand).toHaveAccessibleDescription('System degraded')
+  await expect(sidebarBrand.locator('.status-light-warning')).toBeVisible()
   for (const trigger of [system, threat, incidents]) {
     await expect(trigger.locator('polyline')).toHaveCount(1)
   }

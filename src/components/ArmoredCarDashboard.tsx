@@ -178,7 +178,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
         },
         'Failed to assign driver',
       )
-      setSuccess('Driver assigned. The guard location will appear as the vehicle on the map.')
+      setSuccess('Driver assigned.')
       setSelectedDriverByCar((previous) => ({ ...previous, [carId]: '' }))
       await fetchDriverAssignments()
     } catch (err) {
@@ -201,7 +201,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
         },
         'Failed to unassign driver',
       )
-      setSuccess('Driver unassigned. The guard will appear as a guard again on the map.')
+      setSuccess('Driver unassigned.')
       await fetchDriverAssignments()
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to unassign driver'
@@ -234,6 +234,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
   const getStatusColor = (status: string) => {
     switch (status.toLowerCase()) {
       case 'available':
+      case 'completed':
         return 'bg-success-bg text-success-text border-success-border'
       case 'allocated':
         return 'bg-info-bg text-info-text border-info-border'
@@ -246,7 +247,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
 
   const recordStatus = (status: string) => (
     <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${getStatusColor(status)}`}>
-      {status.replace(/_/g, ' ')}
+      {status.toLowerCase() === 'completed' ? 'Completed' : status.replace(/_/g, ' ')}
     </span>
   )
 
@@ -258,9 +259,9 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
     const assignment = driverAssignments.find((item) => item.car_id === car.id)
     const isSaving = driverActionCarId === car.id
     if (assignment) return (
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="wrap-anywhere">{assignment.guard_name || 'Assigned guard'}</span>
-        <button type="button" className="soc-btn-danger min-h-11" onClick={() => void unassignDriver(assignment)} disabled={isSaving}>
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        <span className="min-w-0 wrap-anywhere">{assignment.guard_name || 'Assigned guard'}</span>
+        <button type="button" className="soc-btn-danger min-h-11 w-24" onClick={() => void unassignDriver(assignment)} disabled={isSaving}>
           {isSaving ? 'Saving...' : 'Unassign'}
         </button>
       </div>

@@ -1,5 +1,5 @@
 import { FC, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CircleHelp, ClipboardList, LifeBuoy, MapPin, MapPinned, PackageCheck, Target, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { ClipboardList, LifeBuoy, MapPin, MapPinned, PackageCheck, Target, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { API_BASE_URL, detectRuntimePlatform, isAllocationPresentationEnabled } from '../../config'
 import { EMERGENCY_CONTACTS, phoneToTelHref } from '../../constants/emergencyContacts'
 import type { User as AppUser } from '../../context/AuthContext'
@@ -27,6 +27,7 @@ import DashboardCard from '../dashboard/ui/DashboardCard'
 import { GuardInboxPanel } from '../inbox/GuardInboxPanel'
 import ProfileModalContent from '../profile/ProfileModalContent'
 import HeaderGlobalActions from '../shared/HeaderGlobalActions'
+import DisclosureArrow from '../shared/DisclosureArrow'
 import LoadingSkeleton from '../shared/LoadingSkeleton'
 import OffDutyPanel from './OffDutyPanel'
 import GuardPostChecks from './GuardPostChecks'
@@ -1232,9 +1233,9 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
                 >
                   <TriangleAlert className="h-4 w-4" aria-hidden="true" /> Report Incident
                 </button>
-                <details ref={helpDetailsRef} className="shrink-0">
+                <details ref={helpDetailsRef} className="group/help shrink-0">
                   <summary ref={helpTriggerRef} className="soc-btn-utility min-h-12 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                    <CircleHelp className="h-4 w-4" aria-hidden="true" /> Help
+                    <DisclosureArrow className="group-open/help:rotate-90" /> Help
                   </summary>
                   <div className="mt-1 flex flex-col items-start gap-1 border-l border-border-subtle pl-2">
                     <button type="button" className="soc-btn-utility justify-start" onClick={() => {
@@ -1463,7 +1464,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       ) : null}
 
       {incidentModalOpen ? (
-        <div className="guard-workspace-overlay flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4" role="presentation">
+        <div className="guard-workspace-overlay flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" role="presentation">
           <section
             role="dialog"
             aria-labelledby="incident-report-title"

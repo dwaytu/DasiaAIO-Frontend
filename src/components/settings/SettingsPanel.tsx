@@ -35,7 +35,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ user, open, onClose, onOpenFull
     <div className="fixed inset-0 flex" style={{ zIndex: 2147483000 }} role="presentation">
       <button
         type="button"
-        className="flex-1 bg-black/45 backdrop-blur-[1px]"
+        className="flex-1 bg-black/45 backdrop-blur-[var(--modal-backdrop-blur)]"
         aria-label="Close settings"
         onClick={onClose}
       />

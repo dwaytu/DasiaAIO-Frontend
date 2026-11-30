@@ -212,6 +212,68 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
+test('Operations Map shows guard positions and supports wheel and button zoom', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openWorkspace(page, 'superadmin', '/operations-map', 'dark', async (fixturePage) => {
+    await fixturePage.route('**/api/tracking/map-data', (route) => route.fulfill({ json: {
+      trackingPoints: [
+        { id: 'guard-reading', entityType: 'guard', entityId: 'guard-1', label: 'Fixture Guard', latitude: 7.44, longitude: 125.80, recordedAt: new Date().toISOString() },
+        { id: 'vehicle-reading', entityType: 'vehicle', entityId: 'vehicle-1', userId: 'guard-2', label: 'Fixture Vehicle', latitude: 7.45, longitude: 125.81, recordedAt: new Date().toISOString() },
+      ],
+    } }))
+    await fixturePage.route('**/api/tracking/active-guards?**', (route) => route.fulfill({ json: {
+      guards: [{ id: 'driver-reading', guardId: 'guard-2', guardName: 'Assigned Guard', latitude: 7.45, longitude: 125.81, heartbeatStatus: 'active', movementStatus: 'idle', recordedAt: new Date().toISOString() }],
+    } }))
+    await fixturePage.route('https://*.basemaps.cartocdn.com/**', (route) => route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6XhL2kAAAAASUVORK5CYII=', 'base64'),
+    }))
+  })
+
+  const panel = page.getByRole('region', { name: 'Operational map', exact: true })
+  const map = panel.getByRole('region', { name: 'Live operations map with guard and client site markers' })
+  await expect(panel.getByRole('button', { name: /Guards \(2\) layer/ })).toBeVisible()
+  await expect(panel.getByText('Fixture Guard', { exact: false })).toHaveCount(1)
+  await expect(panel.getByText(/Fixture Vehicle|Vehicles Reporting/)).toHaveCount(0)
+  await expect(panel.locator('summary').getByText('Inspect tracked guards')).toBeVisible()
+  await expect(panel.getByRole('group', { name: 'Map controls' })).toHaveCount(0)
+  await expect(panel.locator('summary').getByText('Site settings', { exact: true })).toBeVisible()
+
+  const mapScale = () => map.locator('.leaflet-proxy').evaluate((element) =>
+    Number((element as HTMLElement).style.transform.match(/scale\(([^)]+)\)/)?.[1] ?? 0),
+  )
+  const mapPane = map.locator('.leaflet-map-pane')
+  await expect.poll(mapScale).toBeGreaterThan(0)
+  const initialScale = await mapScale()
+  await map.hover({ position: { x: 300, y: 110 } })
+  await page.mouse.wheel(0, -60)
+  await expect.poll(mapScale).toBeGreaterThan(initialScale)
+  const zoomedIn = await mapScale()
+  await expect(mapPane).not.toHaveClass(/leaflet-zoom-anim/)
+  await page.mouse.wheel(0, 60)
+  await expect.poll(mapScale).toBeLessThan(zoomedIn)
+  const wheelScale = await mapScale()
+  await expect(mapPane).not.toHaveClass(/leaflet-zoom-anim/)
+
+  const zoomIn = map.getByRole('button', { name: 'Zoom in' })
+  await expect(zoomIn).toHaveCSS('width', '44px')
+  expect(await zoomIn.evaluate((button) => getComputedStyle(button).backgroundColor))
+    .toBe(await panel.evaluate((element) => {
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = 'var(--color-surface-elevated)'
+      element.appendChild(probe)
+      const color = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return color
+    }))
+  await zoomIn.press('Enter')
+  await expect.poll(mapScale).toBeGreaterThan(wheelScale)
+  const buttonScale = await mapScale()
+  await expect(mapPane).not.toHaveClass(/leaflet-zoom-anim/)
+  await map.getByRole('button', { name: 'Zoom out' }).click()
+  await expect.poll(mapScale).toBeLessThan(buttonScale)
+})
+
 test('mobile More keeps keyboard focus inside and restores its trigger', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await openWorkspace(page, 'supervisor', '/dashboard')

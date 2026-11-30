@@ -12,7 +12,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  X,
 } from 'lucide-react'
 import type { User } from '../../context/AuthContext'
 import { normalizeRole } from '../../types/auth'
@@ -41,6 +40,7 @@ import {
 import { requestActions } from './requestWorkflow'
 import OperationalPageHeader from '../shared/OperationalPageHeader'
 import ConfirmationDialog from '../shared/ConfirmationDialog'
+import SentinelModal from '../shared/SentinelModal'
 
 interface OperationalRequestsPanelProps {
   user: User
@@ -133,6 +133,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   const [notice, setNotice] = useState('')
   const [showForm, setShowForm] = useState(false)
+  const subjectRef = useRef<HTMLInputElement>(null)
   const [correctionId, setCorrectionId] = useState<string | null>(null)
   const [clearConfirmationOpen, setClearConfirmationOpen] = useState(false)
   const detailsRef = useRef<HTMLElement>(null)
@@ -272,9 +273,14 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
     value: CreateOperationalRequestPayload[K],
   ) => setForm((current) => ({ ...current, [key]: value }))
 
-  const resetComposer = () => {
-    setForm(EMPTY_FORM)
+  const closeComposer = () => {
     setShowForm(false)
+    setError('')
+  }
+
+  const resetComposer = () => {
+    closeComposer()
+    setForm(EMPTY_FORM)
     setCorrectionId(null)
   }
 
@@ -334,6 +340,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
 
   const beginResubmit = () => {
     if (!selected) return
+    setError('')
     setCorrectionId(selected.id)
     setForm({
       requestType: selected.requestType,
@@ -392,6 +399,9 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
   }
 
   const composerIsCorrection = correctionId !== null
+  const composerTitle = guardForm
+    ? (composerIsCorrection ? 'Usba ang hangyo' : 'Paghimo og hangyo')
+    : (composerIsCorrection ? 'Correct and Resubmit' : 'Create Request')
 
   return (
     <div className="space-y-4" aria-label="Operational requests workspace">
@@ -403,35 +413,27 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
           canCreateRequest ? (
             <button
               type="button"
+              aria-haspopup="dialog"
               onClick={() => {
                 setError('')
-                if (showForm) {
-                  setShowForm(false)
-                } else {
-                  setShowForm(true)
-                }
+                setShowForm(true)
               }}
               disabled={busy}
-              className={showForm ? 'soc-btn-secondary' : 'soc-btn-primary'}
+              className="soc-btn-primary"
             >
-              {showForm ? <X className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
-              {showForm ? 'Hide draft' : correctionId ? 'Resume correction' : 'New Request'}
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {correctionId ? 'Resume correction' : 'New Request'}
             </button>
           ) : null
         }
       />
 
-      {error ? <div role="alert" className="rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">{error}</div> : null}
+      {!showForm && error ? <div role="alert" className="rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">{error}</div> : null}
       {notice ? <div role="status" className="rounded border border-success-border bg-success-bg p-3 text-sm text-success-text">{notice}</div> : null}
 
-      {showForm ? (
-        <form lang={guardForm ? 'ceb' : undefined} onSubmit={composerIsCorrection ? submitResubmission : submitRequest} className="space-y-4 border-b border-border pb-5">
-          <div className="flex items-center gap-2 text-text-primary">
-            <FilePenLine className="h-5 w-5" aria-hidden="true" />
-            <h3 className="font-semibold">{guardForm
-              ? (composerIsCorrection ? 'Usba ang hangyo' : 'Paghimo og hangyo')
-              : (composerIsCorrection ? 'Correct and Resubmit' : 'Create Request')}</h3>
-          </div>
+      <SentinelModal open={showForm} onClose={closeComposer} title={composerTitle} size="lg" closeDisabled={busy} initialFocusRef={subjectRef}>
+        <form lang={guardForm ? 'ceb' : undefined} onSubmit={composerIsCorrection ? submitResubmission : submitRequest} className="space-y-4">
+          {error && <div role="alert" className="rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">{error}</div>}
           <div className="grid gap-4 md:grid-cols-2">
             <label className="text-sm font-medium text-text-secondary">
               {guardForm ? 'Matang sa hangyo' : 'Request type'}
@@ -483,7 +485,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
           </div> : null}
           <label className="block text-sm font-medium text-text-secondary">
             {guardForm ? 'Hilisgutan' : 'Subject'}
-            <input required maxLength={255} value={form.subject} onChange={(event) => updateForm('subject', event.target.value)} className="mt-1 min-h-11 w-full rounded border border-border bg-background px-3 text-text-primary" />
+            <input ref={subjectRef} required maxLength={255} value={form.subject} onChange={(event) => updateForm('subject', event.target.value)} className="mt-1 min-h-11 w-full rounded border border-border bg-background px-3 text-text-primary" />
           </label>
           <label className="block text-sm font-medium text-text-secondary">
             {guardForm ? 'Rason sa hangyo' : 'Reason and purpose'}
@@ -495,7 +497,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
               : (guardForm ? 'Dugang detalye' : 'Additional details')}
             <textarea required={form.requestType === 'firearm_registration'} maxLength={4000} rows={3} value={form.details ?? ''} onChange={(event) => updateForm('details', event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-3 text-text-primary" />
           </label>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <button type="button" disabled={busy} onClick={resetComposer} className="soc-btn-secondary">{guardForm ? 'Kansela' : 'Cancel'}</button>
             <button type="submit" disabled={busy || (needsResource && !form.resourceId)} className="soc-btn soc-btn-primary min-h-11 disabled:opacity-50">
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : composerIsCorrection ? <RotateCcw className="h-4 w-4" aria-hidden="true" /> : <ClipboardCheck className="h-4 w-4" aria-hidden="true" />}
@@ -503,7 +505,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
             </button>
           </div>
         </form>
-      ) : null}
+      </SentinelModal>
 
       <div className="flex flex-wrap items-end justify-between gap-3" aria-label="Request filters">
         <div className="flex flex-wrap gap-3">

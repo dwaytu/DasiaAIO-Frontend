@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type FC, type FormEvent } from 'react'
-import { ChevronLeft, ChevronRight, Download, FileText, Printer, RefreshCw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileText, Printer, RefreshCw } from 'lucide-react'
 import DisclosureArrow from './shared/DisclosureArrow'
 import OperationalShell from './layout/OperationalShell'
+import WorkbookExportButton from './shared/WorkbookExportButton'
+import { downloadWorkbook, excelManilaDate, EXCEL_DATE_TIME, EXCEL_DECIMAL, workbookDateStamp } from '../utils/spreadsheetWorkbook'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 import type { User } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
@@ -114,37 +116,21 @@ function statusClass(status: string): string {
   }
 }
 
-function csvCell(value: unknown): string {
-  const normalized = value == null ? '' : String(value)
-  return `"${normalized.replace(/"/g, '""')}"`
-}
-
-function downloadCsv(items: DtrRecord[]): void {
-  const header = ['Guard', 'Guard ID', 'Site', 'Scheduled Start', 'Scheduled End', 'Recorded Check In', 'Recorded Check Out', 'Verified Check In', 'Verified Check Out', 'Late Minutes', 'Recorded Hours', 'Verified Hours', 'Status']
-  const rows = items.map((item) => [
-    item.guardName,
-    item.guardId,
-    item.clientSite,
-    formatDateTime(item.scheduledStart),
-    formatDateTime(item.scheduledEnd),
-    formatDateTime(item.actualCheckIn),
-    formatDateTime(item.actualCheckOut),
-    formatDateTime(item.verifiedCheckIn),
-    formatDateTime(item.verifiedCheckOut),
-    item.lateMinutes ?? '',
-    item.totalHours ?? '',
-    item.verifiedHours ?? '',
-    shiftStatusLabel(item.status),
-  ])
-  const content = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `sentinel-dtr-${new Date().toISOString().slice(0, 10)}.csv`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+function downloadAttendanceWorkbook(report: DtrResponse, context: string) {
+  const timestampColumns = ['Scheduled start', 'Scheduled end', 'Recorded check-in', 'Recorded check-out', 'Verified check-in', 'Verified check-out']
+  return downloadWorkbook(`sentinel-dtr-${workbookDateStamp()}-page-${report.page}`, [{
+    name: 'Attendance records',
+    title: 'SENTINEL | Daily Time Record',
+    context,
+    frozenColumns: 2,
+    columns: ['Guard', 'Site', 'Status', ...timestampColumns.map((header) => ({ header, format: EXCEL_DATE_TIME })),
+      'Late minutes', { header: 'Recorded hours', format: EXCEL_DECIMAL }, { header: 'Verified hours', format: EXCEL_DECIMAL }, 'Guard ID'],
+    rows: report.items.map((item) => [
+      item.guardName, item.clientSite, shiftStatusLabel(item.status),
+      ...[item.scheduledStart, item.scheduledEnd, item.actualCheckIn, item.actualCheckOut, item.verifiedCheckIn, item.verifiedCheckOut].map((date) => excelManilaDate(date, true)),
+      item.lateMinutes, item.totalHours, item.verifiedHours, item.guardId,
+    ]),
+  }])
 }
 
 const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
@@ -325,9 +311,10 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
                 <button type="button" disabled={!ready || report.items.length === 0} onClick={() => window.print()} className="soc-btn-secondary" title="Print official timesheet">
                   <Printer className="h-4 w-4" aria-hidden="true" /> Print Official Timesheet
                 </button>
-                <button type="button" onClick={() => { downloadCsv(report.items); setExportNotice('Current report page exported as CSV.') }} disabled={!ready || report.items.length === 0} className="soc-btn-utility" title="Export current page as CSV">
-                  <Download className="h-4 w-4" aria-hidden="true" /> Export CSV
-                </button>
+                <WorkbookExportButton disabled={!ready || report.items.length === 0} className="soc-btn-utility" title="Export current page as an Excel workbook" onExport={async () => {
+                  await downloadAttendanceWorkbook(report, `${periodLabel}: ${reportingPeriod} | Page ${report.page} of ${totalPages} | ${report.total} matching records | Philippine time`)
+                  setExportNotice('Current report page exported to Excel.')
+                }} />
                 {!error && <button type="button" disabled={loading} onClick={() => setRevision((value) => value + 1)} className="soc-btn-utility">
                   <RefreshCw className="h-4 w-4" aria-hidden="true" /> Update attendance records
                 </button>}

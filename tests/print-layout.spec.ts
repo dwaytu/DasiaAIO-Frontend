@@ -1,4 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
+import { createRequire } from 'node:module'
+
+const ExcelJS: typeof import('exceljs') = createRequire(import.meta.url)('exceljs')
 
 const testUser = {
   id: 'admin-1',
@@ -111,27 +114,28 @@ test('analytics keeps the displayed reporting period tied to loaded data', async
 
   await page.goto('/analytics')
   const print = page.getByRole('button', { name: 'Print analytics report' })
-  const exportCsv = page.getByRole('button', { name: 'Export CSV' })
+  const exportExcel = page.getByRole('button', { name: 'Export Excel' })
   await expect(print).toBeEnabled()
-  await expect(exportCsv).toBeEnabled()
+  await expect(exportExcel).toBeEnabled()
   await page.getByLabel('Reporting period').selectOption('7')
   await expect(print).toBeDisabled()
-  await expect(exportCsv).toBeDisabled()
+  await expect(exportExcel).toBeDisabled()
   await expect(page.getByText(/Showing the last 30-day report/)).toBeVisible()
   failShortReport = false
   await page.getByRole('button', { name: 'Retry now' }).click()
   await expect(print).toBeEnabled()
-  const [download] = await Promise.all([page.waitForEvent('download'), exportCsv.click()])
-  expect(download.suggestedFilename()).toMatch(/^sentinel-analytics-7-days-\d{4}-\d{2}-\d{2}\.csv$/)
-  const stream = await download.createReadStream()
-  const chunks: Buffer[] = []
-  for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
-  const csv = Buffer.concat(chunks).toString('utf8')
-  expect(csv).toContain('"Section","Date (Manila)","Metric","Value","Unit"')
-  expect(csv).toContain('"Report","","Period","7","days"')
-  expect(csv).toContain('"Daily attendance","2026-09-17","Attendance rate","50","%"')
-  expect(csv).toContain('"Daily attendance","2026-09-18","Attendance rate","","%"')
-  expect(csv).toContain('"Daily evaluations","2026-09-17","Average rating","4","out of 5"')
+  const [download] = await Promise.all([page.waitForEvent('download'), exportExcel.click()])
+  expect(download.suggestedFilename()).toMatch(/^sentinel-analytics-7-days-\d{4}-\d{2}-\d{2}\.xlsx$/)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile((await download.path())!)
+  expect(workbook.worksheets.map(({ name }) => name)).toEqual(['Summary', 'Daily attendance', 'Daily evaluations'])
+  expect(workbook.getWorksheet('Summary')?.getCell('A2').value).toContain('Last 7 days')
+  const attendance = workbook.getWorksheet('Daily attendance')!
+  expect(attendance.getCell('A4').value).toEqual(new Date('2026-09-17'))
+  expect(attendance.getCell('F4').value).toBe(0.5)
+  expect(attendance.getCell('F4').numFmt).toBe('0.0%')
+  expect(attendance.getCell('F5').value).toBeNull()
+  expect(workbook.getWorksheet('Daily evaluations')?.getCell('B4').value).toBe(4)
   await page.emulateMedia({ media: 'print' })
   await expect(page.locator('.analytics-print-heading')).toContainText('Last 7 days')
   await expect(page.locator('.analytics-print-heading')).toContainText('PHT')

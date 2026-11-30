@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { Bell, Download, Printer, RefreshCw } from 'lucide-react'
+import { Bell, Printer, RefreshCw } from 'lucide-react'
+import WorkbookExportButton from './WorkbookExportButton'
 import ReportUpdateStatus from './ReportUpdateStatus'
 import DisclosureArrow from './DisclosureArrow'
 
@@ -26,7 +27,7 @@ interface Props {
   onFilterChange: (filters: DocumentReportFilters) => void
   onApply: () => void
   onClear: () => void
-  onExport: () => void
+  onExport: () => Promise<void>
   onSyncAlerts: () => void
   onRefresh: () => void
   onPageChange: (page: number) => void
@@ -52,7 +53,7 @@ export default function DocumentReportLayout({
           <div className="flex flex-wrap items-center gap-2 print:hidden" role="group" aria-label="Report actions">
             {!error && <button type="button" onClick={onRefresh} disabled={loading} className={toolbarButton}><RefreshCw size={16} aria-hidden="true" /> Update report</button>}
             <button type="button" onClick={() => window.print()} disabled={!canExport} className={toolbarButton}><Printer size={16} aria-hidden="true" /> Print</button>
-            <button type="button" onClick={onExport} disabled={!canExport} className={toolbarButton}><Download size={16} aria-hidden="true" /> CSV</button>
+            <WorkbookExportButton onExport={onExport} disabled={!canExport} className={toolbarButton} title="Export current page as an Excel workbook" />
             <button type="button" onClick={onSyncAlerts} disabled={syncing || loading || Boolean(error)} className="soc-btn-secondary"><Bell size={16} aria-hidden="true" /> {syncing ? 'Syncing alerts…' : 'Sync alerts'}</button>
           </div>
         </div>

@@ -1,3 +1,5 @@
+import { excelManilaDate, EXCEL_DATE, EXCEL_DECIMAL, EXCEL_PERCENT, type WorkbookSheet } from './spreadsheetWorkbook'
+
 export interface AnalyticsData {
   overview: {
     total_guards: number
@@ -80,7 +82,7 @@ export interface AnalyticsData {
   }>
 }
 
-export interface PerformanceCsvRow {
+export interface PerformanceExportRow {
   guardName: string
   totalShifts: number
   attendedShifts: number
@@ -106,25 +108,16 @@ export function resolveUnavailable(total: number, available: number, reported?: 
   return Math.max(0, total - available)
 }
 
-function escapeCsv(value: string | number): string {
-  const normalized = String(value).replace(/"/g, '""')
-  return `"${normalized}"`
-}
-
 export function calculateAttendanceRate(attended: number, noShows: number): number | null {
   const assessed = attended + noShows
   return assessed > 0 ? Math.round(attended * 1000 / assessed) / 10 : null
 }
 
-export function buildAnalyticsCsv(data: AnalyticsData, periodDays: number, loadedAt: number, stale: boolean): string {
-  const rows: (string | number)[][] = [
-    ['Section', 'Date (Manila)', 'Metric', 'Value', 'Unit'],
-    ['Report', '', 'Period', periodDays, 'days'],
-    ['Report', '', 'Data loaded at (UTC)', new Date(loadedAt).toISOString(), ''],
-    ['Report', '', 'Latest refresh', stale ? 'Failed; last loaded data retained' : 'Successful', ''],
-  ]
+export function analyticsWorkbookSheets(data: AnalyticsData, periodDays: number, loadedAt: number, stale: boolean): WorkbookSheet[] {
+  const context = 'Last ' + periodDays + ' days for attendance and evaluations | Data loaded ' + new Date(loadedAt).toISOString() + ' (UTC)' + (stale ? ' | Latest refresh failed' : '')
+  const summaryRows: (string | number | undefined)[][] = []
 
-  const addMetrics = (section: string, metrics: Record<string, number | undefined>, date = '') => {
+  const addMetrics = (section: string, metrics: Record<string, number | undefined>) => {
     for (const [metric, value] of Object.entries(metrics)) {
       if (!/^[a-z][a-z_]*$/.test(metric)) continue
       const unit = metric.endsWith('_rate') ? '%'
@@ -133,78 +126,75 @@ export function buildAnalyticsCsv(data: AnalyticsData, periodDays: number, loade
         : metric === 'period_days' ? 'days'
         : ''
       const label = metric.replace(/_/g, ' ')
-      rows.push([section, date, label[0].toUpperCase() + label.slice(1), typeof value === 'number' && Number.isFinite(value) ? value : '', unit])
+      summaryRows.push([section, label[0].toUpperCase() + label.slice(1), typeof value === 'number' && Number.isFinite(value) ? value : undefined, unit])
     }
   }
 
   const attendance = data.attendance_analytics
-  const hasAssessments = attendance.attended_shifts + attendance.no_shows > 0
+  const assessed = attendance.attended_shifts + attendance.no_shows
   addMetrics('Operational snapshot', data.overview)
-  addMetrics('Performance metrics', {
-    ...data.performance_metrics,
-    guard_attendance_rate: hasAssessments ? data.performance_metrics.guard_attendance_rate : undefined,
-  })
+  addMetrics('Performance metrics', { ...data.performance_metrics, guard_attendance_rate: assessed > 0 ? data.performance_metrics.guard_attendance_rate : undefined })
   addMetrics('Resource utilization', data.resource_utilization)
   addMetrics('Mission activity', data.mission_stats)
-  addMetrics('Attendance summary', {
-    ...attendance,
-    attendance_rate: hasAssessments ? attendance.attendance_rate : undefined,
-  })
-  for (const { date, ...counts } of data.attendance_trend) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
-    addMetrics('Daily attendance', {
-      ...counts,
-      assessed_shifts: counts.attended_shifts + counts.no_shows,
-      attendance_rate: calculateAttendanceRate(counts.attended_shifts, counts.no_shows) ?? undefined,
-    }, date)
-  }
+  addMetrics('Attendance summary', { ...attendance, attendance_rate: assessed > 0 ? attendance.attendance_rate : undefined })
 
   if (data.evaluation_analytics) {
     const { rating_distribution, ...summary } = data.evaluation_analytics
-    addMetrics('Evaluation summary', {
-      ...summary,
-      average_rating: summary.total_evaluations > 0 ? summary.average_rating : undefined,
-    })
+    addMetrics('Evaluation summary', { ...summary, average_rating: summary.total_evaluations > 0 ? summary.average_rating : undefined })
     for (const { rating, count } of rating_distribution) {
       if (Number.isFinite(rating) && Number.isFinite(count)) {
-        rows.push(['Rating distribution', '', `Rating ${rating} out of 5`, count, 'evaluations'])
+        summaryRows.push(['Rating distribution', `Rating ${rating} out of 5`, count, 'evaluations'])
       }
     }
   }
-  for (const { date, ...metrics } of data.evaluation_trend ?? []) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      addMetrics('Daily evaluations', {
-        ...metrics,
-        average_rating: metrics.evaluation_count > 0 ? metrics.average_rating : undefined,
-      }, date)
-    }
-  }
 
-  return rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n')
+  const sheets: WorkbookSheet[] = [
+    { name: 'Summary', title: 'SENTINEL | Operational analytics', context, columns: ['Section', 'Metric', 'Value', 'Unit'], rows: summaryRows },
+    {
+      name: 'Daily attendance',
+      title: 'SENTINEL | Daily guard attendance',
+      context: `${context} | Dates in Philippine time`,
+      columns: [{ header: 'Date (PHT)', format: EXCEL_DATE }, 'Scheduled', 'Assessed', 'Attended', 'No-shows',
+        { header: 'Attendance rate', format: EXCEL_PERCENT }, 'On time', 'Late', 'Completed', 'Partial', 'Authorized early release', 'Awaiting review'],
+      rows: data.attendance_trend.map((day) => {
+        const rate = calculateAttendanceRate(day.attended_shifts, day.no_shows)
+        return [excelManilaDate(day.date), day.scheduled_shifts, day.attended_shifts + day.no_shows, day.attended_shifts, day.no_shows,
+          rate === null ? null : rate / 100, day.on_time_check_ins, day.late_check_ins, day.completed_shifts,
+          day.partial_shifts, day.authorized_early_releases, day.unresolved_shifts]
+      }),
+    },
+  ]
+  if (data.evaluation_trend) {
+    sheets.push({
+      name: 'Daily evaluations',
+      title: 'SENTINEL | Daily guard evaluations',
+      context: `${context} | Dates in Philippine time`,
+      columns: [{ header: 'Date (PHT)', format: EXCEL_DATE }, { header: 'Average rating (out of 5)', format: EXCEL_DECIMAL }, 'Evaluations'],
+      rows: data.evaluation_trend.map((day) => [
+        excelManilaDate(day.date), day.evaluation_count > 0 ? day.average_rating : null, day.evaluation_count,
+      ]),
+    })
+  }
+  return sheets
 }
 
-export function buildPerformanceCsv(guards: PerformanceCsvRow[]): string {
-  const rows = [
-    ['Guard', 'Attendance Rate', 'Attended Shifts', 'Total Shifts', 'Late Check-ins', 'Completed Shifts', 'No-shows', 'Incident Reports Filed', 'Average Evaluator Rating', 'Evaluation Count', 'Period Merit Score', 'Shifts Covered', 'Shifts Replaced', 'Partial Shifts', 'Authorized Early Releases', 'Awaiting Review'],
-    ...guards.map((guard) => [
-      guard.guardName,
-      guard.attendanceRate,
-      guard.attendedShifts,
-      guard.totalShifts,
-      guard.lateCheckIns,
-      guard.completedShifts,
-      guard.noShows,
-      guard.incidentReportsSubmitted,
-      guard.evaluationCount > 0 ? guard.averageClientRating : '',
-      guard.evaluationCount,
-      guard.meritScore,
-      guard.replacementFrequency,
-      guard.shiftsReplaced ?? '',
-      guard.partialShifts ?? '',
-      guard.authorizedEarlyReleases ?? '',
-      guard.unresolvedShifts ?? '',
+export function performanceWorkbookSheet(guards: PerformanceExportRow[], context: string): WorkbookSheet {
+  return {
+    name: 'Guard performance',
+    title: 'SENTINEL | Guard performance',
+    context,
+    frozenColumns: 1,
+    columns: [
+      'Guard', { header: 'Attendance rate', format: EXCEL_PERCENT }, 'Attended shifts', 'Total shifts', 'Late check-ins',
+      'Completed shifts', 'No-shows', 'Incident reports filed', { header: 'Average evaluator rating', format: EXCEL_DECIMAL },
+      'Evaluation count', { header: 'Period merit score', format: EXCEL_DECIMAL }, 'Shifts covered', 'Shifts replaced',
+      'Partial shifts', 'Authorized early releases', 'Awaiting review',
+    ],
+    rows: guards.map((guard) => [
+      guard.guardName, guard.attendedShifts + guard.noShows > 0 ? guard.attendanceRate / 100 : null,
+      guard.attendedShifts, guard.totalShifts, guard.lateCheckIns, guard.completedShifts, guard.noShows, guard.incidentReportsSubmitted,
+      guard.evaluationCount > 0 ? guard.averageClientRating : null, guard.evaluationCount, guard.meritScore,
+      guard.replacementFrequency, guard.shiftsReplaced, guard.partialShifts, guard.authorizedEarlyReleases, guard.unresolvedShifts,
     ]),
-  ]
-
-  return rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n')
+  }
 }

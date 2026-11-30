@@ -3,6 +3,7 @@ import { ShieldCheck } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { formatLicenseExpiry } from '../utils/formatLicenseExpiry'
+import { downloadWorkbook, excelManilaDate, EXCEL_DATE, workbookDateStamp } from '../utils/spreadsheetWorkbook'
 import DocumentReportLayout from './shared/DocumentReportLayout'
 import { useComplianceReport } from '../hooks/useComplianceReport'
 import CompactRecord from './shared/CompactRecord'
@@ -44,17 +45,6 @@ const STATUS_OPTIONS = [
   ['compliant', 'Compliant'],
 ]
 
-function formatDate(value?: string | null): string {
-  if (!value) return '-'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleDateString()
-}
-
-function escapeCsv(value: unknown): string {
-  const text = String(value ?? '')
-  return `"${text.replace(/"/g, '""')}"`
-}
-
 function statusClass(status: string): string {
   if (status === 'expired' || status === 'no_license') return 'border-danger-border bg-danger-bg text-danger-text'
   if (status === 'expiring_soon') return 'border-warning-border bg-warning-bg text-warning-text'
@@ -94,24 +84,26 @@ export default function GuardLicenseComplianceReport() {
     setAppliedFilters({ ...filters })
   }
 
-  const exportCsv = () => {
+  const exportWorkbook = async () => {
+    if (!report) return
     const header = ['Guard', 'Guard number', 'License number', 'Issued', 'Expiry', 'Days remaining', 'Compliance status']
-    const rows = (report?.items ?? []).map((item) => [
+    const rows = report.items.map((item) => [
       item.guardName,
-      item.guardNumber ?? '',
+      item.guardNumber == null ? null : String(item.guardNumber),
       item.licenseNumber ?? '',
-      formatDate(item.licenseIssuedDate),
-      formatDate(item.licenseExpiryDate),
+      excelManilaDate(item.licenseIssuedDate),
+      excelManilaDate(item.licenseExpiryDate),
       item.licenseDaysRemaining ?? '',
       item.complianceStatus,
     ])
-    const csv = [header, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = 'guard-license-compliance-report.csv'
-    anchor.click()
-    URL.revokeObjectURL(url)
+    const dates = ["Issued","Expiry"]
+    await downloadWorkbook(`sentinel-guard-license-compliance-${workbookDateStamp()}-page-${report.page}`, [{
+      name: 'Guard license compliance',
+      title: 'SENTINEL | Guard license compliance',
+      context: `Page ${report.page} of ${Math.max(1, Math.ceil(report.total / report.pageSize))} | ${report.total} matching records`,
+      columns: header.map((label) => dates.includes(label) ? { header: label, format: EXCEL_DATE } : label),
+      rows,
+    }])
   }
 
   const syncNotifications = async () => {
@@ -163,7 +155,7 @@ export default function GuardLicenseComplianceReport() {
         setAppliedFilters(defaults)
         setPage(1)
       }}
-      onExport={exportCsv}
+      onExport={exportWorkbook}
       onSyncAlerts={() => void syncNotifications()}
       onRefresh={refresh}
       onPageChange={setPage}

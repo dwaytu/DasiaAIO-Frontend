@@ -82,7 +82,7 @@ describe('DtrReport printing', () => {
     render(<DtrReport user={{ id: 'admin-1', email: 'admin@example.com', username: 'admin', role: 'admin' }} onLogout={jest.fn()} />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load attendance records')
-    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Export Excel' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Retry attendance records' }))
     expect(await screen.findByRole('table')).toBeInTheDocument()
   })

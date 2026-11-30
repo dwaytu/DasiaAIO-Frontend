@@ -3,6 +3,7 @@ import { ShieldCheck } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { formatLicenseExpiry } from '../utils/formatLicenseExpiry'
+import { downloadWorkbook, excelManilaDate, EXCEL_DATE, workbookDateStamp } from '../utils/spreadsheetWorkbook'
 import DocumentReportLayout from './shared/DocumentReportLayout'
 import { useComplianceReport } from '../hooks/useComplianceReport'
 import CompactRecord from './shared/CompactRecord'
@@ -56,11 +57,6 @@ function formatDate(value?: string | null): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString()
 }
 
-function escapeCsv(value: unknown): string {
-  const text = String(value ?? '')
-  return `"${text.replace(/"/g, '""')}"`
-}
-
 function statusClass(status: string): string {
   if (status === 'expired' || status === 'no_permit') return 'border-danger-border bg-danger-bg text-danger-text'
   if (status === 'expiring_soon' || status === 'maintenance') return 'border-warning-border bg-warning-bg text-warning-text'
@@ -100,25 +96,27 @@ export default function FirearmComplianceReport() {
     setAppliedFilters({ ...filters })
   }
 
-  const exportCsv = () => {
+  const exportWorkbook = async () => {
+    if (!report) return
     const header = ['Serial number', 'Model', 'Caliber', 'Firearm status', 'Holder', 'Permit status', 'Permit expiry', 'Compliance status']
-    const rows = (report?.items ?? []).map((item) => [
+    const rows = report.items.map((item) => [
       item.serialNumber,
       item.model,
       item.caliber,
       item.firearmStatus,
       item.holderName || item.holderId || 'Unallocated',
       item.permitStatus || 'No permit',
-      formatDate(item.permitExpiryDate),
+      excelManilaDate(item.permitExpiryDate),
       item.complianceStatus,
     ])
-    const csv = [header, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = 'firearm-compliance-report.csv'
-    anchor.click()
-    URL.revokeObjectURL(url)
+    const dates = ["Permit expiry"]
+    await downloadWorkbook(`sentinel-firearm-compliance-${workbookDateStamp()}-page-${report.page}`, [{
+      name: 'Firearm compliance',
+      title: 'SENTINEL | Firearm compliance',
+      context: `Page ${report.page} of ${Math.max(1, Math.ceil(report.total / report.pageSize))} | ${report.total} matching records`,
+      columns: header.map((label) => dates.includes(label) ? { header: label, format: EXCEL_DATE } : label),
+      rows,
+    }])
   }
 
   const syncNotifications = async () => {
@@ -170,7 +168,7 @@ export default function FirearmComplianceReport() {
         setAppliedFilters(defaults)
         setPage(1)
       }}
-      onExport={exportCsv}
+      onExport={exportWorkbook}
       onSyncAlerts={() => void syncNotifications()}
       onRefresh={refresh}
       onPageChange={setPage}

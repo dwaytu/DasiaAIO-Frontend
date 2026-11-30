@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useId, useRef, FC, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { BarChart3, ClipboardCheck, Download, Printer, ShieldCheck, Target, Truck, UsersRound } from 'lucide-react'
+import { BarChart3, ClipboardCheck, Printer, ShieldCheck, Target, Truck, UsersRound } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { sanitizeErrorMessage } from '../utils/sanitize'
@@ -14,8 +14,10 @@ import LiveFreshnessPill from './dashboard/ui/LiveFreshnessPill'
 import LoadingSkeleton from './shared/LoadingSkeleton'
 import OperationalSummaryBand, { type OperationalSummaryItem } from './shared/OperationalSummaryBand'
 import { formatCompactNumber } from '../utils/numberFormat'
-import { buildAnalyticsCsv, calculateAttendanceRate, resolveUnavailable, type AnalyticsData } from '../utils/analyticsPresentation'
-import { MANILA_TIME_ZONE, toManilaDateInputValue } from '../utils/scheduleDateTime'
+import { analyticsWorkbookSheets, calculateAttendanceRate, resolveUnavailable, type AnalyticsData } from '../utils/analyticsPresentation'
+import WorkbookExportButton from './shared/WorkbookExportButton'
+import { downloadWorkbook, workbookDateStamp } from '../utils/spreadsheetWorkbook'
+import { MANILA_TIME_ZONE } from '../utils/scheduleDateTime'
 
 interface AnalyticsDashboardProps {
   user: User
@@ -468,18 +470,10 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
   const canOutputReport = analytics !== null && lastRefreshAt !== null && !awaitingPeriod
   const displayedAt = lastRefreshAt === null ? null : formatTime(lastRefreshAt)
 
-  const downloadAnalytics = () => {
+  const downloadAnalytics = async () => {
     if (!analytics || !displayedDateRange || lastRefreshAt === null || !canOutputReport) return
-    const csv = buildAnalyticsCsv(analytics, Number(displayedDateRange), lastRefreshAt, Boolean(error))
-    const date = toManilaDateInputValue(new Date(lastRefreshAt).toISOString())
-    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `sentinel-analytics-${displayedDateRange}-days-${date}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    const date = workbookDateStamp(new Date(lastRefreshAt))
+    await downloadWorkbook(`sentinel-analytics-${displayedDateRange}-days-${date}`, analyticsWorkbookSheets(analytics, Number(displayedDateRange), lastRefreshAt, Boolean(error)))
   }
 
   return (
@@ -525,10 +519,7 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
                 <Printer className="h-4 w-4" aria-hidden="true" />
                 Print report
               </button>
-              <button type="button" disabled={!canOutputReport} onClick={downloadAnalytics} className="soc-btn-secondary">
-                <Download className="h-4 w-4" aria-hidden="true" />
-                Export CSV
-              </button>
+              <WorkbookExportButton disabled={!canOutputReport} onExport={downloadAnalytics} className="soc-btn-secondary" />
               {analytics && !error && !awaitingPeriod && (
                 <div className="basis-full sm:ml-auto sm:basis-auto">
                   <LiveFreshnessPill updatedAt={lastRefreshAt} label="Analytics feed" />

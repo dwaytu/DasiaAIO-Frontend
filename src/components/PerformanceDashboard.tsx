@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CalendarCheck,
   Clock,
-  Download,
   Printer,
   Star,
   TrendingUp,
@@ -17,7 +16,9 @@ import type { User as AppUser } from '../context/AuthContext'
 import { getSidebarNav } from '../config/navigation'
 import { logError } from '../utils/logger'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
-import { buildPerformanceCsv } from '../utils/analyticsPresentation'
+import { performanceWorkbookSheet } from '../utils/analyticsPresentation'
+import { downloadWorkbook } from '../utils/spreadsheetWorkbook'
+import WorkbookExportButton from './shared/WorkbookExportButton'
 import OperationalPageHeader from './shared/OperationalPageHeader'
 import OperationalSummaryBand from './shared/OperationalSummaryBand'
 import ReportUpdateStatus from './shared/ReportUpdateStatus'
@@ -358,17 +359,10 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
     setAppliedFilters(empty)
   }
 
-  const downloadCsv = () => {
-    const blob = new Blob([buildPerformanceCsv(report.guards)], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `sentinel-guard-performance-${report.period.from ?? 'start'}-${report.period.to ?? 'present'}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
-  }
+  const downloadPerformance = () => downloadWorkbook(
+    `sentinel-guard-performance-${report.period.from ?? 'start'}-${report.period.to ?? 'present'}`,
+    [performanceWorkbookSheet(filteredGuardRows, `Reporting period: ${periodLabel}${guardSearch.trim() ? ` | Guard search: ${guardSearch.trim()}` : ''}`)],
+  )
 
   return (
     <OperationalShell
@@ -393,15 +387,11 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
               status={currentReport ? <><span className="soc-status-neutral">Period: {periodLabel}</span><ReportUpdateStatus updatedAt={currentReport.updatedAt} loading={loading} error={error} /></> : undefined}
               actions={(
                 <>
-                  <button
-                    type="button"
-                    onClick={downloadCsv}
-                    disabled={!currentReport || loading || Boolean(error) || report.guards.length === 0}
-                    className="soc-btn soc-btn-neutral inline-flex min-h-11 items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    Export CSV
-                  </button>
+                  <WorkbookExportButton
+                    onExport={downloadPerformance}
+                    disabled={!currentReport || loading || Boolean(error) || filteredGuardRows.length === 0}
+                    className="soc-btn soc-btn-neutral"
+                  />
                   <button
                     type="button"
                     onClick={() => window.print()}

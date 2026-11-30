@@ -5,6 +5,8 @@ import { getSidebarNav } from '../../config/navigation'
 import { normalizeRole } from '../../types/auth'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
+import { mdrWorkbookSheets } from '../../utils/mdrWorkbook'
+import { downloadWorkbook, workbookDateStamp } from '../../utils/spreadsheetWorkbook'
 import OperationalShell from '../layout/OperationalShell'
 import SentinelModal from '../shared/SentinelModal'
 import MdrBatchList from './MdrBatchList'
@@ -65,15 +67,8 @@ const MdrImportPage: FC<MdrImportPageProps> = ({ user, onLogout, onViewChange, a
         throw new Error(body?.error || 'Unable to export current MDR data.')
       }
 
-      const blob = await response.blob()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `sentinel-mdr-resources-${new Date().toISOString().slice(0, 10)}.csv`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      URL.revokeObjectURL(url)
+      const sheets = mdrWorkbookSheets(await response.text())
+      await downloadWorkbook(`sentinel-mdr-resources-${workbookDateStamp()}`, sheets)
       setActionMessage('Current MDR guard, firearm, and vehicle data was exported successfully.')
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Unable to export current MDR data.')
@@ -148,7 +143,7 @@ const MdrImportPage: FC<MdrImportPageProps> = ({ user, onLogout, onViewChange, a
                     className="soc-btn soc-btn-neutral inline-flex min-h-11 items-center gap-2"
                     onClick={() => { void handleExport() }}
                     disabled={isExporting || isClearing}
-                    title="Export current MDR resource data as CSV"
+                    title="Export current MDR resource data as an Excel workbook"
                   >
                     {isExporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
                     {isExporting ? 'Exporting...' : 'Export current records'}

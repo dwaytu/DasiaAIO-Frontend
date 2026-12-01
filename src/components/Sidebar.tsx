@@ -178,9 +178,6 @@ const Sidebar: FC<SidebarProps> = ({
         fixed inset-y-0 left-0 z-(--z-drawer)
         hidden w-[var(--sidebar-width)] flex-col overflow-y-auto lg:flex soc-sidebar-width-transition soc-sidebar-shell
       " ref={asideRef} style={sidebarStyle}>
-        {/* Top accent line */}
-        <div className="h-1 w-full soc-sidebar-accent" />
-
         <div className={`flex flex-1 flex-col overflow-hidden p-4 md:p-6 ${collapsed ? 'lg:px-2 lg:py-4' : 'lg:px-6 lg:py-6'}`}>
           <div className={`mb-4 flex shrink-0 items-center gap-2 border-b border-border-subtle pb-4 ${collapsed ? 'lg:justify-center' : ''}`}>
             <SidebarBrand
@@ -190,7 +187,7 @@ const Sidebar: FC<SidebarProps> = ({
             />
           </div>
 
-          <nav aria-label="Workspace routes" className="flex min-h-0 flex-1 flex-col overflow-y-auto" ref={navRef}>
+          <nav aria-label="Workspace routes" className="soc-sidebar-scroll flex min-h-0 flex-1 flex-col overflow-y-auto" ref={navRef}>
             {(() => {
               const visibleGroups = groupNavigationItems(items)
               return visibleGroups.map(({ name: groupName, items: groupItems }, index) => (

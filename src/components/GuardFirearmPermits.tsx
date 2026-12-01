@@ -125,7 +125,7 @@ const GuardFirearmPermits: FC<Props> = ({ user, onLogout, onViewChange, activeVi
               <div className="shrink-0 px-6 py-5 border-b border-border-subtle">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-xl font-bold text-text-primary">Guard firearm permits</h2>
+                    <h2 className="soc-section-title">Guard firearm permits</h2>
                     <p className="mt-1 text-sm text-text-secondary">Look up recorded permits and check their status and expiry dates.</p>
                   </div>
                   {canRecord && !readWarning && (
@@ -183,7 +183,7 @@ const GuardFirearmPermits: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                   ))}
                 </ul>
                 <div className="soc-scroll-area hidden min-h-0 flex-1 overflow-auto xl:block">
-                  <table className="w-full border-collapse [&_td]:wrap-anywhere">
+                  <table className="soc-register-table [&_td]:wrap-anywhere">
                     <thead className="thead-glass">
                       <tr>
                         <th className="px-4 py-3 text-left font-semibold text-text-primary border-b-2 border-border text-sm uppercase tracking-wider">Guard ID</th>
@@ -294,7 +294,7 @@ function RecordPermitForm({ onSaved }: { onSaved: () => void }) {
 
   return (
     <form onSubmit={save} className="space-y-4 border-b border-border-subtle p-6">
-      <h3 className="text-lg font-bold text-text-primary">Record an issued permit</h3>
+      <h3 className="soc-card-title">Record an issued permit</h3>
       <p className="text-sm text-text-secondary">Enter the details from the issued permit. Dates are in Philippine time.</p>
       {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
       {!options && !error && <p role="status" className="text-sm text-text-secondary">Loading permit form options…</p>}

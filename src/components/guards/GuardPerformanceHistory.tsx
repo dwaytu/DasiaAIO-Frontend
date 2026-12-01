@@ -1,3 +1,4 @@
+import Pagination from '../shared/Pagination'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
@@ -237,13 +238,7 @@ export default function GuardPerformanceHistory({
         </div>
       ) : null}
       {(lastPage > 1 || page > 1) ? (
-        <nav className="mt-4 flex flex-wrap items-center justify-between gap-2" aria-label="History pages">
-          <button type="button" className="soc-btn soc-btn-neutral min-h-11" disabled={page <= 1 || loading}
-            onClick={() => setPage((value) => value - 1)}>Previous</button>
-          <span className="text-xs text-text-secondary">Page {page} of {Math.max(page, lastPage)}</span>
-          <button type="button" className="soc-btn soc-btn-neutral min-h-11" disabled={page >= lastPage || loading || error}
-            onClick={() => setPage((value) => value + 1)}>Next</button>
-        </nav>
+        <Pagination label="History pages" className="mt-4" page={page} pageCount={Math.max(page, lastPage)} hasNextPage={!error && page < lastPage} loading={loading} onPageChange={setPage} />
       ) : null}
     </SentinelModal>
   )

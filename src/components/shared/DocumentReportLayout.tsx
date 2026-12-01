@@ -1,3 +1,4 @@
+import Pagination from './Pagination'
 import { useState, type ReactNode } from 'react'
 import { Bell, Printer, RefreshCw } from 'lucide-react'
 import WorkbookExportButton from './WorkbookExportButton'
@@ -99,11 +100,7 @@ export default function DocumentReportLayout({
         {children}
 
         {totalPages > 1 || page > 1 ? (
-          <nav aria-label="Report pages" className="mt-4 flex flex-wrap items-center justify-end gap-2 print:hidden">
-            <button type="button" disabled={loading || page <= 1} onClick={() => onPageChange(page - 1)} className={toolbarButton}>Previous</button>
-            <span className="text-sm text-text-secondary">Page {page} of {totalPages}</span>
-            <button type="button" disabled={loading || page >= totalPages} onClick={() => onPageChange(page + 1)} className={toolbarButton}>Next</button>
-          </nav>
+          <Pagination label="Report pages" className="mt-4 print:hidden" page={page} pageCount={totalPages} loading={loading} onPageChange={onPageChange} />
         ) : null}
       </section>
   )

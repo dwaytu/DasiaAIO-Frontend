@@ -1,5 +1,6 @@
+import Pagination from './shared/Pagination'
 import { useEffect, useState, FC } from 'react'
-import { CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, PackageCheck, Plus, ShieldCheck, Users, X } from 'lucide-react'
+import { CheckCircle2, ClipboardCheck, PackageCheck, Plus, ShieldCheck, Users, X } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { logError } from '../utils/logger'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
@@ -466,11 +467,9 @@ const FirearmAllocation: FC<Props> = ({ user, onLogout, onViewChange, activeView
             {!registerLoading && !registerError && totalAllocations > 0 && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4 text-sm text-text-secondary">
                 <p>Showing <span className="font-semibold text-text-primary">{firstVisible}-{lastVisible}</span> of <span className="font-semibold text-text-primary">{totalAllocations}</span> records</p>
-                {pageCount > 1 && <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={currentPage === 1} className="soc-btn-secondary" aria-label="Previous allocation page"><ChevronLeft size={16} aria-hidden="true" />Previous</button>
-                  <span className="font-semibold text-text-primary" aria-live="polite">Page {currentPage} of {pageCount}</span>
-                  <button type="button" onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))} disabled={currentPage === pageCount} className="soc-btn-secondary" aria-label="Next allocation page">Next<ChevronRight size={16} aria-hidden="true" /></button>
-                </div>}
+                {pageCount > 1 && <Pagination label="Allocation pages" page={currentPage} pageCount={pageCount}
+                  onPageChange={setCurrentPage} previousLabel="Previous allocation page" nextLabel="Next allocation page"
+                />}
               </div>
             )}
           </section>

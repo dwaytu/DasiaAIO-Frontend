@@ -1378,7 +1378,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
           userDisplayName={user.full_name || user.username || user.id}
           siteName={currentShift?.client_site}
         />
-        <section ref={workspaceNavRef} className="guard-sticky-inner" aria-label="Guard primary navigation">
+        <section ref={workspaceNavRef} className="guard-sticky-inner">
           <nav aria-label="Guard primary navigation">
             <ul className="guard-sticky-nav">
               {navItems.map((item) => {

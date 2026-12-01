@@ -1,5 +1,5 @@
-import { FC, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, KeyRound, MapPin, Pencil, Plus, Search, Shield, Trash2, Truck, Users } from 'lucide-react'
+import { FC, FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { KeyRound, MapPin, Pencil, Plus, Search, Shield, Trash2, Truck, Users } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
 import { logError } from '../../utils/logger'
@@ -11,6 +11,8 @@ import EmptyState from '../shared/EmptyState'
 import ConfirmationDialog from '../shared/ConfirmationDialog'
 import LoadingSkeleton from '../shared/LoadingSkeleton'
 import SentinelModal from '../shared/SentinelModal'
+import Pagination from '../shared/Pagination'
+import CompactRecord from '../shared/CompactRecord'
 import FirearmCustodyReviewAction, { applyFirearmCustodyReview } from '../shared/FirearmCustodyReviewAction'
 import EditUserModal from '../EditUserModal'
 import CreateGuardAccountModal from './CreateGuardAccountModal'
@@ -122,7 +124,27 @@ const ResourceManagementPanel: FC<ResourceManagementPanelProps> = ({
   canDeleteGuardAccounts,
   isSupervisorViewer,
 }) => {
-  const [activeTab, setActiveTab] = useState<ManageTab>('guards')
+  const [selectedTab, setSelectedTab] = useState<ManageTab>('guards')
+  const [focusedTab, setFocusedTab] = useState<ManageTab | null>(null)
+  const tabGroupId = useId()
+  const tabs = TAB_CONFIG.filter(({ key }) => key !== 'accounts' || Boolean(accountDirectory))
+  const activeTab = tabs.some(({ key }) => key === selectedTab) ? selectedTab : 'guards'
+  const focusableTab = tabs.some(({ key }) => key === focusedTab) ? focusedTab : activeTab
+  const tabId = (key: ManageTab) => `${tabGroupId}-tab-${key}`
+  const panelId = (key: ManageTab) => `${tabGroupId}-panel-${key}`
+
+  const moveTabFocus = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    const last = tabs.length - 1
+    const nextIndex = {
+      ArrowLeft: index === 0 ? last : index - 1,
+      ArrowRight: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    }[event.key]
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    document.getElementById(tabId(tabs[nextIndex].key))?.focus()
+  }
   const { user } = useAuth()
   const role = normalizeRole(user?.role)
   const canExport = role === 'admin' || role === 'superadmin'
@@ -140,20 +162,27 @@ const ResourceManagementPanel: FC<ResourceManagementPanelProps> = ({
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border-subtle pb-2">
-        <nav className="grid w-full grid-cols-3 gap-1 sm:flex sm:w-auto sm:flex-wrap" aria-label="Resource tabs">
-          {TAB_CONFIG.filter(({ key }) => key !== 'accounts' || Boolean(accountDirectory)).map(({ key, label, icon: Icon }) => (
+        <div role="tablist" className="grid w-full grid-cols-3 gap-1 sm:flex sm:w-auto sm:flex-wrap" aria-label="Resource tabs"
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTab(null) }}>
+          {tabs.map(({ key, label, icon: Icon }, index) => (
             <button
               key={key}
               type="button"
-              onClick={() => setActiveTab(key)}
-              aria-current={activeTab === key ? 'page' : undefined}
-              className="soc-btn-utility min-w-0 px-1.5 text-xs sm:px-3 sm:text-sm"
+              id={tabId(key)}
+              role="tab"
+              tabIndex={focusableTab === key ? 0 : -1}
+              aria-selected={activeTab === key}
+              aria-controls={panelId(key)}
+              onFocus={() => setFocusedTab(key)}
+              onKeyDown={(event) => moveTabFocus(event, index)}
+              onClick={() => setSelectedTab(key)}
+              className="soc-btn-utility soc-resource-tab min-w-0 px-1.5 text-xs sm:px-3 sm:text-sm"
             >
               <Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />
               {label}
             </button>
           ))}
-        </nav>
+        </div>
         {canExport && (
           <div key={activeTab} className="flex flex-wrap items-center gap-2">
             <WorkbookExportButton
@@ -164,28 +193,32 @@ const ResourceManagementPanel: FC<ResourceManagementPanelProps> = ({
           </div>
         )}
       </div>
-      {isSupervisorViewer && directoryTab && <p className="text-sm text-text-secondary">Limited management access: supervisors can update guard accounts. Account deletion requires an administrator.</p>}
-
-      {directoryTab && directoryError && <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2" role="alert">
-        <p>{directoryError}</p>
-        {onRetryDirectory && <button type="button" className="soc-btn-secondary" onClick={onRetryDirectory} disabled={directoryLoading}>Retry accounts</button>}
-      </div>}
-      <div key={activeTab} className="animate-section-enter">
-        {directoryTab && directoryLoading && <LoadingSkeleton variant="table" />}
-        {activeTab === 'guards' && !directoryLoading && (!directoryError || users.length > 0) && (
-          <GuardsTab
-            users={users}
-            onDeleteUser={onDeleteUser}
-            onUsersChanged={onUsersChanged}
-            canManageGuardAccounts={canManageGuardAccounts}
-            canDeleteGuardAccounts={canDeleteGuardAccounts}
-          />
-        )}
-        {activeTab === 'accounts' && !directoryLoading && (!directoryError || users.length > 0) && accountDirectory}
-        {activeTab === 'firearms' && <FirearmsTab />}
-        {activeTab === 'vehicles' && <VehiclesTab />}
-        {activeTab === 'clients' && <ClientSitesTab />}
-      </div>
+      {tabs.map(({ key }) => (
+        <div key={key} role="tabpanel" id={panelId(key)} aria-labelledby={tabId(key)} hidden={activeTab !== key}
+          tabIndex={activeTab === key ? 0 : undefined} className="space-y-3 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+          {activeTab === key && <>
+            {isSupervisorViewer && directoryTab && <p className="text-sm text-text-secondary">Limited management access: supervisors can update guard accounts. Account deletion requires an administrator.</p>}
+            {directoryTab && directoryError && <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2" role="alert">
+              <p>{directoryError}</p>
+              {onRetryDirectory && <button type="button" className="soc-btn-secondary" onClick={onRetryDirectory} disabled={directoryLoading}>Retry accounts</button>}
+            </div>}
+            {directoryTab && directoryLoading && <LoadingSkeleton variant="table" />}
+            {key === 'guards' && !directoryLoading && (!directoryError || users.length > 0) && (
+              <GuardsTab
+                users={users}
+                onDeleteUser={onDeleteUser}
+                onUsersChanged={onUsersChanged}
+                canManageGuardAccounts={canManageGuardAccounts}
+                canDeleteGuardAccounts={canDeleteGuardAccounts}
+              />
+            )}
+            {key === 'accounts' && !directoryLoading && (!directoryError || users.length > 0) && accountDirectory}
+            {key === 'firearms' && <FirearmsTab />}
+            {key === 'vehicles' && <VehiclesTab />}
+            {key === 'clients' && <ClientSitesTab />}
+          </>}
+        </div>
+      ))}
     </div>
   )
 }
@@ -474,6 +507,22 @@ const GuardsTab: FC<{
     )
   }
 
+  const canViewGuardDetails = canManageGuardAccounts || canManageGuardPassword || canDeleteGuardAccounts
+  const guardLicense = (guard: typeof visibleGuards[number]) => guard.license_number ? (
+    <span className="block">
+      {guard.license_number}
+      {guard.license_expiry_date && (
+        <span className="mt-1 block text-xs text-text-tertiary">Expires {new Date(guard.license_expiry_date).toLocaleDateString()}</span>
+      )}
+    </span>
+  ) : 'Not provided'
+  const guardActions = (guard: typeof visibleGuards[number]) => canViewGuardDetails && (
+    <button type="button" onClick={() => setSelectedGuard(guard)} className="soc-btn soc-btn-neutral min-h-11 px-3"
+      aria-label={`View details for ${guard.full_name || guard.username}`}>
+      View details
+    </button>
+  )
+
   return (
     <section className="soc-surface overflow-hidden">
       <div className="flex flex-col gap-2 border-b border-border-subtle bg-surface-elevated/30 p-3 md:flex-row md:items-end md:justify-between md:p-4">
@@ -548,101 +597,63 @@ const GuardsTab: FC<{
           <EmptyState icon={Search} title="No guards match your search" subtitle="Try a Guard ID, name, email, phone number, or license." actionLabel="Clear search" onAction={clearSearch} />
         ) : (
           <>
-            <div className="xl:rounded-md xl:border xl:border-border-subtle">
-              <table role="table" className="block w-full border-collapse xl:table">
+            <ul className="space-y-2 xl:hidden" aria-label="Registered guard personnel">
+              {visibleGuards.map((guard) => (
+                <CompactRecord key={guard.id} title={guard.full_name || guard.username} fields={[
+                  { label: 'Guard ID', value: guard.guard_code || 'Pending assignment' },
+                  { label: 'Email', value: guard.email || 'Not provided' },
+                  { label: 'Phone', value: guard.phone_number || 'Not provided' },
+                  { label: 'License', value: guardLicense(guard) },
+                ]} actions={guardActions(guard)} />
+              ))}
+            </ul>
+            <div className="soc-table-scroll hidden rounded-md border border-border-subtle xl:block"
+              role="region" aria-label="Scroll guard personnel" tabIndex={0}>
+              <table className="soc-register-table">
                 <caption className="sr-only">Registered guard personnel</caption>
-                <thead role="rowgroup" className="sr-only xl:not-sr-only xl:bg-surface-elevated">
+                <thead>
                   <tr>
-                    <th scope="col" className="w-[25%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">Name</th>
-                    <th scope="col" className="w-[34%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">Email</th>
-                    <th scope="col" className="w-[18%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">Phone</th>
-                    <th scope="col" className="w-[15%] px-4 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">License</th>
-                    {(canManageGuardAccounts || canManageGuardPassword || canDeleteGuardAccounts) && (
-                      <th scope="col" className="w-[8%] px-4 py-3 text-right text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">Actions</th>
-                    )}
+                    <th scope="col">Name</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Phone</th>
+                    <th scope="col">License</th>
+                    {canViewGuardDetails && <th scope="col">Actions</th>}
                   </tr>
                 </thead>
-                <tbody role="rowgroup" className="block space-y-2 xl:table-row-group">
-                  {visibleGuards.map((g) => (
-                  <tr key={g.id} role="row" className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-3 xl:table-row xl:rounded-none xl:border-0 xl:border-b xl:border-border-subtle xl:last:border-b-0 xl:hover:bg-surface-hover">
-                    <td role="cell" className="col-span-2 align-middle xl:px-3 xl:py-4">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-info-border bg-info-bg text-xs font-black text-info-text">
-                          {(g.full_name || g.username || '?').slice(0, 1).toUpperCase()}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="wrap-anywhere font-semibold text-text-primary">{g.full_name || g.username}</p>
-                          <p className="mt-0.5 text-xs text-text-tertiary">
-                            {g.guard_code ? `Guard ID: ${g.guard_code}` : 'Guard ID pending assignment'}
-                          </p>
+                <tbody>
+                  {visibleGuards.map((guard) => (
+                    <tr key={guard.id} className="border-b border-border-subtle last:border-b-0 hover:bg-surface-hover">
+                      <td className="px-3 py-4">
+                        <div className="flex items-center gap-3">
+                          <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-info-border bg-info-bg text-xs font-black text-info-text">
+                            {(guard.full_name || guard.username || '?').slice(0, 1).toUpperCase()}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="wrap-anywhere font-semibold text-text-primary">{guard.full_name || guard.username}</p>
+                            <p className="mt-0.5 text-xs text-text-tertiary">{guard.guard_code ? `Guard ID: ${guard.guard_code}` : 'Guard ID pending assignment'}</p>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td role="cell" className="col-span-2 min-w-0 align-middle text-sm wrap-anywhere text-text-primary xl:px-3 xl:py-4">
-                      <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Email</span>{g.email}
-                    </td>
-                    <td role="cell" className="min-w-0 align-middle text-sm tabular-nums wrap-anywhere text-text-primary xl:px-3 xl:py-4">
-                      <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">Phone</span>{g.phone_number || 'Not provided'}
-                    </td>
-                    <td role="cell" className="min-w-0 align-middle text-sm wrap-anywhere text-text-primary xl:px-3 xl:py-4">
-                      <span aria-hidden="true" className="block text-xs text-text-secondary xl:hidden">License</span>
-                      {g.license_number ? (
-                        <div>
-                          <p>{g.license_number}</p>
-                          {g.license_expiry_date && (
-                            <p className="mt-1 text-xs text-text-tertiary">
-                              Expires {new Date(g.license_expiry_date).toLocaleDateString()}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-text-tertiary">Not provided</span>
-                      )}
-                    </td>
-                    {(canManageGuardAccounts || canManageGuardPassword || canDeleteGuardAccounts) && (
-                      <td role="cell" className="col-span-2 border-t border-border-subtle pt-2 align-middle xl:border-0 xl:px-3 xl:py-4 xl:text-right">
-                        <button type="button" onClick={() => setSelectedGuard(g)} className="soc-btn soc-btn-neutral min-h-11 px-3" aria-label={`View details for ${g.full_name || g.username}`}>
-                          View details
-                        </button>
                       </td>
-                    )}
-                  </tr>
+                      <td className="px-3 py-4 text-sm wrap-anywhere">{guard.email || 'Not provided'}</td>
+                      <td className="px-3 py-4 text-sm tabular-nums wrap-anywhere">{guard.phone_number || 'Not provided'}</td>
+                      <td className="px-3 py-4 text-sm wrap-anywhere">{guardLicense(guard)}</td>
+                      {canViewGuardDetails && <td className="px-3 py-4 text-right">{guardActions(guard)}</td>}
+                    </tr>
                   ))}
                 </tbody>
               </table>
             </div>
 
-            <div className="mt-4 flex flex-col gap-3 border-t border-border-subtle pt-4 text-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                Showing <span className="font-semibold text-text-primary">{firstVisibleGuard}-{lastVisibleGuard}</span> of{' '}
-                <span className="font-semibold text-text-primary">{filteredGuards.length}</span> guards
+            {pageCount > 1 ? (
+              <Pagination label="Guard roster pagination" className="mt-4 border-t border-border-subtle pt-4"
+                page={currentPage} pageCount={pageCount} onPageChange={setCurrentPage}
+                previousLabel="Previous guard page" nextLabel="Next guard page"
+                summary={`Showing ${firstVisibleGuard}–${lastVisibleGuard} of ${filteredGuards.length} guards`} />
+            ) : (
+              <p className="mt-4 border-t border-border-subtle pt-4 text-sm text-text-secondary">
+                Showing {firstVisibleGuard}–{lastVisibleGuard} of {filteredGuards.length} guards
               </p>
-              {pageCount > 1 && <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-                  disabled={currentPage === 1}
-                  className="soc-btn soc-btn-neutral min-h-11"
-                  aria-label="Previous guard page"
-                >
-                  <ChevronLeft size={16} aria-hidden="true" />
-                  Previous
-                </button>
-                <span className="text-center font-semibold text-text-primary" aria-live="polite">
-                  Page {currentPage} of {pageCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
-                  disabled={currentPage === pageCount}
-                  className="soc-btn soc-btn-neutral min-h-11"
-                  aria-label="Next guard page"
-                >
-                  Next
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              </div>}
-            </div>
+            )}
           </>
         )}
       </div>
@@ -1078,7 +1089,41 @@ const FirearmsTab: FC = () => {
     }
   }
 
-  if (loading && !stockConfirmation) return <LoadingSkeleton variant="table" />
+  if (loading && !totalFirearms && !stockConfirmation) return <LoadingSkeleton variant="table" />
+
+  const recordActions = (f: typeof firearms[number]) => (
+    <>
+      {f.custodyReview ? (
+        <FirearmCustodyReviewAction firearm={f} viewerRole={currentUser?.role} onApproved={(result) => {
+          setFirearms((items) => applyFirearmCustodyReview(items, f, result, stateFilter === 'custody_review'))
+          if (result.returnedToStock) {
+            setStockConfirmation(`Firearm ${f.serialNumber} confirmed in stock and marked available.`)
+            setInventoryRevision((revision) => revision + 1)
+          } else {
+            void refreshSummary()
+          }
+        }} />
+      ) : null}
+      <button type="button" onClick={() => openFirearmEditor(f)} className="soc-btn soc-btn-neutral">
+        <Pencil size={15} aria-hidden="true" />
+        Edit
+      </button>
+      <button type="button" onClick={() => setFirearmPendingRemoval(f)} className="soc-btn soc-btn-danger">
+        <Trash2 size={15} aria-hidden="true" />
+        Remove
+      </button>
+    </>
+  )
+  const recordStatus = (f: typeof firearms[number]) => (
+    <span title={f.custodyReview ? 'No verified active custody record' : undefined} className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${
+      f.status === 'available' ? 'bg-success-bg text-success-text ring-1 ring-success-border' :
+      f.status === 'deployed' ? 'bg-info-bg text-info-text ring-1 ring-info-border' :
+      f.status === 'maintenance' ? 'bg-warning-bg text-warning-text ring-1 ring-warning-border' :
+      'soc-status-neutral'
+    }`}>
+      {f.custodyReview ? 'Custody review' : f.activeCustody ? 'Active custody' : f.returnedToHeadquarters ? 'Returned to HQ' : f.status === 'available' ? 'Available' : f.status}
+    </span>
+  )
 
   return (
     <section className="table-glass rounded p-4 md:p-6 space-y-4">
@@ -1088,7 +1133,7 @@ const FirearmsTab: FC = () => {
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-text-tertiary">Armory</p>
             <span className="soc-chip border border-info-border bg-info-bg text-info-text">{firearmSummary?.totalFirearms ?? totalFirearms} registered</span>
           </div>
-          <h2 className="mt-1 text-xl font-bold text-text-primary">Firearm inventory</h2>
+          <h2 className="soc-section-title">Firearm inventory</h2>
           <p className="mt-1 text-sm text-text-secondary">Registered firearms, verified custody, and equipment availability.</p>
           <div className="mt-3 flex flex-wrap gap-2 text-xs">
             {firearmSummary ? <>
@@ -1215,99 +1260,53 @@ const FirearmsTab: FC = () => {
         <EmptyState icon={Shield} title={search || stateFilter ? 'No firearms match the selected filters' : 'No firearms registered'} subtitle={search || stateFilter ? 'Try a different search or inventory state.' : 'Add firearms to the inventory to get started'} />
       ) : (
         <>
-          <div className="soc-table-scroll" role="region" aria-label="Scroll firearm records" tabIndex={0}>
+          <ul className="space-y-2 md:hidden" aria-label="Firearm records">
+            {firearms.map((f) => (
+              <CompactRecord key={f.id} title={f.serialNumber} status={recordStatus(f)} fields={[
+                { label: 'Model', value: f.model },
+                { label: 'Caliber', value: f.caliber || 'Unavailable' },
+                { label: 'License expiry', value: f.licenseExpiryDate ? new Date(f.licenseExpiryDate).toLocaleDateString() : 'N/A' },
+              ]} actions={recordActions(f)} />
+            ))}
+          </ul>
+          <div className="soc-table-scroll hidden md:block" role="region" aria-label="Scroll firearm records" tabIndex={0}>
             <table className="w-full border-collapse">
             <caption className="sr-only">Firearm records</caption>
             <thead className="thead-glass">
               <tr>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Serial</th>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Model</th>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider hidden sm:table-cell">Caliber</th>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">License Expiry</th>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Status</th>
-                <th className="px-4 py-3 text-right font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Actions</th>
+                <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Serial</th>
+                <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Model</th>
+                <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider hidden sm:table-cell">Caliber</th>
+                <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">License Expiry</th>
+                <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Status</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody>
               {firearms.map((f) => (
                 <tr key={f.id} className="border-b border-border hover:bg-surface-hover">
-                  <td className="px-4 py-3 text-text-primary text-sm">{f.serialNumber}</td>
-                  <td className="px-4 py-3 text-text-primary text-sm">
-                    {f.model}
-                    <span className="mt-1 block text-xs text-text-secondary sm:hidden">Caliber {f.caliber || 'unavailable'}</span>
-                  </td>
-                  <td className="px-4 py-3 text-text-secondary text-sm hidden sm:table-cell">{f.caliber}</td>
+                  <td className="px-4 py-3 text-text-primary text-sm wrap-anywhere">{f.serialNumber}</td>
+                  <td className="px-4 py-3 text-text-primary text-sm wrap-anywhere">{f.model}</td>
+                  <td className="px-4 py-3 text-text-secondary text-sm wrap-anywhere">{f.caliber || 'Unavailable'}</td>
                   <td className="px-4 py-3 text-text-primary text-sm">{f.licenseExpiryDate ? new Date(f.licenseExpiryDate).toLocaleDateString() : 'N/A'}</td>
                   <td className="px-4 py-3">
-                    <span title={f.custodyReview ? 'No verified active custody record' : undefined} className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${
-                      f.status === 'available' ? 'bg-success-bg text-success-text ring-1 ring-success-border' :
-                      f.status === 'deployed' ? 'bg-info-bg text-info-text ring-1 ring-info-border' :
-                      f.status === 'maintenance' ? 'bg-warning-bg text-warning-text ring-1 ring-warning-border' :
-                      'soc-status-neutral'
-                    }`}>
-                      {f.custodyReview ? 'Custody review' : f.activeCustody ? 'Active custody' : f.returnedToHeadquarters ? 'Returned to HQ' : f.status === 'available' ? 'Available' : f.status}
-                    </span>
+                    {recordStatus(f)}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex flex-wrap justify-end gap-2">
-                      {f.custodyReview ? (
-                        <FirearmCustodyReviewAction firearm={f} viewerRole={currentUser?.role} onApproved={(result) => {
-                          setFirearms((items) => applyFirearmCustodyReview(items, f, result, stateFilter === 'custody_review'))
-                          if (result.returnedToStock) {
-                            setStockConfirmation(`Firearm ${f.serialNumber} confirmed in stock and marked available.`)
-                            setInventoryRevision((revision) => revision + 1)
-                          } else {
-                            void refreshSummary()
-                          }
-                        }} />
-                      ) : null}
-                      <button type="button" onClick={() => openFirearmEditor(f)} className="soc-btn soc-btn-neutral">
-                        <Pencil size={15} aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button type="button" onClick={() => setFirearmPendingRemoval(f)} className="soc-btn soc-btn-danger">
-                        <Trash2 size={15} aria-hidden="true" />
-                        Remove
-                      </button>
-                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">{recordActions(f)}</div>
                   </td>
                 </tr>
               ))}
             </tbody>
             </table>
           </div>
-          <div className="flex flex-col gap-3 border-t border-border-subtle pt-4 text-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between">
-            <p>
-              Showing <span className="font-semibold text-text-primary">{firstVisibleFirearm}-{lastVisibleFirearm}</span> of{' '}
-              <span className="font-semibold text-text-primary">{totalFirearms}</span> firearms
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-                disabled={currentPage === 1}
-                className="soc-btn soc-btn-neutral min-h-11"
-                aria-label="Previous firearm page"
-              >
-                <ChevronLeft size={16} aria-hidden="true" />
-                Previous
-              </button>
-              <span className="min-w-24 text-center font-semibold text-text-primary" aria-live="polite">
-                Page {currentPage} of {pageCount}
-              </span>
-              <button
-                type="button"
-                onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
-                disabled={currentPage === pageCount}
-                className="soc-btn soc-btn-neutral min-h-11"
-                aria-label="Next firearm page"
-              >
-                Next
-                <ChevronRight size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
         </>
+      )}
+      {totalFirearms > 0 && (
+        <Pagination label="Firearm register pagination" className="border-t border-border-subtle pt-4"
+          page={currentPage} pageCount={pageCount} onPageChange={setCurrentPage} loading={loading}
+          previousLabel="Previous firearm page" nextLabel="Next firearm page"
+          summary={`Showing ${firstVisibleFirearm}–${lastVisibleFirearm} of ${totalFirearms} firearms`} />
       )}
       <ConfirmationDialog
         open={Boolean(firearmPendingRemoval)}
@@ -1430,6 +1429,26 @@ const VehiclesTab: FC = () => {
 
   if (loading) return <LoadingSkeleton variant="table" />
 
+  const recordActions = (car: typeof cars[number]) => (
+    <>
+      <button type="button" onClick={() => openVehicleEditor(car)} className="soc-btn soc-btn-neutral">
+        <Pencil size={15} aria-hidden="true" />
+        Edit
+      </button>
+      <button type="button" onClick={() => setVehiclePendingRemoval(car)} className="soc-btn soc-btn-danger">Remove</button>
+    </>
+  )
+  const recordStatus = (car: typeof cars[number]) => (
+    <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${
+      car.status === 'available' ? 'bg-success-bg text-success-text ring-1 ring-success-border' :
+      car.status === 'allocated' ? 'bg-warning-bg text-warning-text ring-1 ring-warning-border' :
+      car.status === 'maintenance' ? 'bg-info-bg text-info-text ring-1 ring-info-border' :
+      'soc-status-neutral'
+    }`}>
+      {car.status}
+    </span>
+  )
+
   return (
     <section className="table-glass rounded p-4 md:p-6 space-y-4">
       <div className="flex flex-col gap-4 border-b border-border-subtle pb-4 sm:flex-row sm:items-end sm:justify-between">
@@ -1438,7 +1457,7 @@ const VehiclesTab: FC = () => {
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-text-tertiary">Fleet</p>
             <span className="soc-chip border border-info-border bg-info-bg text-info-text">{cars.length} registered</span>
           </div>
-          <h2 className="mt-1 text-xl font-bold text-text-primary">Vehicle fleet</h2>
+          <h2 className="soc-section-title">Vehicle fleet</h2>
           <p className="mt-1 text-sm text-text-secondary">Armored vehicles are added manually with an internal A/C number and road plate number.</p>
         </div>
         <button
@@ -1518,46 +1537,42 @@ const VehiclesTab: FC = () => {
       {cars.length === 0 ? (
         <EmptyState icon={Truck} title="No vehicles in fleet" subtitle="Register armored vehicles to manage the fleet" />
       ) : (
-        <div className="soc-table-scroll" role="region" aria-label="Scroll vehicle records" tabIndex={0}>
-          <table className="w-full border-collapse">
-            <caption className="sr-only">Vehicle records</caption>
-            <thead className="thead-glass">
-              <tr>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">A/C number</th>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Plate number</th>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Status</th>
-                <th className="px-4 py-3 text-right font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cars.map((car) => (
-                <tr key={car.id} className="border-b border-border hover:bg-surface-hover">
-                  <td className="px-4 py-3 text-text-primary text-sm">{car.license_plate}</td>
-                  <td className="px-4 py-3 text-text-primary text-sm">{car.plate_number || 'Not provided'}</td>
-                  <td className="px-4 py-3">
-                    <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${
-                      car.status === 'available' ? 'bg-success-bg text-success-text ring-1 ring-success-border' :
-                      car.status === 'allocated' ? 'bg-warning-bg text-warning-text ring-1 ring-warning-border' :
-                      car.status === 'maintenance' ? 'bg-info-bg text-info-text ring-1 ring-info-border' :
-                      'soc-status-neutral'
-                    }`}>
-                      {car.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <button type="button" onClick={() => openVehicleEditor(car)} className="soc-btn soc-btn-neutral">
-                        <Pencil size={15} aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button type="button" onClick={() => setVehiclePendingRemoval(car)} className="soc-btn soc-btn-danger">Remove</button>
-                    </div>
-                  </td>
+        <>
+          <ul className="space-y-2 md:hidden" aria-label="Vehicle records">
+            {cars.map((car) => (
+              <CompactRecord key={car.id} title={car.license_plate} status={recordStatus(car)} fields={[
+                { label: 'Plate number', value: car.plate_number || 'Not provided' },
+              ]} actions={recordActions(car)} />
+            ))}
+          </ul>
+          <div className="soc-table-scroll hidden md:block" role="region" aria-label="Scroll vehicle records" tabIndex={0}>
+            <table className="w-full border-collapse">
+              <caption className="sr-only">Vehicle records</caption>
+              <thead className="thead-glass">
+                <tr>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">A/C number</th>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Plate number</th>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Status</th>
+                  <th scope="col" className="px-4 py-3 text-right font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {cars.map((car) => (
+                  <tr key={car.id} className="border-b border-border hover:bg-surface-hover">
+                    <td className="px-4 py-3 text-text-primary text-sm wrap-anywhere">{car.license_plate}</td>
+                    <td className="px-4 py-3 text-text-primary text-sm wrap-anywhere">{car.plate_number || 'Not provided'}</td>
+                    <td className="px-4 py-3">
+                      {recordStatus(car)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex flex-wrap justify-end gap-2">{recordActions(car)}</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       <ConfirmationDialog
         open={Boolean(vehiclePendingRemoval)}
@@ -1645,6 +1660,19 @@ const ClientSitesTab: FC = () => {
     }
   }
 
+  const recordActions = (site: typeof clientSites[number]) => (
+    <>
+      <button type="button" onClick={() => openSiteEditor(site)} className="soc-btn soc-btn-neutral">
+        <Pencil size={15} aria-hidden="true" />
+        Edit
+      </button>
+      <button type="button" onClick={() => setSitePendingRemoval({ id: site.id, name: site.name })} className="soc-btn soc-btn-danger">
+        <Trash2 size={15} aria-hidden="true" />
+        Remove
+      </button>
+    </>
+  )
+
   return (
     <section className="table-glass rounded p-4 md:p-6 space-y-4">
       <div className="flex flex-col gap-4 border-b border-border-subtle pb-4 sm:flex-row sm:items-end sm:justify-between">
@@ -1653,7 +1681,7 @@ const ClientSitesTab: FC = () => {
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-text-tertiary">Locations</p>
             <span className="soc-chip border border-info-border bg-info-bg text-info-text">{clientSites.length} registered</span>
           </div>
-          <h2 className="mt-1 text-xl font-bold text-text-primary">Client sites</h2>
+          <h2 className="soc-section-title">Client sites</h2>
           <p className="mt-1 text-sm text-text-secondary">Geofenced sites used for assignments, attendance, and tracking.</p>
         </div>
         <button
@@ -1739,44 +1767,41 @@ const ClientSitesTab: FC = () => {
       {clientSites.length === 0 ? (
         <EmptyState icon={MapPin} title="No client sites" subtitle="Add geofenced client sites for guard tracking" />
       ) : (
-        <div className="soc-table-scroll" role="region" aria-label="Scroll client sites" tabIndex={0}>
-          <table className="w-full border-collapse">
-            <caption className="sr-only">Client sites</caption>
-            <thead className="thead-glass">
-              <tr>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Name</th>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider hidden sm:table-cell">Address</th>
-                <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider hidden md:table-cell">Coordinates</th>
-                <th className="px-4 py-3 text-right font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clientSites.map((site) => (
-                <tr key={site.id} className="border-b border-border hover:bg-surface-hover">
-                  <td className="px-4 py-3 text-text-primary text-sm">
-                    {site.name}
-                    <span className="mt-1 block text-xs text-text-secondary sm:hidden">{site.address || 'Address unavailable'}</span>
-                    <span className="mt-1 block text-xs text-text-secondary md:hidden">Coordinates {site.latitude.toFixed(4)}, {site.longitude.toFixed(4)}</span>
-                  </td>
-                  <td className="px-4 py-3 text-text-secondary text-sm hidden sm:table-cell">{site.address || '-'}</td>
-                  <td className="px-4 py-3 text-text-secondary text-xs font-mono hidden md:table-cell">{site.latitude.toFixed(4)}, {site.longitude.toFixed(4)}</td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <button type="button" onClick={() => openSiteEditor(site)} className="soc-btn soc-btn-neutral">
-                        <Pencil size={15} aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button type="button" onClick={() => setSitePendingRemoval({ id: site.id, name: site.name })} className="soc-btn soc-btn-danger">
-                        <Trash2 size={15} aria-hidden="true" />
-                        Remove
-                      </button>
-                    </div>
-                  </td>
+        <>
+          <ul className="space-y-2 md:hidden" aria-label="Client sites">
+            {clientSites.map((site) => (
+              <CompactRecord key={site.id} title={site.name} fields={[
+                { label: 'Address', value: site.address || 'Address unavailable' },
+                { label: 'Coordinates', value: `${site.latitude.toFixed(4)}, ${site.longitude.toFixed(4)}` },
+              ]} actions={recordActions(site)} />
+            ))}
+          </ul>
+          <div className="soc-table-scroll hidden md:block" role="region" aria-label="Scroll client sites" tabIndex={0}>
+            <table className="w-full border-collapse">
+              <caption className="sr-only">Client sites</caption>
+              <thead className="thead-glass">
+                <tr>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Name</th>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider hidden sm:table-cell">Address</th>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider hidden md:table-cell">Coordinates</th>
+                  <th scope="col" className="px-4 py-3 text-right font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {clientSites.map((site) => (
+                  <tr key={site.id} className="border-b border-border hover:bg-surface-hover">
+                    <td className="px-4 py-3 text-text-primary text-sm wrap-anywhere">{site.name}</td>
+                    <td className="px-4 py-3 text-text-secondary text-sm wrap-anywhere">{site.address || 'Address unavailable'}</td>
+                    <td className="px-4 py-3 text-text-secondary text-xs font-mono">{site.latitude.toFixed(4)}, {site.longitude.toFixed(4)}</td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex flex-wrap justify-end gap-2">{recordActions(site)}</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       <ConfirmationDialog
         open={Boolean(sitePendingRemoval)}

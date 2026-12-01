@@ -17,15 +17,8 @@ const statusClass: Record<SystemStatus, string> = {
 
 const SidebarBrand: FC<SidebarBrandProps> = ({ onClick, compact = false, status }) => {
   const statusId = useId()
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group inline-flex min-h-12 w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-elevated"
-      aria-label="SENTINEL — Go to dashboard"
-      aria-describedby={status ? statusId : undefined}
-      title={status ? `SENTINEL - System ${status}` : 'SENTINEL'}
-    >
+  const contents = (
+    <>
       <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center text-info-text">
         <SentinelLogo size={38} variant="IconOnly" animated />
       </span>
@@ -38,8 +31,14 @@ const SidebarBrand: FC<SidebarBrandProps> = ({ onClick, compact = false, status 
         />}
       </span>
       {status && <span id={statusId} className="sr-only">System {status}</span>}
-    </button>
+    </>
   )
+  const brandClass = 'inline-flex min-h-12 w-full items-center gap-3 rounded-md px-2 py-1.5 text-left'
+  return onClick ? (
+    <button type="button" onClick={onClick} className={`${brandClass} cursor-pointer`} aria-label="SENTINEL — Go to dashboard" aria-describedby={status ? statusId : undefined}>
+      {contents}
+    </button>
+  ) : <div className={brandClass}>{contents}</div>
 }
 
 export default SidebarBrand

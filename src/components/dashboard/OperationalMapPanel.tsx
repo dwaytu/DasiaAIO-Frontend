@@ -1,6 +1,9 @@
-import { FC, FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import ControlTooltip from '../shared/ControlTooltip'
+import IconAction from '../shared/IconAction'
+import Pagination from '../shared/Pagination'
+import { FC, FormEvent, Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
-import { Activity, CalendarClock, ChevronLeft, ChevronRight, MapPin, Pencil, Shield, Trash2, X } from 'lucide-react'
+import { Activity, CalendarClock, Compass, MapPin, Pencil, Shield, Trash2, X } from 'lucide-react'
 import { Circle, CircleMarker, MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { type ActiveGuard, type ClientSiteInput, type ClientSiteSetupInput, type GeofenceZoneInput, type GuardMovementTrail, type MapTrackingPoint, useOperationalMapData } from '../../hooks/useOperationalMapData'
@@ -304,6 +307,9 @@ const OperationalMapPanel: FC = () => {
   const [siteActionMessage, setSiteActionMessage] = useState<string>('')
   const [deletingSiteId, setDeletingSiteId] = useState<string>('')
   const [sitePendingDeletionId, setSitePendingDeletionId] = useState<string>('')
+  const [mapControlsOpen, setMapControlsOpen] = useState(false)
+  const mapControlsId = useId()
+  const mapControlsTrigger = useRef<HTMLButtonElement>(null)
   const [clientSitesPage, setClientSitesPage] = useState<number>(1)
   const [dismissedDegradedError, setDismissedDegradedError] = useState<string>('')
   const [selectedTelemetry, setSelectedTelemetry] = useState<TelemetryEntry | null>(null)
@@ -1348,6 +1354,49 @@ const OperationalMapPanel: FC = () => {
           ) : null}
         </MapContainer>
 
+        <div className="absolute left-14 top-3 z-[425] max-w-[calc(100%-4.25rem)] rounded border border-border-elevated bg-surface shadow-sm"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && mapControlsOpen) {
+              event.stopPropagation()
+              setMapControlsOpen(false)
+              mapControlsTrigger.current?.focus()
+            }
+          }}
+        >
+          <p id={`${mapControlsId}-hint`} className="sr-only">Drag the map, use the arrow keys when it has focus, or open Map controls for directional buttons.</p>
+          <ControlTooltip text="Drag the map, use the arrow keys when it has focus, or open Map controls for directional buttons.">
+            <button ref={mapControlsTrigger} type="button" aria-expanded={mapControlsOpen} aria-controls={mapControlsOpen ? mapControlsId : undefined}
+              aria-describedby={`${mapControlsId}-hint`}
+              className="soc-header-control px-2 text-xs font-semibold" onClick={() => setMapControlsOpen((open) => !open)}
+            >
+              <Compass className="h-4 w-4" aria-hidden="true" /> Map controls
+            </button>
+          </ControlTooltip>
+          {mapControlsOpen && <div id={mapControlsId} className="max-w-60">
+            <p className="border-t border-border px-2 pt-2 text-xs text-text-secondary">Drag the map, use arrow keys when it has focus, or tap a direction.</p>
+            <div className="grid grid-cols-2 gap-1.5 p-2" role="group" aria-label="Pan directions">
+              {([
+                ['Move map up', 0, -96],
+                ['Move map left', -96, 0],
+                ['Move map right', 96, 0],
+                ['Move map down', 0, 96],
+              ] as const).map(([label, horizontal, vertical]) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="soc-btn-neutral px-1 text-xs"
+                  onClick={() => {
+                    if (selectedEvent?.type === 'guard') setFollowSelectedGuard(false)
+                    mapRef.current?.panBy([horizontal, vertical], { animate: false })
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>}
+        </div>
+
         <details className="group/coverage absolute bottom-3 left-3 z-[410] max-w-[calc(100%-1.5rem)] rounded-lg border border-border-subtle bg-surface/95 px-3 py-2 shadow-sm backdrop-blur-md sm:hidden">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden">
             <DisclosureArrow className="group-open/coverage:rotate-90" />
@@ -1537,30 +1586,6 @@ const OperationalMapPanel: FC = () => {
           </aside>
         ) : null}
       </div>
-
-      <details className="mt-3 rounded border border-border-subtle bg-surface-elevated px-3">
-        <summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus">Pan map</summary>
-        <div className="flex flex-wrap gap-2 pb-3" role="group" aria-label="Pan directions">
-          {([
-            ['Move map up', 0, -96],
-            ['Move map left', -96, 0],
-            ['Move map right', 96, 0],
-            ['Move map down', 0, 96],
-          ] as const).map(([label, horizontal, vertical]) => (
-            <button
-              key={label}
-              type="button"
-              className="soc-btn-neutral"
-              onClick={() => {
-                if (selectedEvent?.type === 'guard') setFollowSelectedGuard(false)
-                mapRef.current?.panBy([horizontal, vertical], { animate: false })
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </details>
 
       {visibleTelemetry.length > 0 && (
         <details className="mt-3 rounded border border-border-subtle bg-surface-elevated px-3">
@@ -1841,25 +1866,11 @@ const OperationalMapPanel: FC = () => {
                     </td>
                     <td role="cell" className="col-span-2 border-t border-border-subtle pt-2 xl:border-0 xl:px-2 xl:py-2 xl:text-right">
                       <div className="flex flex-wrap gap-2 xl:justify-end">
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(site.id)}
-                        aria-label={`Edit client site ${site.name}`}
-                        className="soc-btn-secondary min-h-11 px-3 text-xs"
-                      >
-                        <Pencil size={14} aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deletingSiteId === site.id}
-                        onClick={() => setSitePendingDeletionId(site.id)}
-                        aria-label={`Delete client site ${site.name}`}
-                        className="soc-btn-danger min-h-11 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                        {deletingSiteId === site.id ? 'Deleting...' : 'Delete'}
-                      </button>
+                        <IconAction icon={Pencil} label={`Edit client site ${site.name}`} tooltip="Edit client site" onClick={() => handleEdit(site.id)} />
+                        <IconAction icon={Trash2} label={`Delete client site ${site.name}`} tooltip="Delete client site" className="text-danger-text"
+                          disabled={deletingSiteId === site.id} aria-busy={deletingSiteId === site.id}
+                          onClick={() => setSitePendingDeletionId(site.id)}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -1868,34 +1879,10 @@ const OperationalMapPanel: FC = () => {
             </table>
           </div>
           {clientSites.length > CLIENT_SITES_PAGE_SIZE ? (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
-              <p className="text-xs text-text-tertiary">
-                Showing {((clientSitesPage - 1) * CLIENT_SITES_PAGE_SIZE) + 1}-{Math.min(clientSitesPage * CLIENT_SITES_PAGE_SIZE, clientSites.length)} of {clientSites.length} client sites
-              </p>
-              <div className="flex items-center gap-2" aria-label="Client site pages">
-                <button
-                  type="button"
-                  onClick={() => setClientSitesPage((currentPage) => Math.max(1, currentPage - 1))}
-                  disabled={clientSitesPage === 1}
-                  className="soc-btn soc-btn-secondary min-h-11 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <ChevronLeft size={14} aria-hidden="true" />
-                  Previous
-                </button>
-                <span className="min-w-20 text-center text-xs font-semibold text-text-secondary">
-                  Page {clientSitesPage} of {clientSitesPageCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setClientSitesPage((currentPage) => Math.min(clientSitesPageCount, currentPage + 1))}
-                  disabled={clientSitesPage === clientSitesPageCount}
-                  className="soc-btn soc-btn-secondary min-h-11 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Next
-                  <ChevronRight size={14} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+            <Pagination label="Client site pages" className="mt-3 border-t border-border-subtle pt-3"
+              page={clientSitesPage} pageCount={clientSitesPageCount} onPageChange={setClientSitesPage}
+              summary={`Showing ${(clientSitesPage - 1) * CLIENT_SITES_PAGE_SIZE + 1}–${Math.min(clientSitesPage * CLIENT_SITES_PAGE_SIZE, clientSites.length)} of ${clientSites.length} client sites`}
+            />
           ) : null}
           </div>
         </details>

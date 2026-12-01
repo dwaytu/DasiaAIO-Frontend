@@ -1,9 +1,9 @@
+import DisclosureArrow from '../shared/DisclosureArrow'
+import Pagination from '../shared/Pagination'
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   Check,
-  ChevronLeft,
-  ChevronRight,
   ClipboardCheck,
   Clock3,
   FilePenLine,
@@ -403,9 +403,19 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
     ? (composerIsCorrection ? 'Usba ang hangyo' : 'Paghimo og hangyo')
     : (composerIsCorrection ? 'Correct and Resubmit' : 'Create Request')
 
+  const activeFilters = [
+    statusFilter !== 'all' ? `Status: ${REQUEST_STATUS_LABELS[statusFilter]}` : '',
+    priorityFilter !== 'all' ? `Priority: ${priorityFilter}` : '',
+    typeFilter !== 'all' ? `Type: ${REQUEST_TYPE_LABELS[typeFilter]}` : '',
+    canReviewAllRequests && requesterFilter.trim() ? `Requester: ${requesterFilter.trim()}` : '',
+    canReviewAllRequests && showCleared ? 'Includes cleared requests' : '',
+    dateFrom || dateTo ? [dateFrom && `From ${dateFrom}`, dateTo && `to ${dateTo}`].filter(Boolean).join(' ') : '',
+  ].filter(Boolean)
+
   return (
     <div className="space-y-4" aria-label="Operational requests workspace">
       <OperationalPageHeader
+        headingAs={role === 'guard' ? 'h1' : 'h2'}
         title="Operational Requests"
         description="Submit requests and follow their review history."
         icon={ClipboardCheck}
@@ -507,18 +517,23 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
         </form>
       </SentinelModal>
 
-      <div className="flex flex-wrap items-end justify-between gap-3" role="group" aria-label="Request filters">
-        <div className="flex flex-wrap gap-3">
-        <label className="text-xs font-semibold uppercase text-text-tertiary">
+      <details className="group/request-filters rounded border border-border bg-surface">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+          <DisclosureArrow className="group-open/request-filters:rotate-90" />
+          Request filters
+          {activeFilters.length > 0 && <span className="soc-status-info rounded-full px-2 py-0.5 text-xs">{activeFilters.length} active</span>}
+        </summary>
+        <div className="grid gap-3 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label="Request filters">
+        <label className="soc-form-label grid min-w-0 gap-1">
           Status
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as OperationalRequestStatus | 'all')} className="ml-2 min-h-11 rounded border border-border bg-background px-3 text-sm normal-case text-text-primary">
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as OperationalRequestStatus | 'all')} className="soc-form-control w-full min-w-0">
             <option value="all">All statuses</option>
             {Object.entries(REQUEST_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        <label className="text-xs font-semibold uppercase text-text-tertiary">
+        <label className="soc-form-label grid min-w-0 gap-1">
           Priority
-          <select value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value as OperationalRequestPriority | 'all')} className="ml-2 min-h-11 rounded border border-border bg-background px-3 text-sm normal-case text-text-primary">
+          <select value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value as OperationalRequestPriority | 'all')} className="soc-form-control w-full min-w-0">
             <option value="all">All priorities</option>
             <option value="normal">Normal</option>
             <option value="high">High</option>
@@ -526,34 +541,35 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
           </select>
         </label>
         {canReviewAllRequests ? (
-          <label className="text-xs font-semibold uppercase text-text-tertiary">
+          <label className="soc-form-label grid min-w-0 gap-1">
             Requester
-            <input value={requesterFilter} onChange={(event) => setRequesterFilter(event.target.value)} placeholder="Name, username, or email" className="ml-2 min-h-11 rounded border border-border bg-background px-3 text-sm normal-case text-text-primary" />
+            <input value={requesterFilter} onChange={(event) => setRequesterFilter(event.target.value)} placeholder="Name, username, or email" className="soc-form-control w-full min-w-0" />
           </label>
         ) : null}
         {canReviewAllRequests ? (
-          <label className="inline-flex min-h-11 items-center gap-2 text-xs font-semibold uppercase text-text-tertiary">
+          <label className="soc-form-label flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={showCleared} onChange={(event) => setShowCleared(event.target.checked)} className="h-4 w-4 rounded border-border bg-background text-primary focus:ring-focus" />
             Show cleared
           </label>
         ) : null}
-        <label className="text-xs font-semibold uppercase text-text-tertiary">
+        <label className="soc-form-label grid min-w-0 gap-1">
           From
-          <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} className="ml-2 min-h-11 rounded border border-border bg-background px-3 text-sm normal-case text-text-primary" />
+          <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} className="soc-form-control w-full min-w-0" />
         </label>
-        <label className="text-xs font-semibold uppercase text-text-tertiary">
+        <label className="soc-form-label grid min-w-0 gap-1">
           To
-          <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} className="ml-2 min-h-11 rounded border border-border bg-background px-3 text-sm normal-case text-text-primary" />
+          <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} className="soc-form-control w-full min-w-0" />
         </label>
-        <label className="text-xs font-semibold uppercase text-text-tertiary">
+        <label className="soc-form-label grid min-w-0 gap-1">
           Type
-          <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as OperationalRequestType | 'all')} className="ml-2 min-h-11 rounded border border-border bg-background px-3 text-sm normal-case text-text-primary">
+          <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as OperationalRequestType | 'all')} className="soc-form-control w-full min-w-0">
             <option value="all">All types</option>
             {Object.entries(REQUEST_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         </div>
-      </div>
+      </details>
+      {activeFilters.length > 0 && <p className="wrap-anywhere text-sm text-text-secondary" role="status">{activeFilters.join(' · ')}</p>}
 
       <div className="animate-section-enter grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.75fr)]">
         <section className="overflow-hidden rounded border border-border bg-surface" aria-label="Request list">
@@ -598,17 +614,13 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
               ))}
             </ul>
           )}
-          {pageCount > 1 && <nav aria-label="Request pagination" className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
-            <span className="text-sm text-text-secondary">Page {page} of {pageCount} ({total} requests)</span>
-            <div className="flex gap-2">
-              <button type="button" title="Previous request page" aria-label="Previous request page" disabled={loading || busy || page <= 1} onClick={() => { setSelectedId(null); setPage((current) => current - 1) }} className="soc-btn soc-btn-neutral h-11 w-11 disabled:opacity-50">
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button type="button" title="Next request page" aria-label="Next request page" disabled={loading || busy || page >= pageCount} onClick={() => { setSelectedId(null); setPage((current) => current + 1) }} className="soc-btn soc-btn-neutral h-11 w-11 disabled:opacity-50">
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          </nav>}
+          {pageCount > 1 && (
+            <Pagination label="Request pagination" className="border-t border-border p-3"
+              page={page} pageCount={pageCount} summary={`${total} requests`} loading={loading || busy}
+              previousLabel="Previous request page" nextLabel="Next request page"
+              onPageChange={(nextPage) => { setSelectedId(null); setPage(nextPage) }}
+            />
+          )}
         </section>
 
         <section ref={detailsRef} tabIndex={-1} className={`command-panel soc-panel-pad focus-visible:outline-2 focus-visible:outline-focus ${selected ? '' : 'hidden lg:block'}`} aria-label="Selected request details">

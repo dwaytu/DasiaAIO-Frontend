@@ -227,7 +227,7 @@ describe('MeritScoreDashboard', () => {
 
     await interactions.type(screen.getByLabelText('Find a guard'), 'guard-1')
     expect(await screen.findByText('Guard 1')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('page 1 of 1')
+    expect(screen.getByRole('navigation', { name: 'Guard evaluation pages' })).toHaveTextContent('Page 1 of 1')
   })
 
   it('shows a retry action when rankings cannot be loaded', async () => {

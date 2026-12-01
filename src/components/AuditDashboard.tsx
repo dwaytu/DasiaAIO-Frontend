@@ -1,3 +1,4 @@
+import Pagination from './shared/Pagination'
 import { FormEvent, useEffect, useMemo, useState, Fragment, type CSSProperties } from 'react'
 import { FileSearch, Filter } from 'lucide-react'
 import DisclosureArrow from './shared/DisclosureArrow'
@@ -704,27 +705,7 @@ export default function AuditDashboard({ user, onLogout, onViewChange, activeVie
           )}
 
           {/* Pagination */}
-          {meta && !error && <nav className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2" aria-label="Audit log pagination">
-            <button
-              type="button"
-              onClick={() => updateFilters({ page: Math.max(1, (filters.page || 1) - 1) })}
-              disabled={(filters.page || 1) <= 1 || loading}
-              className="soc-btn-secondary"
-            >
-              Previous
-            </button>
-            <span className="text-xs text-text-secondary">
-              Page <span className="font-bold text-text-primary">{currentPage}</span> of <span className="font-bold text-text-primary">{totalPages}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => updateFilters({ page: (filters.page || 1) + 1 })}
-              disabled={!meta?.hasMore || loading}
-              className="soc-btn-secondary"
-            >
-              Next
-            </button>
-          </nav>}
+          {meta && !error && <Pagination label="Audit log pagination" className="border-t border-border-subtle pt-2" page={currentPage} pageCount={totalPages} hasNextPage={meta.hasMore} loading={loading} onPageChange={(nextPage) => updateFilters({ page: nextPage })} />}
         </section>
 
         {/* Right: Sidebar */}

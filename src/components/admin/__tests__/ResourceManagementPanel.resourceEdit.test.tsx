@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ResourceManagementPanel from '../ResourceManagementPanel'
 import { useOperationalMapData } from '../../../hooks/useOperationalMapData'
@@ -62,9 +62,9 @@ describe('ResourceManagementPanel resource editing', () => {
     const user = userEvent.setup()
     renderPanel()
 
-    await user.click(screen.getByRole('button', { name: 'Firearms' }))
-    await screen.findByText('SN-100')
-    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.click(screen.getByRole('tab', { name: 'Firearms' }))
+    await within(await screen.findByRole('table')).findByText('SN-100')
+    await user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Edit' }))
     expect(screen.getByText('Edit Firearm')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('Serial Number'))
@@ -98,12 +98,12 @@ describe('ResourceManagementPanel resource editing', () => {
     const user = userEvent.setup()
     renderPanel()
 
-    await user.click(screen.getByRole('button', { name: 'Firearms' }))
-    await screen.findByText('SN-001')
+    await user.click(screen.getByRole('tab', { name: 'Firearms' }))
+    await within(await screen.findByRole('table')).findByText('SN-001')
     expect(screen.getByText('110 registered')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Next firearm page' }))
-    await screen.findByText('SN-051')
+    await within(await screen.findByRole('table')).findByText('SN-051')
     expect(fetchMock).toHaveBeenCalledWith(
       'http://localhost:5000/api/firearms?page=2&page_size=50',
       expect.objectContaining({ headers: expect.anything() }),
@@ -114,8 +114,8 @@ describe('ResourceManagementPanel resource editing', () => {
     const user = userEvent.setup()
     renderPanel()
 
-    await user.click(screen.getByRole('button', { name: 'Client Sites' }))
-    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.click(screen.getByRole('tab', { name: 'Client Sites' }))
+    await user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Edit' }))
     expect(screen.getByText('Edit Client Site')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('Site Name'))
@@ -136,9 +136,9 @@ describe('ResourceManagementPanel resource editing', () => {
     const user = userEvent.setup()
     renderPanel()
 
-    await user.click(screen.getByRole('button', { name: 'Vehicles' }))
-    await screen.findByText('AC-01')
-    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.click(screen.getByRole('tab', { name: 'Vehicles' }))
+    await within(await screen.findByRole('table')).findByText('AC-01')
+    await user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Edit' }))
     expect(screen.getByText('Edit Vehicle')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('Plate Number'))

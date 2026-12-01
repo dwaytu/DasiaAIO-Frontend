@@ -228,7 +228,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
               ))}
             </ul>
             <div className="hidden lg:block">
-              <table className="min-w-full border-collapse">
+              <table className="soc-register-table">
                 <thead className="bg-surface-elevated">
                   <tr>
                     <th className="border-b border-border px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-text-secondary">User</th>

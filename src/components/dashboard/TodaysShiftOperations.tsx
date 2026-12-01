@@ -1,6 +1,6 @@
 import { FC } from 'react'
 import type { OpsShift } from '../../hooks/useOpsShifts'
-import { shiftStatusLabel, shiftStatusTone } from '../../utils/shiftRelief'
+import ShiftStatusBadge from './ShiftStatusBadge'
 import AttendanceReviewAction from './AttendanceReviewAction'
 
 interface TodaysShiftOperationsProps {
@@ -60,8 +60,6 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
               const status = shift.missed_check_in && normalizeStatus(shift.status) === 'scheduled'
                 ? 'missed_check_in'
                 : normalizeStatus(shift.status)
-              const statusLabel = shiftStatusLabel(status)
-              const tone = shiftStatusTone(status)
               const startSource = shift.start_time || shift.startTime
               const timeLabel = startSource
                 ? new Date(startSource).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Manila' })
@@ -71,15 +69,13 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
                 <li key={shift.id || `${guardName}-${siteName}-${index}`} className="rounded-md border border-(--color-border)/60 bg-(--color-bg)/30 px-3 py-2 shadow-inner shadow-black/20 transition-colors hover:bg-(--color-surface-elevated)">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate font-mono text-xs font-semibold text-(--color-text)">{guardName}</p>
-                      <p className="truncate font-mono text-[11px] text-(--color-muted-text)">{siteName}</p>
+                      <p className="truncate text-sm font-semibold text-text-primary">{guardName}</p>
+                      <p className="truncate text-xs text-text-secondary">{siteName}</p>
                     </div>
                     <div className="text-right">
-                      <span className={`inline-flex rounded-full border px-2 py-0.5 font-mono text-[11px] uppercase ${tone}`}>
-                        {statusLabel}
-                      </span>
+                      <ShiftStatusBadge status={status} />
                       {shift.coverage_needed && <p className="mt-1 text-xs font-semibold text-warning-text">Coverage needed</p>}
-                      <p className="mt-1 font-mono text-[11px] text-(--color-muted-text)">Start {timeLabel}</p>
+                      <p className="mt-1 text-xs tabular-nums text-text-secondary">Start {timeLabel}</p>
                     </div>
                   </div>
                   {shift.reviewable && onAttendanceReviewed && (

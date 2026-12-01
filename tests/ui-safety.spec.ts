@@ -115,6 +115,34 @@ async function openWorkspace(
   await page.goto(path)
 }
 
+for (const role of ['superadmin', 'admin', 'supervisor'] as const) {
+  test(`header controls have separate hit targets at narrow widths for ${role}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 600 })
+    await openWorkspace(page, role, '/missions')
+    const menu = page.getByRole('button', { name: 'Toggle navigation menu' })
+    for (const width of [320, 340, 359, 360]) {
+      await page.setViewportSize({ width, height: 600 })
+      const defects = await menu.evaluate((trigger) => {
+        const controls = Array.from(trigger.closest('header')!.querySelectorAll('button'))
+          .map((button) => ({ button, rect: button.getBoundingClientRect() }))
+          .filter(({ rect }) => rect.width > 0 && rect.height > 0)
+        return controls.flatMap(({ button, rect }, index) => {
+          const label = button.getAttribute('aria-label') || button.textContent?.trim()
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+          const overlaps = controls.slice(index + 1).some(({ rect: other }) =>
+            rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top,
+          )
+          return button.contains(hit) && !overlaps ? [] : [label]
+        })
+      })
+      expect(defects, `header hit targets at ${width}px`).toEqual([])
+    }
+    await page.setViewportSize({ width: 320, height: 600 })
+    await menu.click()
+    await expect(page.getByRole('dialog', { name: 'Workspace navigation' })).toBeVisible()
+  })
+}
+
 test('page titles identify the workspace and the skip link moves focus to main', async ({ page }) => {
   await openWorkspace(page, 'superadmin', '/dashboard', 'light', async (fixturePage) => {
     await fixturePage.addInitScript(() => localStorage.setItem('dasi.locationConsent.v1', 'declined'))
@@ -195,6 +223,14 @@ test('the guard workspace reflows at 320 CSS pixels with WCAG text spacing enabl
     await fixturePage.addInitScript(() => localStorage.setItem('dasi.locationConsent.v1', 'declined'))
   })
   await page.getByRole('main').waitFor()
+  const guardNav = page.getByRole('navigation', { name: 'Guard primary navigation' })
+  await expect(guardNav).toHaveCount(1)
+  const resourceLabel = guardNav.getByText('Resources', { exact: true })
+  await expect.poll(() => resourceLabel.evaluate((label) => {
+    const range = document.createRange()
+    range.selectNodeContents(label)
+    return range.getClientRects().length
+  })).toBe(1)
   await page.addStyleTag({ content: `
     * { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }
     p { margin-bottom: 2em !important; }
@@ -209,6 +245,17 @@ test('the guard workspace reflows at 320 CSS pixels with WCAG text spacing enabl
     return box.width >= 64 && box.height >= 64 && button.contains(hit)
   })).toBe(true)
 })
+
+for (const theme of ['dark', 'light']) {
+  test(`guard Requests has its own page heading at 320px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 600 })
+    await openWorkspace(page, 'guard', '/requests', theme, async (fixturePage) => {
+      await fixturePage.addInitScript(() => localStorage.setItem('dasi.locationConsent.v1', 'declined'))
+    })
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+    await expect(page.getByRole('heading', { level: 1, name: 'Operational Requests' })).toBeVisible()
+  })
+}
 
 for (const theme of ['light', 'dark']) {
   test(`representative workspaces pass automated accessibility checks in ${theme}`, async ({ browser, baseURL }) => {
@@ -414,7 +461,9 @@ test('Operations Map shows guard positions and supports wheel and button zoom', 
   await expect.poll(mapScale).toBeLessThan(buttonScale)
   await expect(mapPane).not.toHaveClass(/leaflet-zoom-anim/)
 
-  await panel.getByText('Pan map', { exact: true }).click()
+  const mapControls = map.getByRole('button', { name: 'Map controls' })
+  await mapControls.click()
+  await expect(mapControls).toHaveAttribute('aria-expanded', 'true')
   const panePosition = await mapPane.evaluate((pane) => (pane as HTMLElement).style.transform)
   await panel.getByRole('button', { name: 'Move map right' }).click()
   await expect.poll(() => mapPane.evaluate((pane) => (pane as HTMLElement).style.transform)).not.toBe(panePosition)

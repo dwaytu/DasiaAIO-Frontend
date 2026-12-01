@@ -21,6 +21,7 @@ async function fulfillJson(route: Route, body: unknown, status = 200) {
 }
 
 test('scheduler searches guards and client sites while preserving the schedule payload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 })
   let schedulePayload: Record<string, unknown> | null = null
   await installSession(page)
 
@@ -76,6 +77,9 @@ test('scheduler searches guards and client sites while preserving the schedule p
   const guardResults = dialog.getByRole('listbox', { name: 'Select Guard results' })
   await expect(guardResults.getByRole('option', { name: 'G-0047 - CABANAG, REYSAN' })).toBeVisible()
   await expect(guardResults).toHaveCSS('overflow-y', 'auto')
+  const panel = (await dialog.boundingBox())!
+  expect(panel.y).toBeGreaterThanOrEqual(0)
+  expect(panel.y + panel.height).toBeLessThanOrEqual(600)
 
   const siteSearch = dialog.getByRole('combobox', { name: 'Select Client Site' })
   await siteSearch.click()

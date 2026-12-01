@@ -22,12 +22,14 @@ import EmptyState from '../shared/EmptyState'
 import SentinelModal from '../shared/SentinelModal'
 import ConfirmationDialog from '../shared/ConfirmationDialog'
 import RejectApprovalDialog from '../shared/RejectApprovalDialog'
-import { CalendarPlus, ClipboardX, CalendarX2, Target } from 'lucide-react'
+import { CalendarPlus, ClipboardX, CalendarX2, Pencil, Target } from 'lucide-react'
 import OperationalShell from '../layout/OperationalShell'
 import { ROUTES, VIEW_TO_ROUTE } from '../../router/routes'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
 import { formatVehicleIdentifier } from '../../utils/vehicleIdentifier'
-import { shiftStatusLabel, shiftStatusTone } from '../../utils/shiftRelief'
+import ShiftStatusBadge from '../dashboard/ShiftStatusBadge'
+import Pagination from '../shared/Pagination'
+import IconAction from '../shared/IconAction'
 import { fetchOpsShifts, type OpsShift } from '../../hooks/useOpsShifts'
 import { can } from '../../utils/permissions'
 import { isTripInProgress, saveTripStatus } from '../../utils/tripManagement'
@@ -78,7 +80,8 @@ function formatScheduleDetailTime(value?: string): string {
 function formatMissionTimeRange(start?: string, end?: string): string {
   if (!start || !end || !Number.isFinite(Date.parse(start)) || !Number.isFinite(Date.parse(end))) return 'Time not recorded'
   const sameDay = toManilaDateInputValue(start) === toManilaDateInputValue(end)
-  return `${formatScheduleDetailTime(start)} – ${sameDay ? manilaClock.format(new Date(end)) : formatScheduleDetailTime(end)}`
+  const endLabel = sameDay ? manilaClock.format(new Date(end)) : formatScheduleDetailTime(end)
+  return `${formatScheduleDetailTime(start)} – ${endLabel}`.replace(/ (AM|PM)\b/g, '\u00a0$1')
 }
 
 const AuditDashboard = lazy(() => import('../AuditDashboard'))
@@ -1398,34 +1401,11 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   <p className="mt-1 text-xs text-text-tertiary">Try a different search term.</p>
                 </div>
               )}
-              <div className="flex items-center justify-between px-5 py-3 border-t border-border-subtle">
-                <p className="text-xs text-text-tertiary">
-                  Showing {totalVisibleUsers === 0 ? 0 : (userPage - 1) * USER_PAGE_SIZE + 1}-{Math.min(userPage * USER_PAGE_SIZE, totalVisibleUsers)} of {totalVisibleUsers} users
-                </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setUserPage((page) => Math.max(1, page - 1))}
-                    disabled={userPage === 1}
-                    className="soc-btn soc-btn-neutral disabled:cursor-not-allowed disabled:opacity-50"
-                    aria-label="Previous user page"
-                  >
-                    Previous
-                  </button>
-                  <span className="px-2 text-xs font-semibold text-text-secondary" aria-live="polite">
-                    Page {userPage} of {totalUserPages}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setUserPage((page) => Math.min(totalUserPages, page + 1))}
-                    disabled={userPage === totalUserPages}
-                    className="soc-btn soc-btn-neutral disabled:cursor-not-allowed disabled:opacity-50"
-                    aria-label="Next user page"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
+              <Pagination label="User directory pages" page={userPage} pageCount={totalUserPages}
+                previousLabel="Previous user page" nextLabel="Next user page" onPageChange={setUserPage}
+                className="border-t border-border-subtle px-5 py-3"
+                summary={`Showing ${totalVisibleUsers === 0 ? 0 : (userPage - 1) * USER_PAGE_SIZE + 1}–${Math.min(userPage * USER_PAGE_SIZE, totalVisibleUsers)} of ${totalVisibleUsers} users`}
+              />
             </section>
   )
 
@@ -1580,9 +1560,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                               <p className="text-sm text-text-secondary">{shift.client_site || 'Unassigned site'}</p>
                               <p className="mt-1 text-sm font-medium tabular-nums text-text-primary">{formatMissionTimeRange(shift.start_time ?? shift.startTime, shift.end_time)}</p>
                             </div>
-                            <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-medium ${shiftStatusTone(shift.status ?? 'scheduled')}`}>
-                              {shiftStatusLabel(shift.status ?? 'scheduled')}
-                            </span>
+                            <ShiftStatusBadge status={shift.status} />
                           </div>
                           {shift.coverage_needed && <p className="text-sm font-semibold text-warning-text">Coverage needed</p>}
                           <div className="flex flex-wrap gap-2">
@@ -1627,23 +1605,15 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                             <td className="px-4 py-3.5 align-middle whitespace-nowrap tabular-nums text-sm text-text-primary">{shift.start_time ? new Date(shift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
                             <td className="px-4 py-3.5 align-middle whitespace-nowrap tabular-nums text-sm text-text-primary">{shift.end_time ? new Date(shift.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MANILA_TIME_ZONE }) : 'Unavailable'}</td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
-                              <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${shiftStatusTone(shift.status ?? 'scheduled')}`}>
-                                {shiftStatusLabel(shift.status ?? 'scheduled')}
-                              </span>
+                              <ShiftStatusBadge status={shift.status} />
                               {shift.coverage_needed && <p className="mt-1 text-xs font-semibold text-warning-text">Coverage needed</p>}
                             </td>
                             <td className="px-4 py-3.5 align-middle text-sm text-text-primary">
                               <div className="flex flex-wrap gap-2">
                               {shift.reviewable && can(user.role, 'manage_schedules') && (
-                                <AttendanceReviewAction shiftId={shift.id} guardName={shift.guard_name || shift.guard_username || 'guard'} onSaved={() => { void fetchShifts(false) }} />
+                                <AttendanceReviewAction iconOnly shiftId={shift.id} guardName={shift.guard_name || shift.guard_username || 'guard'} onSaved={() => { void fetchShifts(false) }} />
                               )}
-                              <button
-                                className="soc-btn soc-btn-neutral min-h-10 px-3 text-sm"
-                                onClick={() => setEditingShift(shift)}
-                                title="Edit shift"
-                              >
-                                Edit schedule
-                              </button>
+                              <IconAction icon={Pencil} label={`Edit schedule for ${shift.guard_name || shift.guard_username || 'guard'}`} tooltip="Edit schedule" onClick={() => setEditingShift(shift)} />
                               </div>
                             </td>
                           </tr>
@@ -1655,15 +1625,8 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 ) : (
                   !scheduleLoadError && <EmptyState icon={CalendarX2} title="No schedules found" subtitle="Create a schedule to assign a guard to a client site." />
                 )}
-                {schedulePageCount > 1 && !shiftsLoading && (
-                  <nav aria-label="Guard schedule pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm text-text-secondary">
-                    <span role="status">Showing {schedulePageStart + 1}–{schedulePageStart + visibleShifts.length} of {shifts.length} schedules</span>
-                    <div className="flex items-center gap-2">
-                      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={schedulePage === 1} onClick={() => setSchedulePage((page) => Math.max(1, page - 1))}>Previous</button>
-                      <span>Page {schedulePage} of {schedulePageCount}</span>
-                      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={schedulePage === schedulePageCount} onClick={() => setSchedulePage((page) => Math.min(schedulePageCount, page + 1))}>Next</button>
-                    </div>
-                  </nav>
+                {schedulePageCount > 1 && (
+                  <Pagination label="Guard schedule pages" className="border-t border-border px-3 py-3" page={schedulePage} pageCount={schedulePageCount} loading={shiftsLoading} onPageChange={setSchedulePage} summary={`Showing ${schedulePageStart + 1}–${schedulePageStart + visibleShifts.length} of ${shifts.length} schedules`} />
                 )}
               </section>
 
@@ -1674,6 +1637,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   setShowAddScheduleForm(false)
                 }}
                 title="Add New Schedule"
+                fitViewport
                 subtitle="Assign a guard shift to a client site. All times are Philippine time."
                 size="lg"
               >
@@ -2008,7 +1972,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
               </form>
             </SentinelModal>
 
-            <section id="mission-history" tabIndex={-1} aria-labelledby="mission-history-heading" className="command-panel soc-panel-pad scroll-mt-4">
+            <section id="mission-history" tabIndex={-1} aria-labelledby="mission-history-heading" className="command-panel soc-panel-pad soc-mission-history scroll-mt-4">
               <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                 <h2 id="mission-history-heading" className="soc-section-title">Mission History</h2>
               </div>
@@ -2050,7 +2014,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 />
               ) : missions.length > 0 ? (
                 <>
-                  <ul className="space-y-2 lg:hidden">
+                  <ul className="soc-mission-records space-y-2">
                     {visibleMissions.map((mission) => (
                       <li key={mission.id} className="space-y-2 rounded-lg border border-border p-3">
                         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -2065,8 +2029,16 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                       </li>
                     ))}
                   </ul>
-                  <div className="hidden overflow-x-auto lg:block">
-                    <table className="w-full border-collapse">
+                  <div className="soc-mission-table overflow-x-auto">
+                    <table className="soc-register-table w-full table-fixed">
+                      <caption className="sr-only">Mission history</caption>
+                      <colgroup>
+                        <col className="w-[34%]" />
+                        <col className="w-[16%]" />
+                        <col className="w-[22%]" />
+                        <col className="w-[14%]" />
+                        <col className="w-[14%]" />
+                      </colgroup>
                       <thead className="h-11 border-b border-border-subtle bg-surface-elevated text-xs font-semibold uppercase tracking-wider text-text-tertiary">
                         <tr>
                           {['Time (Manila)', 'Vehicle', 'Driver', 'Status', 'Action'].map((label) => (
@@ -2077,11 +2049,11 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                       <tbody>
                         {visibleMissions.map((mission) => (
                           <tr key={mission.id} className="border-b border-border-subtle text-sm text-text-primary hover:bg-surface-hover">
-                            <td className="px-3 py-3 tabular-nums">{formatMissionTimeRange(mission.start_time, mission.end_time)}</td>
-                            <td className="px-3 py-3">{formatVehicleIdentifier(mission.vehicle_fleet_number, mission.vehicle_plate_number) || 'Not recorded'}</td>
-                            <td className="px-3 py-3">{mission.driver_name || 'Not recorded'}</td>
-                            <td className="px-3 py-3">{missionStatus(mission)}</td>
-                            <td className="px-3 py-3">{missionAction(mission)}</td>
+                            <td className="wrap-anywhere px-3 py-3 tabular-nums">{formatMissionTimeRange(mission.start_time, mission.end_time)}</td>
+                            <td className="wrap-anywhere px-3 py-3">{formatVehicleIdentifier(mission.vehicle_fleet_number, mission.vehicle_plate_number) || 'Not recorded'}</td>
+                            <td className="wrap-anywhere px-3 py-3">{mission.driver_name || 'Not recorded'}</td>
+                            <td className="wrap-anywhere px-3 py-3">{missionStatus(mission)}</td>
+                            <td className="wrap-anywhere px-3 py-3">{missionAction(mission)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -2092,14 +2064,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                 !missionLoadError && <EmptyState icon={Target} title="No missions found" subtitle="Missions will appear here once assigned" />
               )}
               {missionPageCount > 1 && (
-                <nav aria-label="Mission history pages" className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border py-3 text-sm text-text-secondary">
-                  <span role="status">Showing {missionPageStart + 1}–{missionPageStart + visibleMissions.length} of {missions.length} missions</span>
-                  <div className="flex items-center gap-2">
-                    <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={missionPage === 1} onClick={() => setMissionPage((page) => Math.max(1, page - 1))}>Previous</button>
-                    <span>Page {missionPage} of {missionPageCount}</span>
-                    <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={missionPage === missionPageCount} onClick={() => setMissionPage((page) => Math.min(missionPageCount, page + 1))}>Next</button>
-                  </div>
-                </nav>
+                <Pagination label="Mission history pages" className="border-t border-border px-3 py-3" page={missionPage} pageCount={missionPageCount} onPageChange={setMissionPage} summary={`Showing ${missionPageStart + 1}–${missionPageStart + visibleMissions.length} of ${missions.length} missions`} />
               )}
             </section>
           </div>

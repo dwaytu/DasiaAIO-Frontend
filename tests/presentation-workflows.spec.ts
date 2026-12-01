@@ -72,6 +72,39 @@ for (const width of [1440, 768, 390, 320]) {
     await expect(refresh).toBeVisible()
     await scheduleOptions.press('Enter')
     await expect(refresh).toBeHidden()
+    const viewSwitcher = page.getByRole('group', { name: 'Calendar view' })
+    const calendarView = viewSwitcher.getByRole('button', { name: 'Calendar', exact: true })
+    const listView = viewSwitcher.getByRole('button', { name: 'List', exact: true })
+    await expect(calendarView).toHaveAttribute('aria-pressed', 'true')
+    await listView.press('Enter')
+    await expect(listView).toHaveAttribute('aria-pressed', 'true')
+    await calendarView.press('Enter')
+    if (width < 768) await page.getByRole('button', { name: 'Filters', exact: true }).click()
+    const eventTypes = page.getByRole('group', { name: 'Calendar event filters' })
+    const showAll = eventTypes.getByRole('button', { name: 'Show All' })
+    await expect(showAll).toHaveAttribute('aria-pressed', 'true')
+    for (const label of ['Guard Shift', 'Armored Car Trip', 'Mission', 'Maintenance']) {
+      const eventType = eventTypes.getByRole('button', { name: label, exact: true })
+      await eventType.click()
+      await expect(eventType).toHaveAttribute('aria-pressed', 'true')
+      await expect(showAll).toHaveAttribute('aria-pressed', 'false')
+      if (width < 768) {
+        const filterToggle = page.getByRole('button', { name: `Filters: ${label}`, exact: true })
+        await filterToggle.press('Enter')
+        await expect(filterToggle).toHaveAttribute('aria-expanded', 'false')
+        await expect(eventTypes).toBeHidden()
+        await filterToggle.press('Enter')
+        await expect(eventType).toHaveAttribute('aria-pressed', 'true')
+      }
+    }
+    await showAll.click()
+    await expect(showAll).toHaveAttribute('aria-pressed', 'true')
+    if (width < 768) await page.getByRole('button', { name: 'Filters', exact: true }).click()
+    for (const label of ['Previous month', 'Next month']) {
+      const target = await page.getByRole('button', { name: label }).boundingBox()
+      expect(target?.width).toBeGreaterThanOrEqual(44)
+      expect(target?.height).toBeGreaterThanOrEqual(44)
+    }
     const heading = page.getByRole('heading', { level: 1, name: 'Calendar', exact: true })
     const titleText = await heading.evaluate((element) => {
       const text = document.createRange()

@@ -1,3 +1,4 @@
+import Pagination from '../shared/Pagination'
 import { Bell, CheckCircle2, Circle, FileText, ShieldAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { API_BASE_URL } from '../../config'
@@ -146,13 +147,7 @@ export function NotificationTriage({ items, isLoading = false, emptyMessage }: N
             className="h-full rounded-none border-0 bg-transparent shadow-none"
           />
           {prioritizedItems.length > QUEUE_PAGE_SIZE ? (
-            <nav className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle p-3" aria-label="Inbox pages">
-              <span className="text-xs text-text-secondary">Showing {(queuePage - 1) * QUEUE_PAGE_SIZE + 1}-{Math.min(queuePage * QUEUE_PAGE_SIZE, prioritizedItems.length)} of {prioritizedItems.length}</span>
-              <div className="flex gap-2">
-                <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs" disabled={queuePage === 1} onClick={() => setQueuePage((page) => Math.max(1, page - 1))}>Previous</button>
-                <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-xs" disabled={queuePage === queuePageCount} onClick={() => setQueuePage((page) => Math.min(queuePageCount, page + 1))}>Next</button>
-              </div>
-            </nav>
+            <Pagination label="Inbox pages" className="border-t border-border-subtle p-3" page={queuePage} pageCount={queuePageCount} onPageChange={setQueuePage} summary={`Showing ${(queuePage - 1) * QUEUE_PAGE_SIZE + 1}–${Math.min(queuePage * QUEUE_PAGE_SIZE, prioritizedItems.length)} of ${prioritizedItems.length}`} />
           ) : null}
         </div>
 

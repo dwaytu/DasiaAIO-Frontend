@@ -599,7 +599,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
             ))}
           </ul>
           <div className="hidden overflow-x-auto xl:block">
-            <table className="w-full border-collapse text-sm">
+            <table className="soc-register-table text-sm">
               <thead className="thead-glass">
                 <tr>
                   {[assetHeading, 'Type', 'Scheduled', 'Status', 'Description', 'Actions'].map((heading) => <th key={heading} scope="col" className="border-b-2 border-border px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-text-secondary">{heading}</th>)}

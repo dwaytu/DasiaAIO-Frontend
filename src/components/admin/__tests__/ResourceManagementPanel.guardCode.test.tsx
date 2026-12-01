@@ -74,13 +74,13 @@ describe('ResourceManagementPanel guard IDs', () => {
     const search = screen.getByRole('searchbox', { name: 'Search guard roster' })
     await user.type(search, 'g-0042')
     await user.click(screen.getByRole('button', { name: 'Search' }))
-    expect(screen.getByText('BANDIGAN, WARREN CLIFFORD')).toBeInTheDocument()
-    expect(screen.queryByText('CARILLO, MARJON NMN')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Registered guard personnel' })).getByText('BANDIGAN, WARREN CLIFFORD')).toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Registered guard personnel' })).queryByText('CARILLO, MARJON NMN')).not.toBeInTheDocument()
 
     await user.clear(search)
     await user.type(search, 'warren')
     await user.click(screen.getByRole('button', { name: 'Search' }))
-    expect(screen.getByText('BANDIGAN, WARREN CLIFFORD')).toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Registered guard personnel' })).getByText('BANDIGAN, WARREN CLIFFORD')).toBeInTheDocument()
   })
 
   it('gives supervisors guard details without exposing account deletion', async () => {
@@ -97,8 +97,8 @@ describe('ResourceManagementPanel guard IDs', () => {
     )
 
     expect(screen.getByText(/Limited management access:/)).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /View details for/i })).toHaveLength(users.length)
-    await userEvent.setup().click(screen.getByRole('button', { name: /View details for BANDIGAN/i }))
+    expect(within(screen.getByRole('list', { name: 'Registered guard personnel' })).getAllByRole('button', { name: /View details for/i })).toHaveLength(users.length)
+    await userEvent.setup().click(within(screen.getByRole('list', { name: 'Registered guard personnel' })).getByRole('button', { name: /View details for BANDIGAN/i }))
     expect(screen.getByRole('button', { name: 'Edit details' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove guard' })).not.toBeInTheDocument()
   })
@@ -116,7 +116,7 @@ describe('ResourceManagementPanel guard IDs', () => {
       />,
     )
 
-    const trigger = screen.getByRole('button', { name: /View details for BANDIGAN/i })
+    const trigger = within(screen.getByRole('list', { name: 'Registered guard personnel' })).getByRole('button', { name: /View details for BANDIGAN/i })
     expect(screen.queryByRole('button', { name: 'Remove guard' })).not.toBeInTheDocument()
     await user.click(trigger)
     const detailDialog = screen.getByRole('dialog', { name: /Guard details: BANDIGAN/i })
@@ -146,7 +146,7 @@ describe('ResourceManagementPanel guard IDs', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: /View details for BANDIGAN/i }))
+    await user.click(within(screen.getByRole('list', { name: 'Registered guard personnel' })).getByRole('button', { name: /View details for BANDIGAN/i }))
     await user.click(screen.getByRole('button', { name: 'Remove guard' }))
     const confirmation = screen.getByRole('dialog', { name: 'Remove guard account?' })
     expect(confirmation).toHaveTextContent('Guard ID G-0042')

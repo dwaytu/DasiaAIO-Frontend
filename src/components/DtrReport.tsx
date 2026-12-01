@@ -1,5 +1,6 @@
+import Pagination from './shared/Pagination'
 import { useEffect, useMemo, useState, type FC, type FormEvent } from 'react'
-import { ChevronLeft, ChevronRight, FileText, Printer, RefreshCw } from 'lucide-react'
+import { FileText, Printer, RefreshCw } from 'lucide-react'
 import DisclosureArrow from './shared/DisclosureArrow'
 import OperationalShell from './layout/OperationalShell'
 import WorkbookExportButton from './shared/WorkbookExportButton'
@@ -404,11 +405,7 @@ const DtrReport: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
               </div>
             )}
 
-            {ready && totalPages > 1 && <nav aria-label="Attendance record pages" className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border-subtle pt-3 print:hidden">
-              <button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={page <= 1 || loading} className="soc-btn inline-flex min-h-10 items-center gap-1 px-3 disabled:opacity-50"><ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous</button>
-              <span className="px-2 text-sm text-text-secondary">Page {page} of {totalPages}</span>
-              <button type="button" onClick={() => setPage((value) => Math.min(totalPages, value + 1))} disabled={page >= totalPages || loading} className="soc-btn inline-flex min-h-10 items-center gap-1 px-3 disabled:opacity-50">Next <ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
-            </nav>}
+            {ready && totalPages > 1 && <Pagination label="Attendance record pages" className="mt-4 border-t border-border-subtle pt-3 print:hidden" page={page} pageCount={totalPages} loading={loading} onPageChange={setPage} />}
           </section>
       </div>
     </OperationalShell>

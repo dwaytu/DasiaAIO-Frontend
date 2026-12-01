@@ -1,3 +1,4 @@
+import ControlTooltip from './shared/ControlTooltip'
 import React, { useEffect, useMemo, useState } from 'react'
 import { Bell, MailOpen } from 'lucide-react'
 import { API_BASE_URL } from '../config'
@@ -223,21 +224,23 @@ const NotificationPanel: React.FC<NotificationPanelProps> = ({ user, isOpen, onT
 
   return (
     <div className="relative z-(--z-floating)">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="soc-notification-trigger relative min-h-11 min-w-11 rounded p-2 text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)"
-        aria-label={currentUnreadCount > 0 ? `Open quick inbox (${currentUnreadCount} current unread notifications)` : 'Open quick inbox'}
-        aria-expanded={isOpen}
-        aria-controls="quick-inbox-panel"
-      >
-        <Bell className="h-5 w-5" aria-hidden="true" />
-        {currentUnreadCount > 0 ? (
-          <span className="absolute right-0 top-0 inline-flex translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-xs font-bold leading-none text-white">
-            {currentUnreadCount > 99 ? '99+' : currentUnreadCount}
-          </span>
-        ) : null}
-      </button>
+      <ControlTooltip text="Quick inbox">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="soc-header-control relative transition-colors motion-reduce:transition-none"
+          aria-label={currentUnreadCount > 0 ? `Open quick inbox (${currentUnreadCount} current unread notifications)` : 'Open quick inbox'}
+          aria-expanded={isOpen}
+          aria-controls="quick-inbox-panel"
+        >
+          <Bell className="h-5 w-5" aria-hidden="true" />
+          {currentUnreadCount > 0 ? (
+            <span className="absolute right-0 top-0 inline-flex translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-xs font-bold leading-none text-white">
+              {currentUnreadCount > 99 ? '99+' : currentUnreadCount}
+            </span>
+          ) : null}
+        </button>
+      </ControlTooltip>
 
       {isOpen ? (
         <div id="quick-inbox-panel" className="soc-dropdown-surface absolute right-0 z-(--z-floating) mt-2 flex max-h-[min(36rem,calc(100dvh-6rem))] w-[min(26rem,calc(100vw-1rem))] flex-col rounded" role="dialog" aria-label="Quick inbox">

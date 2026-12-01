@@ -1,3 +1,4 @@
+import ControlTooltip from './shared/ControlTooltip'
 import { FC, Ref, useMemo, useState } from 'react'
 import type { User } from '../context/AuthContext'
 
@@ -53,39 +54,41 @@ const AccountManager: FC<AccountManagerProps> = ({ user, onLogout, onNavigateToP
 
   return (
     <div className="relative z-(--z-floating)">
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => setOpen(!resolvedOpen)}
-        className={`group flex min-h-11 items-center gap-2 rounded px-2 py-2 transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring) md:gap-3 md:px-3 ${resolvedOpen ? 'bg-surface-hover' : ''}`}
-        aria-haspopup="dialog"
-        aria-expanded={resolvedOpen}
-      >
-        <div className="soc-avatar-gradient w-8 h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center text-white font-bold text-xs md:text-sm shadow-md overflow-hidden shrink-0">
-          {user.profilePhoto ? (
-            <img src={user.profilePhoto} alt="" className="w-full h-full object-cover" />
-          ) : (
-            initials
-          )}
-        </div>
-        <span className="sr-only">Open profile menu</span>
-
-        <svg 
-          className={`w-4 h-4 text-text-secondary transition-transform ${resolvedOpen ? 'rotate-180' : ''}`}
-          fill="none" 
-          stroke="currentColor" 
-          viewBox="0 0 24 24"
-          aria-hidden="true"
+      <ControlTooltip text="Profile menu">
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={() => setOpen(!resolvedOpen)}
+          className="soc-header-control group gap-2 transition-colors motion-reduce:transition-none"
+          aria-haspopup="dialog"
+          aria-expanded={resolvedOpen}
         >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-        </svg>
-      </button>
+          <div aria-hidden="true" className="soc-avatar-gradient w-8 h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center text-white font-bold text-xs md:text-sm shadow-md overflow-hidden shrink-0">
+            {user.profilePhoto ? (
+              <img src={user.profilePhoto} alt="" className="w-full h-full object-cover" />
+            ) : (
+              initials
+            )}
+          </div>
+          <span className="sr-only">Open profile menu</span>
+
+          <svg
+            className={`w-4 h-4 transition-transform ${resolvedOpen ? 'rotate-180' : ''}`}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+      </ControlTooltip>
 
       {resolvedOpen && (
         <div className="soc-dropdown-surface absolute right-0 z-(--z-floating) mt-2 w-72 max-w-[calc(100vw-1rem)] rounded py-2 animate-fade-in md:w-80" role="dialog" aria-label="Profile menu">
           <div className="px-4 py-3 border-b border-border">
             <div className="flex items-center gap-3">
-              <div className="soc-avatar-gradient w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-base shadow-md overflow-hidden shrink-0">
+              <div aria-hidden="true" className="soc-avatar-gradient w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-base shadow-md overflow-hidden shrink-0">
                 {user.profilePhoto ? (
                   <img src={user.profilePhoto} alt="Profile" className="w-full h-full object-cover" />
                 ) : (

@@ -1,3 +1,4 @@
+import ControlTooltip from '../shared/ControlTooltip'
 import { CSSProperties, FC, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard, Search } from 'lucide-react'
 import Sidebar, { SidebarItem } from '../Sidebar'
@@ -228,23 +229,28 @@ const OperationalShell: FC<OperationalShellProps> = ({
             <>
               {rightSlot}
               {isElevatedRole && (
-                <button type="button" className="soc-btn-utility min-h-11 min-w-11 p-2" aria-label="Keyboard shortcuts" aria-haspopup="dialog" onClick={() => setKeyboardHelpOpen(true)}>
-                  <Keyboard className="h-4 w-4" aria-hidden="true" />
-                </button>
+                <ControlTooltip text="Keyboard shortcuts">
+                  <button type="button" className="soc-header-control" aria-label="Keyboard shortcuts" aria-haspopup="dialog" onClick={() => setKeyboardHelpOpen(true)}>
+                    <Keyboard className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </ControlTooltip>
               )}
             </>
           }
           commandPaletteTrigger={isElevatedRole ? (
-            <button
-              type="button"
-              onClick={() => setCommandPaletteOpen(true)}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border border-border-subtle bg-surface px-2 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary motion-reduce:transition-none"
-              aria-haspopup="dialog"
-            >
-              <Search className="h-4 w-4" aria-hidden="true" />
-              <span className="sr-only">Open command palette</span>
-              <kbd className="hidden font-sans text-[11px] lg:inline" aria-hidden="true">Ctrl K</kbd>
-            </button>
+            <ControlTooltip text="Search workspace">
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                className="soc-header-control border border-border-subtle text-xs font-medium transition-colors motion-reduce:transition-none xl:w-[clamp(8rem,14vw,14rem)] xl:justify-start xl:px-3"
+                aria-haspopup="dialog"
+              >
+                <Search className="h-4 w-4" aria-hidden="true" />
+                <span className="sr-only">Open command palette</span>
+                <span className="hidden xl:inline" aria-hidden="true">Search</span>
+                <kbd className="ml-auto hidden font-sans text-[11px] xl:inline" aria-hidden="true">Ctrl K</kbd>
+              </button>
+            </ControlTooltip>
           ) : null}
           tacticalAlertActive={tacticalAlertActive}
           onNavigateToTacticalAlert={() => onNavigate('operations-map')}

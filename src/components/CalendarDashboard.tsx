@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef, FC } from 'react'
-import { Calendar } from 'lucide-react'
+import { Calendar, Check, List } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { parseResponseBody, getAuthHeaders } from '../utils/api'
 import OperationalShell from './layout/OperationalShell'
@@ -8,6 +8,8 @@ import { BentoCard } from './BentoGrid'
 import StatusBadge from './dashboard/ui/StatusBadge'
 import ReportUpdateStatus from './shared/ReportUpdateStatus'
 import DisclosureArrow from './shared/DisclosureArrow'
+import IconAction from './shared/IconAction'
+import Pagination from './shared/Pagination'
 import { isElevatedRole } from '../types/auth'
 import { getSidebarNav } from '../config/navigation'
 import EmptyState from './shared/EmptyState'
@@ -629,53 +631,51 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
           <div className="command-panel soc-panel-pad mb-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex gap-1 rounded-md border border-border bg-surface p-1" role="group" aria-label="Calendar view">
-                <button type="button" aria-pressed={viewMode === 'calendar'} onClick={() => setViewMode('calendar')} className={viewMode === 'calendar' ? 'soc-btn soc-btn-primary min-h-11 px-3 text-xs' : 'soc-btn soc-btn-neutral min-h-11 px-3 text-xs'}>Calendar</button>
-                <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} className={viewMode === 'list' ? 'soc-btn soc-btn-primary min-h-11 px-3 text-xs' : 'soc-btn soc-btn-neutral min-h-11 px-3 text-xs'}>List</button>
+                <IconAction icon={Calendar} label="Calendar" tooltip="Calendar view" aria-pressed={viewMode === 'calendar'} onClick={() => setViewMode('calendar')} />
+                <IconAction icon={List} label="List" tooltip="List view" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} />
               </div>
-              <button
-                type="button"
-                onClick={() => setMobileFiltersOpen((prev) => !prev)}
-                aria-expanded={mobileFiltersOpen}
-                aria-controls="calendar-filter-legend"
-                className="soc-btn-neutral text-xs md:hidden"
-              >
-                <DisclosureArrow expanded={mobileFiltersOpen} />
-                Filters
-              </button>
+              <div className="md:hidden">
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                  aria-expanded={mobileFiltersOpen}
+                  aria-controls="calendar-filter-legend"
+                  className="soc-btn-neutral text-xs"
+                >
+                  <DisclosureArrow expanded={mobileFiltersOpen} />
+                  Filters{filterType !== 'all' && `: ${TYPE_LABELS[filterType]}`}
+                </button>
+              </div>
             </div>
 
             <div
               id="calendar-filter-legend"
               className={`${mobileFiltersOpen ? 'flex' : 'hidden'} flex-col gap-3 md:flex`}
             >
-              <div className="flex flex-wrap gap-3" role="group" aria-label="Calendar event filters">
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Calendar event filters">
+                <button type="button" aria-pressed={filterType === 'all'} onClick={() => setFilterType('all')} className={`soc-calendar-filter ${filterType === 'all' ? 'border-info-border bg-info-bg text-info-text' : 'border-border bg-surface text-text-secondary'}`}>
+                  {filterType === 'all' && <Check className="h-3.5 w-3.5" aria-hidden="true" />} Show All
+                </button>
                 {Object.entries(TYPE_LABELS).map(([key, label]) => {
                   const c = EVENT_COLORS[key]
-                  const isActive = filterType === key || filterType === 'all'
+                  const isActive = filterType === key
                   return (
                     <button
                       key={key}
+                      type="button"
                       onClick={() => setFilterType(f => f === key ? 'all' : key)}
                       aria-pressed={isActive}
-                      className={`flex min-h-11 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+                      className={`soc-calendar-filter ${
                         isActive
                           ? `${c.bg} ${c.border} ${c.text}`
                           : 'bg-surface border-border text-text-secondary'
                       }`}
                     >
-                      <span className={`w-2 h-2 rounded-full ${c.dot}`} />
+                      {isActive ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <span aria-hidden="true" className={`h-2 w-2 rounded-full ${c.dot}`} />}
                       {label}
                     </button>
                   )
                 })}
-                {filterType !== 'all' && (
-                  <button
-                    onClick={() => setFilterType('all')}
-                    className="soc-btn-neutral text-xs"
-                  >
-                    Show All
-                  </button>
-                )}
               </div>
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Operational state legend">
                 <StatusBadge label="Scheduled" tone="analytics" />
@@ -768,13 +768,13 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
             <BentoCard className="overflow-hidden p-0! lg:col-span-3 xl:col-span-3">
               {/* Month nav */}
               <div className="flex items-center justify-between px-6 py-5 bg-gradient-to-r from-(--color-surface) to-(--color-surface-elevated) border-b border-border-subtle">
-                <button onClick={prevMonth} aria-label="Previous month" className="p-2 hover:bg-surface-hover rounded text-text-secondary hover:text-text-primary transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)">
+                <button type="button" onClick={prevMonth} aria-label="Previous month" className="grid min-h-11 min-w-11 place-items-center rounded p-2 text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
                 </button>
                 <h2 className="text-text-primary font-bold text-lg sm:text-2xl tracking-tight">
                   {MONTH_NAMES[currentMonth]} <span className="text-text-secondary">{currentYear}</span>
                 </h2>
-                <button onClick={nextMonth} aria-label="Next month" className="p-2 hover:bg-surface-hover rounded text-text-secondary hover:text-text-primary transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)">
+                <button type="button" onClick={nextMonth} aria-label="Next month" className="grid min-h-11 min-w-11 place-items-center rounded p-2 text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring)">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
                 </button>
               </div>
@@ -955,11 +955,7 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
                     })
                   )}
                 </div>
-                <nav className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle p-4" aria-label="Selected date agenda pages">
-                  <button type="button" className="soc-btn soc-btn-neutral disabled:opacity-50" disabled={safeAgendaPage === 1} onClick={() => setAgendaPage(safeAgendaPage - 1)}>Previous</button>
-                  <span className="text-xs text-text-secondary" aria-live="polite">Page {safeAgendaPage} of {agendaPageCount}</span>
-                  <button type="button" className="soc-btn soc-btn-neutral disabled:opacity-50" disabled={safeAgendaPage === agendaPageCount} onClick={() => setAgendaPage(safeAgendaPage + 1)}>Next</button>
-                </nav>
+                <Pagination label="Selected date agenda pages" className="border-t border-border-subtle p-4" page={safeAgendaPage} pageCount={agendaPageCount} onPageChange={setAgendaPage} />
               </div>
 
             </BentoCard>

@@ -1,5 +1,6 @@
+import Pagination from './shared/Pagination'
 import { useState, useEffect, useRef, FC } from 'react'
-import { Shield, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Shield } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { logError } from '../utils/logger'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
@@ -308,11 +309,7 @@ const FirearmInventory: FC<Props> = ({ user, onLogout, onViewChange, activeView 
               {!loading && !readWarning && total > 0 && (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3 text-sm text-text-secondary">
                   <p>Showing {((currentPage - 1) * PAGE_SIZE) + 1}-{Math.min(currentPage * PAGE_SIZE, total)} of {total} {total === 1 ? 'firearm' : 'firearms'}</p>
-                  {pageCount > 1 && <nav aria-label="Firearm inventory pages" className="flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={currentPage === 1} className="soc-btn-secondary" aria-label="Previous firearm page"><ChevronLeft size={16} aria-hidden="true" />Previous</button>
-                    <span className="font-semibold text-text-primary" aria-live="polite">Page {currentPage} of {pageCount}</span>
-                    <button type="button" onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))} disabled={currentPage === pageCount} className="soc-btn-secondary" aria-label="Next firearm page">Next<ChevronRight size={16} aria-hidden="true" /></button>
-                  </nav>}
+                  {pageCount > 1 && <Pagination label="Firearm inventory pages" page={currentPage} pageCount={pageCount} onPageChange={setCurrentPage} previousLabel="Previous firearm page" nextLabel="Next firearm page" />}
                 </div>
               )}
             </section>

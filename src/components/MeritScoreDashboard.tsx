@@ -1,3 +1,4 @@
+import Pagination from './shared/Pagination'
 import { useState, useEffect, useMemo, FC } from 'react'
 import { ArrowLeft, ArrowRight, Award, CalendarCheck2, ClipboardCheck, Clock3, Star, Trophy, Users } from 'lucide-react'
 import { API_BASE_URL } from '../config'
@@ -633,13 +634,7 @@ const MeritScoreDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeVi
                       </tbody>
                     </table>
                   </div>
-                  <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-3 md:px-6" aria-label="Guard evaluation pages">
-                    <p className="text-sm text-text-secondary">Showing {filteredRankings.length === 0 ? 0 : (rankingPage - 1) * RANKINGS_PAGE_SIZE + 1}-{Math.min(rankingPage * RANKINGS_PAGE_SIZE, filteredRankings.length)} of {filteredRankings.length}</p>
-                    <div className="flex gap-2">
-                      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={rankingPage === 1} onClick={() => setRankingPage((page) => Math.max(1, page - 1))}>Previous</button>
-                      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={rankingPage === rankingPageCount} onClick={() => setRankingPage((page) => Math.min(rankingPageCount, page + 1))}>Next</button>
-                    </div>
-                  </nav>
+                  <Pagination label="Guard evaluation pages" className="border-t border-border-subtle px-4 py-3 md:px-6" page={rankingPage} pageCount={rankingPageCount} onPageChange={setRankingPage} summary={`Showing ${filteredRankings.length === 0 ? 0 : (rankingPage - 1) * RANKINGS_PAGE_SIZE + 1}–${Math.min(rankingPage * RANKINGS_PAGE_SIZE, filteredRankings.length)} of ${filteredRankings.length}`} />
                   </>
                 ) : (
                   <EmptyState icon={Award} title={rankingSearch ? 'No guards match this search' : 'No eligible guards available'} subtitle={rankingSearch ? 'Try a guard name or Guard ID.' : 'Approved active guards will appear here so supervisors and administrators can submit evaluations'} />

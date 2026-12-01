@@ -16,6 +16,7 @@ interface SentinelModalProps {
   dismissible?: boolean
   closeDisabled?: boolean
   initialFocusRef?: RefObject<HTMLElement>
+  fitViewport?: boolean
 }
 
 const SIZE_CLASS: Record<SentinelModalSize, string> = {
@@ -38,6 +39,7 @@ const SentinelModal = ({
   dismissible = true,
   closeDisabled = false,
   initialFocusRef,
+  fitViewport = false,
 }: SentinelModalProps) => {
   const titleId = useId()
   const subtitleId = useId()
@@ -135,7 +137,7 @@ const SentinelModal = ({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`soc-modal-panel soc-modal-surface mx-1 flex w-full max-h-[85dvh] flex-col ${SIZE_CLASS[size]} border border-border-elevated shadow-2xl sm:mx-4`}
+        className={`soc-modal-panel soc-modal-surface mx-1 flex w-full flex-col ${fitViewport ? 'max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))]' : 'max-h-[85dvh]'} ${SIZE_CLASS[size]} border border-border-elevated shadow-2xl sm:mx-4`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

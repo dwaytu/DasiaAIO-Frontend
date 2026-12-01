@@ -15,13 +15,13 @@ const roles = [
     name: 'superadmin',
     identifier: process.env.AUDIT_SUPERADMIN_IDENTIFIER,
     password: process.env.AUDIT_SUPERADMIN_PASSWORD,
-    routes: ['/dashboard', '/approvals', '/analytics', '/audit', '/manage', '/operations-map', '/firearms/compliance', '/mdr-import', '/dtr', '/settings', '/inbox'],
+    routes: ['/dashboard', '/approvals', '/analytics', '/audit', '/manage', '/operations-map', '/firearms/compliance', '/guards/compliance', '/mdr-import', '/dtr', '/performance', '/merit', '/firearms', '/maintenance', '/feedback-dashboard', '/support', '/settings', '/inbox'],
   },
   {
     name: 'admin',
     identifier: process.env.AUDIT_ADMIN_IDENTIFIER,
     password: process.env.AUDIT_ADMIN_PASSWORD,
-    routes: ['/dashboard', '/approvals', '/schedule', '/allocation', '/firearms/compliance', '/manage', '/requests', '/mdr-import', '/settings', '/inbox'],
+    routes: ['/dashboard', '/approvals', '/schedule', '/calendar', '/allocation', '/firearms/compliance', '/manage', '/requests', '/mdr-import', '/settings', '/inbox'],
   },
   {
     name: 'supervisor',
@@ -33,7 +33,7 @@ const roles = [
     name: 'guard',
     identifier: process.env.AUDIT_GUARD_IDENTIFIER,
     password: process.env.AUDIT_GUARD_PASSWORD,
-    routes: ['/overview', '/calendar', '/feedback', '/inbox', '/requests', '/profile', '/settings', '/support'],
+    routes: ['/overview', '/calendar', '/feedback', '/permits', '/inbox', '/requests', '/profile', '/settings', '/support'],
   },
 ]
 
@@ -63,6 +63,21 @@ async function installFixtures(page, role, theme) {
       return
     }
     const fixtures = {
+      '/api/analytics/guard-performance-report': {
+        period: {},
+        summary: {
+          totalGuards: 0,
+          averageAttendanceRate: 0,
+          totalLateCheckIns: 0,
+          totalCompletedShifts: 0,
+          totalNoShows: 0,
+          totalIncidentReports: 0,
+          averageClientRating: 0,
+          averageMeritScore: 0,
+          totalReplacementFrequency: 0,
+        },
+        guards: [],
+      },
       '/api/guard-replacement/shifts': { shifts: [] },
       '/api/tracking/client-sites': { sites: [] },
       '/api/tracking/map-data': { trackingPoints: [] },

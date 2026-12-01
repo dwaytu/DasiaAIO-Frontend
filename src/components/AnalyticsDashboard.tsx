@@ -754,7 +754,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
       <section aria-labelledby="analytics-operations" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 id="analytics-operations" className="text-lg font-semibold text-text-primary">Operational snapshot</h2>
+            <h2 id="analytics-operations" className="soc-section-title">Operational snapshot</h2>
             <p className="text-sm text-text-secondary">Current resources and mission activity.</p>
           </div>
           <StatusBadge
@@ -797,7 +797,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
 
       <section aria-labelledby="analytics-attendance" className="space-y-3">
         <div>
-          <h2 id="analytics-attendance" className="text-lg font-semibold text-text-primary">Guard attendance</h2>
+          <h2 id="analytics-attendance" className="soc-section-title">Guard attendance</h2>
           <p className="text-sm text-text-secondary">Last {period} days</p>
         </div>
         <div className="analytics-report-grid grid gap-3 xl:grid-cols-2">
@@ -856,7 +856,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
 
       <section aria-labelledby="analytics-evaluations" className="space-y-3">
         <div>
-          <h2 id="analytics-evaluations" className="text-lg font-semibold text-text-primary">Guard evaluations</h2>
+          <h2 id="analytics-evaluations" className="soc-section-title">Guard evaluations</h2>
           <p className="text-sm text-text-secondary">Last {period} days</p>
         </div>
         {evaluations && <OperationalSummaryBand items={evaluationSummary} />}

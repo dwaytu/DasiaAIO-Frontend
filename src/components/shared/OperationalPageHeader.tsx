@@ -2,6 +2,7 @@ import { FC, ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 
 interface OperationalPageHeaderProps {
+  headingAs?: 'h1' | 'h2'
   eyebrow?: string
   title: string
   description: string
@@ -11,6 +12,7 @@ interface OperationalPageHeaderProps {
 }
 
 const OperationalPageHeader: FC<OperationalPageHeaderProps> = ({
+  headingAs: Heading = 'h2',
   eyebrow,
   title,
   description,
@@ -29,8 +31,8 @@ const OperationalPageHeader: FC<OperationalPageHeaderProps> = ({
           ) : null}
           <div className="min-w-0">
             {eyebrow ? <p className="soc-label mb-1">{eyebrow}</p> : null}
-            <h2 className="text-xl font-bold leading-tight text-text-primary sm:text-2xl">{title}</h2>
-            <p className="mt-1 max-w-3xl text-sm text-text-secondary">{description}</p>
+            <Heading className="soc-page-title">{title}</Heading>
+            <p className="soc-page-description mt-1 max-w-3xl">{description}</p>
             {status ? <div className="mt-3 flex flex-wrap items-center gap-2">{status}</div> : null}
           </div>
         </div>

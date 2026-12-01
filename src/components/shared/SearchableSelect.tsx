@@ -203,7 +203,7 @@ const SearchableSelect: FC<SearchableSelectProps> = ({
           id={listboxId}
           role="listbox"
           aria-label={`${label} results`}
-          className="mt-2 max-h-72 w-full overflow-y-auto rounded border border-border bg-surface p-1 shadow-xl"
+          className="soc-select-results mt-2 w-full overflow-y-auto overscroll-contain rounded border border-border bg-surface p-1 shadow-xl"
         >
           {matchingOptions.map((option, index) => (
               <button

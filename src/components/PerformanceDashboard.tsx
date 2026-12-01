@@ -1,3 +1,4 @@
+import Pagination from './shared/Pagination'
 import { useEffect, useMemo, useState, FC } from 'react'
 import {
   AlertTriangle,
@@ -618,13 +619,7 @@ const PerformanceDashboard: FC<Props> = ({ user, onLogout, onViewChange, activeV
                     </tbody>
                   </table>
                 </div>}
-                {guardPageCount > 1 && <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-3 md:px-6 print:hidden" aria-label="Performance report pages">
-                  <p className="text-sm text-text-secondary">Showing {filteredGuardRows.length === 0 ? 0 : (guardPage - 1) * PERFORMANCE_PAGE_SIZE + 1}-{Math.min(guardPage * PERFORMANCE_PAGE_SIZE, filteredGuardRows.length)} of {filteredGuardRows.length}</p>
-                  <div className="flex gap-2">
-                    <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={guardPage === 1} onClick={() => setGuardPage((page) => Math.max(1, page - 1))}>Previous</button>
-                    <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3" disabled={guardPage === guardPageCount} onClick={() => setGuardPage((page) => Math.min(guardPageCount, page + 1))}>Next</button>
-                  </div>
-                </nav>}
+                {guardPageCount > 1 && <Pagination label="Performance report pages" className="border-t border-border-subtle px-4 py-3 md:px-6 print:hidden" page={guardPage} pageCount={guardPageCount} onPageChange={setGuardPage} summary={`Showing ${filteredGuardRows.length === 0 ? 0 : (guardPage - 1) * PERFORMANCE_PAGE_SIZE + 1}–${Math.min(guardPage * PERFORMANCE_PAGE_SIZE, filteredGuardRows.length)} of ${filteredGuardRows.length}`} />}
               </section>
             </>
           ) : (

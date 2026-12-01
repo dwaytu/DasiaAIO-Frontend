@@ -325,7 +325,7 @@ const TripManagement: FC = () => {
             <div className="space-y-4">
               {/* Trip Information */}
               <div className="bento-card">
-                <h3 className="font-bold text-text-primary mb-3">Trip Information</h3>
+                <h3 className="soc-card-title mb-3">Trip Information</h3>
                 <div className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                   <div>
                     <p className="text-text-secondary">Destination:</p>
@@ -362,7 +362,7 @@ const TripManagement: FC = () => {
 
               {/* Assigned Guards */}
               <div>
-                <h3 className="font-bold text-text-primary mb-3">Recorded guard assignments{selectedTrip.guard_count ? ` (${selectedTrip.guard_count})` : ''}</h3>
+                <h3 className="soc-card-title mb-3">Recorded guard assignments{selectedTrip.guard_count ? ` (${selectedTrip.guard_count})` : ''}</h3>
                 {selectedTrip.guards.length > 0 ? (
                   <div className="space-y-2">
                     {selectedTrip.guards.map((guard) => (
@@ -381,7 +381,7 @@ const TripManagement: FC = () => {
 
               {/* Allocated Firearms */}
               <div>
-                <h3 className="font-bold text-text-primary mb-3">Recorded firearm allocations{selectedTrip.firearm_count ? ` (${selectedTrip.firearm_count})` : ''}</h3>
+                <h3 className="soc-card-title mb-3">Recorded firearm allocations{selectedTrip.firearm_count ? ` (${selectedTrip.firearm_count})` : ''}</h3>
                 {selectedTrip.firearms.length > 0 ? (
                   <div className="space-y-2">
                     {selectedTrip.firearms.map((firearm) => (

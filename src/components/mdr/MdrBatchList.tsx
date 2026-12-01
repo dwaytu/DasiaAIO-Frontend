@@ -1,3 +1,4 @@
+import Pagination from '../shared/Pagination'
 import { FC, useEffect, useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
@@ -197,29 +198,7 @@ const MdrBatchList: FC<MdrBatchListProps> = ({ onSelectBatch, refreshKey = 0 }) 
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between text-sm">
-        <span className="text-text-secondary">
-          Page {page} of {totalPages}
-        </span>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="soc-btn min-h-11"
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-            disabled={page <= 1}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            className="soc-btn min-h-11"
-            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-            disabled={page >= totalPages}
-          >
-            Next
-          </button>
-        </div>
-      </div>
+      <Pagination label="MDR batch history pages" page={page} pageCount={totalPages} onPageChange={setPage} />
     </section>
   )
 }

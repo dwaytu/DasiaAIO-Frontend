@@ -13,11 +13,13 @@ test('Mission History pages ten records at a time on desktop and mobile', async 
     const path = new URL(route.request().url()).pathname
     if (path !== '/api/missions') return route.fulfill({ json: [] })
     return route.fulfill({ json: { missions: Array.from({ length: 23 }, (_, index) => ({
-      id: `mission-${index + 1}`, driver_name: `Driver ${index + 1}`, status: 'completed',
+      id: `mission-${index + 1}`,
+      driver_name: index === 11 ? 'Fixture Driver With a Long Multi-Part Surname for Reflow' : `Driver ${index + 1}`,
+      status: 'completed',
     })) } })
   })
 
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/missions')
     const history = page.getByRole('region', { name: 'Mission History' })
@@ -25,20 +27,32 @@ test('Mission History pages ten records at a time on desktop and mobile', async 
     const pages = history.getByRole('navigation', { name: 'Mission history pages' })
     const previous = pages.getByRole('button', { name: 'Previous' })
     const next = pages.getByRole('button', { name: 'Next' })
+    const timeColumn = history.getByRole('columnheader', { name: /Time/ })
 
     await expect(records).toHaveCount(10)
     await expect(records.first().getByText(/^(?:Driver: )?Driver 1$/)).toBeVisible()
     await expect(previous).toBeDisabled()
-    await next.click()
+    const timeColumnWidth = width === 1440 ? (await timeColumn.boundingBox())?.width : undefined
+    await next.focus()
+    await next.press('Enter')
+    await expect(next).toBeFocused()
     await expect(records).toHaveCount(10)
     await expect(records.first().getByText(/^(?:Driver: )?Driver 11$/)).toBeVisible()
-    await next.click()
+    await expect(records.getByText(/Fixture Driver With a Long Multi-Part Surname/)).toBeVisible()
+    if (width === 1440) expect((await timeColumn.boundingBox())?.width).toBe(timeColumnWidth)
+    await next.press('Enter')
     await expect(records).toHaveCount(3)
     await expect(records.last().getByText(/^(?:Driver: )?Driver 23$/)).toBeVisible()
     await expect(pages.getByRole('status')).toHaveText(/Showing 21.23 of 23 missions/)
     await expect(next).toBeDisabled()
-    await previous.click()
+    await expect(pages.getByText('Page 3 of 3', { exact: true })).toBeFocused()
+    await previous.focus()
+    await previous.press('Enter')
+    await expect(previous).toBeFocused()
     await expect(records.first().getByText(/^(?:Driver: )?Driver 11$/)).toBeVisible()
+    await previous.press('Enter')
+    await expect(previous).toBeDisabled()
+    await expect(pages.getByText('Page 1 of 3', { exact: true })).toBeFocused()
   }
 })
 

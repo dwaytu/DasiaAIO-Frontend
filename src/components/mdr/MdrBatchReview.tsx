@@ -1,3 +1,4 @@
+import Pagination from '../shared/Pagination'
 import { FC, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
@@ -811,28 +812,8 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-sm text-text-secondary">
-              Page {page} of {totalPages}
-            </div>
-
+            <Pagination label="MDR review pages" page={page} pageCount={totalPages} onPageChange={setPage} />
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="soc-btn min-h-11"
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-                disabled={page <= 1}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="soc-btn min-h-11"
-                onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                disabled={page >= totalPages}
-              >
-                Next
-              </button>
-
               {canCommit ? (
                 <button
                   type="button"

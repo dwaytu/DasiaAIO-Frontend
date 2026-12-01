@@ -128,15 +128,15 @@ for (const role of ['supervisor', 'superadmin'] as const) {
   })
 }
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 390, 320]) {
   test(`Resource Management shows approval next to Edit at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     const approvals = await installInventory(page, 'supervisor')
     await page.goto('/manage')
-    await page.getByRole('navigation', { name: 'Resource tabs' }).getByRole('button', { name: 'Firearms' }).click()
+    await page.getByRole('tablist', { name: 'Resource tabs' }).getByRole('tab', { name: 'Firearms' }).click()
     await page.getByRole('combobox', { name: 'Filter firearm inventory state' }).selectOption('custody_review')
 
-    const row = page.getByRole('row').filter({ hasText: 'REVIEW-1' })
+    const row = page.getByRole(width < 768 ? 'listitem' : 'row').filter({ hasText: 'REVIEW-1' })
     const edit = row.getByRole('button', { name: 'Edit', exact: true })
     const approve = row.getByRole('button', { name: 'Approve custody review for serial REVIEW-1' })
     await expect(edit).toBeVisible()

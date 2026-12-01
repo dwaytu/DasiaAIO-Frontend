@@ -6,6 +6,7 @@ import { ThemeToggleButton } from '../../context/ThemeProvider'
 import { useOverlayController } from './useOverlayController'
 
 type HeaderGlobalActionsProps = {
+  className?: string
   user: User
   onLogout: () => void
   onNavigateToProfile?: () => void
@@ -20,6 +21,7 @@ type HeaderGlobalActionsProps = {
 }
 
 const HeaderGlobalActions: FC<HeaderGlobalActionsProps> = ({
+  className = '',
   user,
   onLogout,
   onNavigateToProfile,
@@ -35,7 +37,7 @@ const HeaderGlobalActions: FC<HeaderGlobalActionsProps> = ({
   const { rootRef, toggleOverlay, closeOverlay, isOverlayOpen } = useOverlayController<'inbox' | 'profile'>()
 
   return (
-    <div ref={rootRef} className="relative flex shrink-0 items-center gap-1.5 md:gap-2">
+    <div ref={rootRef} className={`relative flex shrink-0 items-center gap-1.5 md:gap-2 ${className}`}>
       {!guardMode ? <ThemeToggleButton className="flex" /> : null}
       {!guardMode ? extraAction : null}
       {!guardMode ? commandPaletteTrigger : null}

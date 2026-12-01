@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
+import Pagination from './shared/Pagination'
 import { AuditLogFilters, useAuditLogs } from '../hooks/useAuditLogs'
 
 const BASE_FILTERS: AuditLogFilters = {
@@ -85,19 +86,6 @@ export default function AuditLogViewer() {
     fetchLogs(filters).catch(() => undefined)
   }
 
-  const handlePageChange = (direction: 'prev' | 'next') => {
-    if (direction === 'prev' && (filters.page ?? 1) <= 1) {
-      return
-    }
-    if (direction === 'next' && !meta?.hasMore) {
-      return
-    }
-    setFilters((prev) => {
-      const currentPage = prev.page ?? 1
-      const nextPage = direction === 'prev' ? Math.max(1, currentPage - 1) : currentPage + 1
-      return { ...prev, page: nextPage }
-    })
-  }
 
   return (
     <section className="flex-1 p-4 md:p-8 overflow-y-auto w-full animate-fade-in" aria-labelledby="audit-log-title">
@@ -105,7 +93,7 @@ export default function AuditLogViewer() {
         <header className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div>
             <p className="text-xs text-text-tertiary uppercase tracking-wider">Operations Oversight</p>
-            <h2 id="audit-log-title" className="text-2xl font-bold text-text-primary">Activity History</h2>
+            <h2 id="audit-log-title" className="soc-section-title">Activity History</h2>
             <p className="text-sm text-text-secondary max-w-2xl mt-1">
               Review every privileged action sent to the SENTINEL API. Each record captures who performed the action, what resource was touched,
               whether it succeeded, and contextual metadata for forensic review.
@@ -208,30 +196,9 @@ export default function AuditLogViewer() {
           </div>
         </form>
 
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <p className="text-sm text-text-tertiary" aria-live="polite">{showingRange}</p>
-          <div className="flex items-center gap-2 text-sm text-text-secondary">
-            <span>Page {meta?.page ?? 1} of {totalPages}</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => handlePageChange('prev')}
-                disabled={(filters.page ?? 1) <= 1 || loading}
-                className="rounded border border-border-subtle bg-background px-3 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:bg-surface-hover disabled:opacity-60"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePageChange('next')}
-                disabled={!meta?.hasMore || loading}
-                className="rounded border border-border-subtle bg-background px-3 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:bg-surface-hover disabled:opacity-60"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        </div>
+        <Pagination label="Activity history pages" page={meta?.page ?? filters.page ?? 1}
+          pageCount={totalPages} hasNextPage={meta?.hasMore ?? false} loading={loading}
+          onPageChange={(page) => updateFilter({ page })} summary={showingRange} />
 
         {error && (
           <div role="alert" className="rounded border border-danger-border bg-danger-bg/40 px-4 py-3 text-sm text-danger-text">
@@ -246,7 +213,7 @@ export default function AuditLogViewer() {
             </div>
           )}
           <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full min-w-[900px]" aria-describedby="audit-log-title">
+            <table className="soc-register-table min-w-[900px]" aria-describedby="audit-log-title">
               <thead className="sticky top-0 z-10 h-11 border-b border-border-subtle bg-surface-elevated/60 text-xs font-semibold uppercase tracking-wider text-text-tertiary backdrop-blur-xs">
                 <tr>
                   <th scope="col" className="px-4 py-3.5 text-left">Date and time</th>

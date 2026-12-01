@@ -4,6 +4,8 @@ import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
 import { MANILA_TIME_ZONE } from '../../utils/scheduleDateTime'
 import { reliefTime, shiftStatusLabel } from '../../utils/shiftRelief'
 import SentinelModal from '../shared/SentinelModal'
+import IconAction from '../shared/IconAction'
+import { ClipboardCheck } from 'lucide-react'
 
 interface AttendanceReviewDetail {
   guardName: string
@@ -277,18 +279,24 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
   )
 }
 
-export default function AttendanceReviewAction({ shiftId, guardName, onSaved }: {
+export default function AttendanceReviewAction({ shiftId, guardName, onSaved, iconOnly = false }: {
   shiftId: string
   guardName: string
   onSaved: () => void
+  iconOnly?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState(false)
   return (
     <>
-      <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm" onClick={() => { setSaved(false); setOpen(true) }}>
-        Review attendance<span className="sr-only"> for {guardName}</span>
-      </button>
+      {iconOnly ? (
+        <IconAction icon={ClipboardCheck} label={`Review attendance for ${guardName}`} tooltip="Review attendance"
+          onClick={() => { setSaved(false); setOpen(true) }} />
+      ) : (
+        <button type="button" className="soc-btn soc-btn-neutral min-h-11 px-3 text-sm" onClick={() => { setSaved(false); setOpen(true) }}>
+          Review attendance<span className="sr-only"> for {guardName}</span>
+        </button>
+      )}
       {saved && <span role="status" className="sr-only">Attendance decision saved.</span>}
       {open && <AttendanceReviewDialog shiftId={shiftId} onClose={() => setOpen(false)} onSaved={() => { setSaved(true); onSaved() }} />}
     </>

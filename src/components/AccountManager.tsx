@@ -58,22 +58,24 @@ const AccountManager: FC<AccountManagerProps> = ({ user, onLogout, onNavigateToP
         type="button"
         onClick={() => setOpen(!resolvedOpen)}
         className={`group flex min-h-11 items-center gap-2 rounded px-2 py-2 transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring) md:gap-3 md:px-3 ${resolvedOpen ? 'bg-surface-hover' : ''}`}
-        aria-label="Open profile menu"
+        aria-haspopup="dialog"
         aria-expanded={resolvedOpen}
       >
         <div className="soc-avatar-gradient w-8 h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center text-white font-bold text-xs md:text-sm shadow-md overflow-hidden shrink-0">
           {user.profilePhoto ? (
-            <img src={user.profilePhoto} alt="Profile" className="w-full h-full object-cover" />
+            <img src={user.profilePhoto} alt="" className="w-full h-full object-cover" />
           ) : (
             initials
           )}
         </div>
+        <span className="sr-only">Open profile menu</span>
 
         <svg 
           className={`w-4 h-4 text-text-secondary transition-transform ${resolvedOpen ? 'rotate-180' : ''}`}
           fill="none" 
           stroke="currentColor" 
           viewBox="0 0 24 24"
+          aria-hidden="true"
         >
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>

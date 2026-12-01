@@ -30,6 +30,9 @@ const renderShell = (onNavigate = jest.fn()) => render(
 )
 
 describe('OperationalShell tactical keyboard shortcuts', () => {
+  beforeEach(() => localStorage.setItem('dasi.shortcuts.character.enabled', 'true'))
+  afterEach(() => localStorage.removeItem('dasi.shortcuts.character.enabled'))
+
   it('only navigates to a route present in the resolved navigation items', () => {
     const onNavigate = jest.fn()
     renderShell(onNavigate)
@@ -54,10 +57,10 @@ describe('OperationalShell tactical keyboard shortcuts', () => {
 
     input.blur()
     fireEvent.keyDown(window, { key: '?' })
-    expect(screen.getByRole('dialog', { name: 'Tactical Keyboard Shortcuts' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
     expect(screen.getByText('Operations Map')).toBeInTheDocument()
     expect(screen.queryByText('Firearms')).not.toBeInTheDocument()
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: 'Tactical Keyboard Shortcuts' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument()
   })
 })

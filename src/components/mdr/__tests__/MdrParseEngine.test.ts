@@ -1,5 +1,7 @@
 import * as XLSX from 'xlsx'
 import { MdrParseResult, parseMdrWorkbook } from '../MdrParseEngine'
+import { RESOURCE_WORKBOOKS, ResourceWorkbookKind, resourceWorkbookSheet } from '../../../utils/mdrResourceWorkbook'
+import { buildWorkbook } from '../../../utils/spreadsheetWorkbook'
 
 function workbookFile(rows: unknown[][], sheetName = 'MARCH'): File {
   const worksheet = XLSX.utils.aoa_to_sheet(rows)
@@ -27,6 +29,29 @@ function mainRosterRows(): unknown[][] {
 }
 
 describe('MDR workbook parser', () => {
+  it.each(Object.keys(RESOURCE_WORKBOOKS) as ResourceWorkbookKind[])(
+    'round-trips the %s Excel export through MDR',
+    async (kind) => {
+      const detail = RESOURCE_WORKBOOKS[kind].detail ? 'Updated field' : null
+      const record = { id: '0001', revision: 'v1-original', name: 'Updated name', detail, reference: '0007', context: 'Active', extra: null }
+      const bytes = await buildWorkbook([resourceWorkbookSheet(kind, [record])])
+      const parsed = await parseMdrWorkbook(new File([bytes], 'sentinel-resource.xlsx'))
+      expect(parsed.resourceWorkbook).toEqual({
+        kind,
+        rows: [{ kind, id: record.id, revision: record.revision, name: record.name, detail, rowNumber: 4 }],
+      })
+      expect(parsed.sheets.mainRoster).toEqual([])
+    },
+    20_000,
+  )
+
+  it('rejects a new resource row without the exported identity', async () => {
+    const template = resourceWorkbookSheet('guards', [])
+    const bytes = await buildWorkbook([{ ...template, rows: [['new-user', '', 'New Guard', '', '']] }])
+    await expect(parseMdrWorkbook(new File([bytes], 'sentinel-resource.xlsx')))
+      .rejects.toThrow('Row 4 needs its original Record ID and Revision')
+  })
+
   it('preserves Excel date-only values and extracts guard license fields', async () => {
     const result: MdrParseResult = await parseMdrWorkbook(workbookFile(mainRosterRows()))
     const [guard] = result.sheets.mainRoster

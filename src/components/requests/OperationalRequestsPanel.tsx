@@ -431,9 +431,9 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
       {!showForm && error ? <div role="alert" className="rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">{error}</div> : null}
       {notice ? <div role="status" className="rounded border border-success-border bg-success-bg p-3 text-sm text-success-text">{notice}</div> : null}
 
-      <SentinelModal open={showForm} onClose={closeComposer} title={composerTitle} size="lg" closeDisabled={busy} initialFocusRef={subjectRef}>
+      <SentinelModal open={showForm} onClose={closeComposer} title={composerTitle} titleLang={guardForm ? 'ceb' : undefined} size="lg" closeDisabled={busy} initialFocusRef={subjectRef}>
         <form lang={guardForm ? 'ceb' : undefined} onSubmit={composerIsCorrection ? submitResubmission : submitRequest} className="space-y-4">
-          {error && <div role="alert" className="rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">{error}</div>}
+          {error && <div lang="en" role="alert" className="rounded border border-danger-border bg-danger-bg p-3 text-sm text-danger-text">{error}</div>}
           <div className="grid gap-4 md:grid-cols-2">
             <label className="text-sm font-medium text-text-secondary">
               {guardForm ? 'Matang sa hangyo' : 'Request type'}
@@ -441,7 +441,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
                 value={form.requestType}
                 disabled={composerIsCorrection}
                 onChange={(event) => updateForm('requestType', event.target.value as OperationalRequestType)}
-                className="mt-1 min-h-11 w-full rounded border border-border bg-background px-3 text-text-primary"
+                className="soc-form-control mt-1 w-full"
               >
                 {Object.entries(guardForm ? GUARD_REQUEST_TYPE_LABELS : REQUEST_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
@@ -451,7 +451,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
               <select
                 value={form.priority}
                 onChange={(event) => updateForm('priority', event.target.value as OperationalRequestPriority)}
-                className="mt-1 min-h-11 w-full rounded border border-border bg-background px-3 text-text-primary"
+                className="soc-form-control mt-1 w-full"
               >
                 <option value="normal">Normal</option>
                 <option value="high">{guardForm ? 'Importante' : 'High'}</option>
@@ -471,7 +471,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
                   updateForm('resourceId', resource?.id)
                   updateForm('resourceType', resource?.resourceType)
                 }}
-                className="mt-1 min-h-11 w-full rounded border border-border bg-background px-3 text-text-primary"
+                className="soc-form-control mt-1 w-full"
               >
                 <option value="">{guardForm ? 'Pilia ang gamit' : 'Select an assigned resource'}</option>
                 {resources.map((resource) => <option key={resource.id} value={resource.id}>{resourceLabel(resource)}</option>)}
@@ -485,17 +485,17 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
           </div> : null}
           <label className="block text-sm font-medium text-text-secondary">
             {guardForm ? 'Hilisgutan' : 'Subject'}
-            <input ref={subjectRef} required maxLength={255} value={form.subject} onChange={(event) => updateForm('subject', event.target.value)} className="mt-1 min-h-11 w-full rounded border border-border bg-background px-3 text-text-primary" />
+            <input ref={subjectRef} required maxLength={255} value={form.subject} onChange={(event) => updateForm('subject', event.target.value)} className="soc-form-control mt-1 w-full" />
           </label>
           <label className="block text-sm font-medium text-text-secondary">
             {guardForm ? 'Rason sa hangyo' : 'Reason and purpose'}
-            <textarea required maxLength={2000} rows={3} value={form.reason} onChange={(event) => updateForm('reason', event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-3 text-text-primary" />
+            <textarea required maxLength={2000} rows={3} value={form.reason} onChange={(event) => updateForm('reason', event.target.value)} className="soc-form-control mt-1 w-full" />
           </label>
           <label className="block text-sm font-medium text-text-secondary">
             {form.requestType === 'firearm_registration'
               ? (guardForm ? 'Detalye sa armas' : 'Firearm identifying details')
               : (guardForm ? 'Dugang detalye' : 'Additional details')}
-            <textarea required={form.requestType === 'firearm_registration'} maxLength={4000} rows={3} value={form.details ?? ''} onChange={(event) => updateForm('details', event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-3 text-text-primary" />
+            <textarea required={form.requestType === 'firearm_registration'} maxLength={4000} rows={3} value={form.details ?? ''} onChange={(event) => updateForm('details', event.target.value)} className="soc-form-control mt-1 w-full" />
           </label>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" disabled={busy} onClick={resetComposer} className="soc-btn-secondary">{guardForm ? 'Kansela' : 'Cancel'}</button>
@@ -507,7 +507,7 @@ export default function OperationalRequestsPanel({ user }: OperationalRequestsPa
         </form>
       </SentinelModal>
 
-      <div className="flex flex-wrap items-end justify-between gap-3" aria-label="Request filters">
+      <div className="flex flex-wrap items-end justify-between gap-3" role="group" aria-label="Request filters">
         <div className="flex flex-wrap gap-3">
         <label className="text-xs font-semibold uppercase text-text-tertiary">
           Status

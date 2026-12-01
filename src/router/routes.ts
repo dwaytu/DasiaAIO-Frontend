@@ -39,6 +39,50 @@ export const VEHICLE_MAINTENANCE_URL = `${ROUTES.MAINTENANCE}?asset=armored-cars
 
 export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES]
 
+const PAGE_TITLES: Record<RoutePath, string> = {
+  '/login': 'Sign in',
+  '/dashboard': 'Command Center',
+  '/overview': 'Guard Mission',
+  '/feedback': 'Feedback',
+  '/feedback-dashboard': 'Feedback Intelligence',
+  '/calendar': 'Calendar',
+  '/performance': 'Guard Performance',
+  '/dtr': 'Daily Time Record',
+  '/merit': 'Merit Score',
+  '/firearms': 'Firearm Inventory',
+  '/documents': 'Compliance Documents',
+  '/firearms/compliance': 'Firearm Documents',
+  '/guards/compliance': 'Guard Documents',
+  '/allocation': 'Assign Equipment',
+  '/permits': 'Firearm Permits',
+  '/maintenance': 'Maintenance',
+  '/armored-cars': 'Armored Cars',
+  '/profile': 'Profile',
+  '/settings': 'Settings',
+  '/analytics': 'Analytics',
+  '/audit': 'Activity History',
+  '/shift-swaps': 'Calendar',
+  '/notifications': 'Inbox',
+  '/support': 'Support',
+  '/requests': 'Operational Requests',
+  '/mdr-import': 'Import Agency Records',
+  '/approvals': 'Approvals',
+  '/schedule': 'Schedule',
+  '/missions': 'Mission Assignment',
+  '/trips': 'Trip Management',
+  '/inbox': 'Inbox',
+  '/manage': 'People & Resources',
+  '/operations-map': 'Operations Map',
+}
+
+export function workspaceTitle(pathname: string): string {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  if (path.startsWith('/mdr-import/')) return 'Review Agency Records'
+  return Object.prototype.hasOwnProperty.call(PAGE_TITLES, path)
+    ? PAGE_TITLES[path as RoutePath]
+    : 'Workspace'
+}
+
 /**
  * Maps legacy activeView string keys (used in App.tsx's setActiveView/viewRegistry)
  * to the new URL-based route paths.

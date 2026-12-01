@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from 'react'
-import Cropper, { type Area, type Point } from 'react-easy-crop'
+import Cropper, { type Area, type MediaSize, type Point, type Size } from 'react-easy-crop'
 import SentinelModal from '../shared/SentinelModal'
 
 type ProfilePhotoCropDialogProps = {
@@ -48,6 +48,8 @@ const ProfilePhotoCropDialog = ({ imageSource, open, onClose, onConfirm }: Profi
   const [crop, setCrop] = useState<Point>({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null)
+  const [mediaSize, setMediaSize] = useState<MediaSize | null>(null)
+  const [cropSize, setCropSize] = useState<Size | null>(null)
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState('')
 
@@ -63,6 +65,15 @@ const ProfilePhotoCropDialog = ({ imageSource, open, onClose, onConfirm }: Profi
   const handleCropComplete = useCallback((_croppedArea: Area, cropPixels: Area) => {
     setCroppedAreaPixels(cropPixels)
   }, [])
+
+  const horizontalLimit = mediaSize && cropSize ? Math.max(0, (mediaSize.width * zoom - cropSize.width) / 2) : 0
+  const verticalLimit = mediaSize && cropSize ? Math.max(0, (mediaSize.height * zoom - cropSize.height) / 2) : 0
+  const movePhoto = (x: number, y: number) => {
+    setCrop((position) => ({
+      x: Math.max(-horizontalLimit, Math.min(horizontalLimit, position.x + x)),
+      y: Math.max(-verticalLimit, Math.min(verticalLimit, position.y + y)),
+    }))
+  }
 
   const handleConfirm = async () => {
     if (!imageSource || !croppedAreaPixels || processing) return
@@ -85,9 +96,9 @@ const ProfilePhotoCropDialog = ({ imageSource, open, onClose, onConfirm }: Profi
       open={open}
       onClose={processing ? () => undefined : onClose}
       title="Position profile photo"
-      subtitle="Drag the image to choose what appears in your profile photo."
+      subtitle="Drag the photo or use the direction buttons to position it. Zoom in for more room to move."
       size="md"
-      dismissible={!processing}
+      closeDisabled={processing}
     >
       <div className="space-y-5">
         <div className="relative h-72 overflow-hidden rounded-md border border-border bg-surface sm:h-80">
@@ -101,16 +112,16 @@ const ProfilePhotoCropDialog = ({ imageSource, open, onClose, onConfirm }: Profi
               showGrid={false}
               onCropChange={setCrop}
               onZoomChange={setZoom}
+              onMediaLoaded={setMediaSize}
+              onCropSizeChange={setCropSize}
+              onCropAreaChange={handleCropComplete}
               onCropComplete={handleCropComplete}
             />
           ) : null}
         </div>
 
         <div>
-          <div className="flex items-center justify-between gap-4">
-            <label htmlFor="profile-photo-zoom" className="soc-form-label mb-0">Zoom</label>
-            <span className="text-xs text-text-tertiary">Drag image to position</span>
-          </div>
+          <label htmlFor="profile-photo-zoom" className="soc-form-label mb-0">Zoom</label>
           <input
             id="profile-photo-zoom"
             type="range"
@@ -119,10 +130,21 @@ const ProfilePhotoCropDialog = ({ imageSource, open, onClose, onConfirm }: Profi
             step="0.1"
             value={zoom}
             onChange={(event) => setZoom(Number(event.target.value))}
-            className="mt-3 w-full accent-cyan-400"
+            className="mt-3 w-full accent-primary"
             disabled={processing}
           />
         </div>
+
+        <fieldset disabled={processing || !croppedAreaPixels} className="min-w-0">
+          <legend className="mb-2 text-sm font-medium text-text-primary">Move photo</legend>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="soc-btn-neutral" onClick={() => movePhoto(-12, 0)} disabled={horizontalLimit === 0}>Left</button>
+            <button type="button" className="soc-btn-neutral" onClick={() => movePhoto(12, 0)} disabled={horizontalLimit === 0}>Right</button>
+            <button type="button" className="soc-btn-neutral" onClick={() => movePhoto(0, -12)} disabled={verticalLimit === 0}>Up</button>
+            <button type="button" className="soc-btn-neutral" onClick={() => movePhoto(0, 12)} disabled={verticalLimit === 0}>Down</button>
+            <button type="button" className="soc-btn-neutral" onClick={() => setCrop({ x: 0, y: 0 })} disabled={horizontalLimit === 0 && verticalLimit === 0}>Center</button>
+          </div>
+        </fieldset>
 
         {error ? <p className="soc-alert-error rounded p-3 text-sm" role="alert">{error}</p> : null}
 

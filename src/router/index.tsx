@@ -1,9 +1,9 @@
-import { lazy, startTransition, Suspense, type ComponentType } from 'react'
+import { lazy, startTransition, Suspense, useEffect, type ComponentType } from 'react'
 import { createBrowserRouter, Navigate, useNavigate, useLocation, type RouteObject } from 'react-router'
 import { useAuth } from '../hooks/useAuth'
 import { getAuthToken, getRefreshToken } from '../utils/api'
 import { RoleGuard } from './guards'
-import { FIREARM_DOCUMENTS_URL, ROUTES, VIEW_TO_ROUTE } from './routes'
+import { FIREARM_DOCUMENTS_URL, ROUTES, VIEW_TO_ROUTE, workspaceTitle } from './routes'
 import AppShell from '../components/layout/AppShell'
 
 const LoginPage = lazy(() => import('../components/LoginPage'))
@@ -30,7 +30,8 @@ const ElevatedSupportPage = lazy(() => import('../components/ElevatedSupportPage
 
 function LazyFallback() {
   return (
-    <div className="flex h-screen w-full items-center justify-center bg-background">
+    <div className="flex h-screen w-full items-center justify-center bg-background" role="status">
+      <span className="sr-only">Loading workspace</span>
       <div className="w-full max-w-xl px-6">
         <div className="animate-pulse space-y-4">
           <div className="h-10 rounded bg-surface-elevated" />
@@ -64,6 +65,7 @@ function useLegacyProps() {
 function LoginWrapper() {
   const { login } = useAuth()
   const navigate = useNavigate()
+  useEffect(() => { document.title = `${workspaceTitle(ROUTES.LOGIN)} — SENTINEL` }, [])
   return (
     <SuspenseWrapper>
       <LoginPage onLogin={(userData) => {

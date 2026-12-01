@@ -2,6 +2,7 @@ import { FC, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthHeaders, parseResponseBody } from '../../utils/api'
+import { RESOURCE_WORKBOOKS, ResourceWorkbookRow } from '../../utils/mdrResourceWorkbook'
 import SentinelModal from '../shared/SentinelModal'
 
 interface MdrBatchReviewProps {
@@ -27,6 +28,7 @@ interface MdrImportBatch {
   committed_at?: string | null
   committed_by?: string | null
   created_at: string
+  notes?: string | null
 }
 
 interface MdrStagingRow {
@@ -54,6 +56,12 @@ interface MdrStagingRow {
   pullout_status?: string | null
   fa_remarks?: string | null
   match_status: string
+  raw_payload?: {
+    resourceWorkbook?: ResourceWorkbookRow
+    reference?: string
+    previousName?: string
+    previousDetail?: string | null
+  } | null
   matched_guard_id?: string | null
   matched_firearm_id?: string | null
   matched_client_id?: string | null
@@ -429,7 +437,12 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
         }
 
         const commitResponse = body as BatchActionResponse
-        if (commitResponse.summary) {
+        if (batch.notes === 'resource_workbook') {
+          const count = toNumber(batch.matched_rows)
+          const message = `${count} resource ${count === 1 ? 'record updated' : 'records updated'}.`
+          setActionMessage(message)
+          setCommitNotice({ kind: 'success', title: 'Resource updates saved', message })
+        } else if (commitResponse.summary) {
           const blockedGuards = summaryCount(commitResponse.summary, 'guardRecordsBlocked', 'guard_records_blocked')
           const blockedFirearms = summaryCount(commitResponse.summary, 'firearmRecordsBlocked', 'firearm_records_blocked')
           const guardsCreated = summaryCount(commitResponse.summary, 'guardsCreated', 'guards_created')
@@ -492,6 +505,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
     toNumber(batch?.ambiguous_rows) +
     toNumber(batch?.error_rows) +
     toNumber(batch?.pending_rows)
+  const resourceBatch = batch?.notes === 'resource_workbook'
 
   return (
     <section className="space-y-4 rounded border border-border bg-surface-elevated p-4 md:p-6">
@@ -544,7 +558,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
 
       {batch ? (
         <>
-          <dl className="grid grid-cols-2 gap-3 md:grid-cols-7">
+          <dl className={`grid grid-cols-2 gap-3 ${resourceBatch ? 'md:grid-cols-3' : 'md:grid-cols-7'}`}>
             <div className="rounded border border-border bg-surface p-3">
               <dt className="text-xs text-text-secondary">Status</dt>
               <dd className="text-sm font-semibold uppercase text-text-primary">{batch.status}</dd>
@@ -554,9 +568,10 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
               <dd className="text-lg font-semibold text-text-primary">{toNumber(batch.total_rows)}</dd>
             </div>
             <div className="rounded border border-border bg-surface p-3">
-              <dt className="text-xs text-text-secondary">Matched</dt>
+              <dt className="text-xs text-text-secondary">{resourceBatch ? 'Changed records' : 'Matched'}</dt>
               <dd className="text-lg font-semibold text-success">{toNumber(batch.matched_rows)}</dd>
             </div>
+            {!resourceBatch && <>
             <div className="rounded border border-border bg-surface p-3">
               <dt className="text-xs text-text-secondary">New</dt>
               <dd className="text-lg font-semibold text-text-primary">{toNumber(batch.new_rows)}</dd>
@@ -573,11 +588,16 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
               <dt className="text-xs text-text-secondary">Pending</dt>
               <dd className="text-lg font-semibold text-warning">{toNumber(batch.pending_rows)}</dd>
             </div>
+            </>}
           </dl>
 
           <div className="rounded border border-border bg-surface p-3 text-xs text-text-secondary">
             Uploaded by {batch.uploaded_by} on {formatDateTime(batch.created_at)}.
-            {unresolvedCount > 0
+            {resourceBatch
+              ? toNumber(batch.matched_rows) > 0
+                ? ' Review the proposed changes below. Unchanged rows are skipped.'
+                : ' The workbook matches the current records. There are no changes to save.'
+              : unresolvedCount > 0
               ? ` ${unresolvedCount} unresolved rows require action before records can be saved.`
               : ' All rows are ready to save.'}
           </div>
@@ -587,16 +607,44 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
               <thead>
                 <tr className="border-b border-border bg-surface-elevated text-left text-xs uppercase tracking-wide text-text-secondary">
                   <th className="px-3 py-2">Row</th>
+                  {resourceBatch ? <>
+                    <th className="px-3 py-2">Record</th>
+                    <th className="px-3 py-2">Changes</th>
+                  </> : <>
                   <th className="px-3 py-2">Section</th>
                   <th className="px-3 py-2">Client</th>
                   <th className="px-3 py-2">Guard</th>
                   <th className="px-3 py-2">Firearm</th>
                   <th className="px-3 py-2">Match</th>
                   <th className="px-3 py-2">Resolve</th>
+                  </>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => {
+                  const payload = row.raw_payload
+                  const resource = payload?.resourceWorkbook
+                  if (resourceBatch && resource) {
+                    const fields = RESOURCE_WORKBOOKS[resource.kind]
+                    const changes = [
+                      { label: fields.name, before: payload.previousName, after: resource.name },
+                      ...(fields.detail ? [{ label: fields.detail, before: payload.previousDetail, after: resource.detail }] : []),
+                    ].filter(({ before, after }) => before !== after)
+                    return (
+                      <tr key={row.id} className="border-b border-border align-top text-sm text-text-primary">
+                        <td className="px-3 py-3 text-text-secondary">{fields.label} #{row.row_number}</td>
+                        <td className="px-3 py-3">{payload.previousName}<div className="text-xs text-text-secondary">{payload.reference}</div></td>
+                        <td className="px-3 py-3">
+                          {changes.length ? changes.map(({ label, before, after }) => (
+                            <div key={label} className="break-words">
+                              <span className="font-medium">{label}</span>{' · '}
+                              <span className="text-text-secondary">{before || 'Blank'}</span>{' → '}{after || 'Blank'}
+                            </div>
+                          )) : <span className="text-text-secondary">Unchanged</span>}
+                        </td>
+                      </tr>
+                    )
+                  }
                   const draft = drafts[row.id] ?? buildDefaultDraft(row)
                   const clientCleaningNotes = cleaningNotes(row, ['clientName', 'clientAddress'])
                   const guardCleaningNotes = cleaningNotes(row, ['guardName', 'contactNumber', 'licenseNumber', 'licenseExpiry'])
@@ -792,7 +840,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
                   onClick={() => {
                     void runBatchAction('commit')
                   }}
-                  disabled={isCommitting || batch.status === 'committed'}
+                  disabled={isCommitting || batch.status === 'committed' || (resourceBatch && (!batch.matched_rows || batch.status !== 'reviewing'))}
                 >
                   {isCommitting ? 'Saving records...' : 'Save approved records'}
                 </button>

@@ -137,9 +137,14 @@ export function UIProvider({ children }: UIProviderProps) {
 
     const duration = toast.duration ?? 5000
     if (duration > 0) {
-      window.setTimeout(() => {
+      const expire = () => {
+        if (document.querySelector(`[data-toast-id="${id}"]:is(:focus-within, :hover)`)) {
+          window.setTimeout(expire, 1000)
+          return
+        }
         setToasts((prev) => prev.filter((t) => t.id !== id))
-      }, duration)
+      }
+      window.setTimeout(expire, duration)
     }
   }, [])
 

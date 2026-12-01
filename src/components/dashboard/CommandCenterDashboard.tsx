@@ -563,7 +563,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
             shifts={displayShifts}
             loading={summaryState.loading}
             error={shiftsState.error}
-            lastUpdated={shiftsState.lastUpdated}
             onAttendanceReviewed={can(user?.role, 'manage_schedules')
               ? summaryState.refreshAfterWrite
               : undefined}
@@ -572,7 +571,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
             predictions={displayGuardPredictions}
             loading={guardAbsencePredictionState.loading}
             error={guardAbsencePredictionState.error}
-            lastUpdated={guardAbsencePredictionState.lastUpdated}
           />
           <ReplacementSuggestionPanel
             shifts={displayShifts}

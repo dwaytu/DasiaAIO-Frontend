@@ -342,6 +342,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const [selectedFirearms, setSelectedFirearms] = useState<string>('')
   const [selectedVehicles, setSelectedVehicles] = useState<string>('')
   const [showAddScheduleForm, setShowAddScheduleForm] = useState<boolean>(false)
+  const [scheduleValidationAttempted, setScheduleValidationAttempted] = useState(false)
   const [clientSitesLoading, setClientSitesLoading] = useState<boolean>(false)
   const [clientSitesError, setClientSitesError] = useState<string>('')
   const [createGuardModalOpen, setCreateGuardModalOpen] = useState<boolean>(false)
@@ -748,18 +749,21 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
     }
   }
 
-  const handleScheduleSubmit = async (e: React.FormEvent) => {
+  const handleScheduleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    const hasRequiredFields = scheduleFormData.guard_id
-      && scheduleFormData.client_site
-      && scheduleFormData.date
-      && scheduleFormData.start_time
-      && scheduleFormData.end_time
-
-    if (!hasRequiredFields) {
-      const message = 'Select a guard, client site, date, start time, and end time before creating a schedule.'
-      setError(message)
-      addNotification('error', 'Schedule Incomplete', message)
+    const requiredFields = [
+      ['schedule-guard', scheduleFormData.guard_id],
+      ['schedule-client-site', scheduleFormData.client_site],
+      ['schedule-date', scheduleFormData.date],
+      ['schedule-start', scheduleFormData.start_time],
+      ['schedule-end', scheduleFormData.end_time],
+    ]
+    const missingField = requiredFields.find(([, value]) => !value)
+    if (missingField) {
+      setScheduleValidationAttempted(true)
+      setError('')
+      const form = e.currentTarget
+      requestAnimationFrame(() => form.querySelector<HTMLElement>(`#${missingField[0]}`)?.focus())
       return
     }
 
@@ -798,6 +802,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
         end_time: ''
       })
       setShowAddScheduleForm(false)
+      setScheduleValidationAttempted(false)
 
       // Refresh shifts list
       await fetchShifts()
@@ -1664,13 +1669,16 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
 
               <SentinelModal
                 open={showAddScheduleForm}
-                onClose={() => setShowAddScheduleForm(false)}
+                onClose={() => {
+                  setScheduleValidationAttempted(false)
+                  setShowAddScheduleForm(false)
+                }}
                 title="Add New Schedule"
                 subtitle="Assign a guard shift to a client site. All times are Philippine time."
                 size="lg"
               >
                 {error && (
-                  <div className="mb-4 p-3 bg-danger-bg border border-danger-border text-danger-text rounded text-sm">
+                  <div role="alert" className="mb-4 p-3 bg-danger-bg border border-danger-border text-danger-text rounded text-sm">
                     {error}
                   </div>
                 )}
@@ -1686,6 +1694,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                       id="schedule-guard"
                       label="Select Guard"
                       required
+                      errorMessage={scheduleValidationAttempted && !scheduleFormData.guard_id ? 'Select a guard from the results.' : undefined}
                       value={scheduleFormData.guard_id}
                       onChange={(value) => setScheduleFormData({ ...scheduleFormData, guard_id: value })}
                       guards={availableGuards.map((guard) => ({
@@ -1702,6 +1711,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                       id="schedule-client-site"
                       label="Select Client Site"
                       required
+                      errorMessage={scheduleValidationAttempted && !scheduleFormData.client_site ? 'Select a client site from the results.' : undefined}
                       value={scheduleFormData.client_site}
                       onChange={(value) => setScheduleFormData({ ...scheduleFormData, client_site: value })}
                       disabled={clientSitesLoading || availableClientSites.length === 0}
@@ -1725,36 +1735,48 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-text-primary mb-1">Date</label>
+                    <label htmlFor="schedule-date" className="soc-form-label">Date</label>
                     <input
+                      id="schedule-date"
                       type="date"
                       required
+                      aria-invalid={scheduleValidationAttempted && !scheduleFormData.date || undefined}
+                      aria-describedby={scheduleValidationAttempted && !scheduleFormData.date ? 'schedule-date-error' : undefined}
                       value={scheduleFormData.date}
                       onChange={(e) => setScheduleFormData({...scheduleFormData, date: e.target.value})}
-                      className="w-full px-3 py-2 border border-border rounded bg-background text-text-primary focus:outline-none focus:ring-1 focus:ring-(--color-focus-ring) focus:border-(--color-focus-ring)"
+                      className="soc-form-control w-full min-w-0"
                     />
+                    {scheduleValidationAttempted && !scheduleFormData.date && <p id="schedule-date-error" className="mt-1 text-xs text-danger-text">Enter a shift date.</p>}
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-text-primary mb-1">Start Time</label>
+                    <label htmlFor="schedule-start" className="soc-form-label">Start Time</label>
                     <input
+                      id="schedule-start"
                       type="time"
                       required
+                      aria-invalid={scheduleValidationAttempted && !scheduleFormData.start_time || undefined}
+                      aria-describedby={scheduleValidationAttempted && !scheduleFormData.start_time ? 'schedule-start-error' : undefined}
                       value={scheduleFormData.start_time}
                       onChange={(e) => setScheduleFormData({...scheduleFormData, start_time: e.target.value})}
-                      className="w-full px-3 py-2 border border-border rounded bg-background text-text-primary focus:outline-none focus:ring-1 focus:ring-(--color-focus-ring) focus:border-(--color-focus-ring)"
+                      className="soc-form-control w-full min-w-0"
                     />
+                    {scheduleValidationAttempted && !scheduleFormData.start_time && <p id="schedule-start-error" className="mt-1 text-xs text-danger-text">Enter a start time.</p>}
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-text-primary mb-1">End Time</label>
+                    <label htmlFor="schedule-end" className="soc-form-label">End Time</label>
                     <input
+                      id="schedule-end"
                       type="time"
                       required
+                      aria-invalid={scheduleValidationAttempted && !scheduleFormData.end_time || undefined}
+                      aria-describedby={scheduleValidationAttempted && !scheduleFormData.end_time ? 'schedule-end-error' : undefined}
                       value={scheduleFormData.end_time}
                       onChange={(e) => setScheduleFormData({...scheduleFormData, end_time: e.target.value})}
-                      className="w-full px-3 py-2 border border-border rounded bg-background text-text-primary focus:outline-none focus:ring-1 focus:ring-(--color-focus-ring) focus:border-(--color-focus-ring)"
+                      className="soc-form-control w-full min-w-0"
                     />
+                    {scheduleValidationAttempted && !scheduleFormData.end_time && <p id="schedule-end-error" className="mt-1 text-xs text-danger-text">Enter an end time.</p>}
                   </div>
 
                   <div className="md:col-span-2">

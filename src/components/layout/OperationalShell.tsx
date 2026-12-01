@@ -1,5 +1,5 @@
 import { CSSProperties, FC, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Keyboard, Search } from 'lucide-react'
 import Sidebar, { SidebarItem } from '../Sidebar'
 import Header from '../shared/Header'
 import CommandPalette from '../shared/CommandPalette'
@@ -10,6 +10,7 @@ import MobileBottomNavigation from './MobileBottomNavigation'
 import { ServiceHealthContext, useServiceHealth } from '../../hooks/useServiceHealth'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'dasi.sidebar.collapsed'
+const CHARACTER_SHORTCUTS_STORAGE_KEY = 'dasi.shortcuts.character.enabled'
 
 interface OperationalShellProps {
   user: User
@@ -57,6 +58,13 @@ const OperationalShell: FC<OperationalShellProps> = ({
   })
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false)
+  const [characterShortcuts, setCharacterShortcuts] = useState(() => {
+    try {
+      return window.localStorage.getItem(CHARACTER_SHORTCUTS_STORAGE_KEY) === 'true'
+    } catch {
+      return false
+    }
+  })
   const [tacticalAlertActive, setTacticalAlertActive] = useState(false)
   const pendingGoSequenceRef = useRef<number | null>(null)
   const shortcutProcessingRef = useRef(false)
@@ -90,6 +98,14 @@ const OperationalShell: FC<OperationalShellProps> = ({
   }, [sidebarCollapsed])
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(CHARACTER_SHORTCUTS_STORAGE_KEY, String(characterShortcuts))
+    } catch {
+      // The preference remains usable when storage is unavailable.
+    }
+  }, [characterShortcuts])
+
+  useEffect(() => {
     const clearPendingSequence = () => {
       if (pendingGoSequenceRef.current !== null) window.clearTimeout(pendingGoSequenceRef.current)
       pendingGoSequenceRef.current = null
@@ -97,7 +113,7 @@ const OperationalShell: FC<OperationalShellProps> = ({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null
-      const isTyping = target?.matches('input, textarea, select, [contenteditable="true"]')
+      const isTyping = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
       const insideDialog = Boolean(target?.closest('[role="dialog"], [role="alertdialog"]'))
       const key = event.key.toLowerCase()
       const commandPaletteShortcut = (event.metaKey || event.ctrlKey) && key === 'k'
@@ -109,7 +125,7 @@ const OperationalShell: FC<OperationalShellProps> = ({
         return
       }
 
-      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || isTyping || insideDialog || commandPaletteOpen || keyboardHelpOpen || mobileMenuOpen || shortcutProcessingRef.current) return
+      if (!characterShortcuts || event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || isTyping || insideDialog || commandPaletteOpen || keyboardHelpOpen || mobileMenuOpen || shortcutProcessingRef.current) return
 
       if (event.key === '?') {
         event.preventDefault()
@@ -146,7 +162,7 @@ const OperationalShell: FC<OperationalShellProps> = ({
       window.removeEventListener('keydown', handleKeyDown)
       clearPendingSequence()
     }
-  }, [commandPaletteOpen, keyboardHelpOpen, keyboardShortcuts, mobileMenuOpen, onNavigate])
+  }, [characterShortcuts, commandPaletteOpen, keyboardHelpOpen, keyboardShortcuts, mobileMenuOpen, onNavigate])
 
   useEffect(() => {
     const handleTacticalAlert = (event: Event) => {
@@ -208,16 +224,25 @@ const OperationalShell: FC<OperationalShellProps> = ({
           onNavigateToInbox={() => onNavigate('inbox')}
           onNavigateToProfile={() => onNavigate('profile')}
           onNavigateToSettings={() => onNavigate('settings')}
-          rightSlot={rightSlot}
+          rightSlot={
+            <>
+              {rightSlot}
+              {isElevatedRole && (
+                <button type="button" className="soc-btn-utility min-h-11 min-w-11 p-2" aria-label="Keyboard shortcuts" aria-haspopup="dialog" onClick={() => setKeyboardHelpOpen(true)}>
+                  <Keyboard className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </>
+          }
           commandPaletteTrigger={isElevatedRole ? (
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border border-border-subtle bg-surface px-2 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary motion-reduce:transition-none"
-              aria-label="Open command palette"
               aria-haspopup="dialog"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
+              <span className="sr-only">Open command palette</span>
               <kbd className="hidden font-sans text-[11px] lg:inline" aria-hidden="true">Ctrl K</kbd>
             </button>
           ) : null}
@@ -228,7 +253,7 @@ const OperationalShell: FC<OperationalShellProps> = ({
         <div
           className={`soc-scroll-area flex-1 min-h-0 overflow-y-auto p-4 ${
             isElevatedRole
-              ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-6'
+              ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] scroll-pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-6 md:scroll-pb-6'
               : 'pb-[calc(2rem+env(safe-area-inset-bottom,0px))]'
           } md:p-6 xl:px-(--space-8)`}
         >
@@ -240,7 +265,9 @@ const OperationalShell: FC<OperationalShellProps> = ({
       </main>
 
       {commandPaletteOpen ? <CommandPalette navItems={navItems} onNavigate={onNavigate} onClose={() => setCommandPaletteOpen(false)} /> : null}
-      {keyboardHelpOpen ? <KeyboardShortcutsDialog shortcuts={keyboardShortcuts} onClose={() => setKeyboardHelpOpen(false)} /> : null}
+      {keyboardHelpOpen ? (
+        <KeyboardShortcutsDialog shortcuts={keyboardShortcuts} characterShortcuts={characterShortcuts} onCharacterShortcutsChange={setCharacterShortcuts} onClose={() => setKeyboardHelpOpen(false)} />
+      ) : null}
 
       {isElevatedRole ? (
         <MobileBottomNavigation

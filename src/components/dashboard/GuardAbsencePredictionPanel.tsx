@@ -5,7 +5,6 @@ interface GuardAbsencePredictionPanelProps {
   predictions: GuardAbsencePrediction[]
   loading?: boolean
   error?: string
-  lastUpdated?: string
 }
 
 const riskPillClass: Record<string, string> = {
@@ -42,32 +41,28 @@ const GuardAbsencePredictionPanel: FC<GuardAbsencePredictionPanelProps> = ({
   predictions,
   loading = false,
   error = '',
-  lastUpdated,
 }) => {
   return (
     <section
       className="command-panel rounded border border-(--color-border) bg-(--color-surface)"
       aria-label="Guard absence prediction"
     >
-      <div className="flex items-center justify-between border-b border-(--color-border) px-4 py-3">
-        <div>
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-(--color-text)">Guard Absence Prediction</p>
-          <p className="font-mono text-[11px] text-(--color-muted-text)">Deterministic risk scoring for upcoming shifts</p>
-        </div>
-        {lastUpdated && <span className="font-mono text-[11px] text-(--color-muted-text)">{lastUpdated}</span>}
+      <div className="border-b border-border px-4 py-3">
+        <h3 className="soc-section-title">Guard Absence Prediction</h3>
+        <p className="mt-1 text-xs text-text-secondary">Upcoming shifts that may need backup coverage</p>
       </div>
 
       <div className="space-y-2 px-4 py-3" role="region" aria-live="polite">
-        {loading && <p className="text-center font-mono text-xs text-(--color-muted-text)">Calculating absence risk...</p>}
+        {loading && <p className="text-sm text-text-secondary">Checking upcoming shifts...</p>}
 
         {!loading && error && (
-          <p role="alert" className="text-center font-mono text-xs text-(--color-danger-text)">
+          <p role="alert" className="text-sm text-danger-text">
             {error}
           </p>
         )}
 
         {!loading && !error && predictions.length === 0 && (
-          <p className="text-center font-mono text-xs text-(--color-muted-text)">No upcoming guard shifts to score.</p>
+          <p className="text-sm text-text-secondary">No absence forecasts are available for upcoming shifts.</p>
         )}
 
         {!loading && !error && predictions.length > 0 && (

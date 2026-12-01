@@ -20,6 +20,7 @@ interface SearchableSelectProps {
   emptyMessage: string
   noResultsMessage: (query: string) => string
   required?: boolean
+  errorMessage?: string
   disabled?: boolean
   clearSelectionOnEdit?: boolean
 }
@@ -47,6 +48,7 @@ const SearchableSelect: FC<SearchableSelectProps> = ({
   emptyMessage,
   noResultsMessage,
   required = false,
+  errorMessage,
   disabled = false,
   clearSelectionOnEdit = false,
 }) => {
@@ -66,6 +68,7 @@ const SearchableSelect: FC<SearchableSelectProps> = ({
     () => options.filter((option) => matchesOption(option, query)),
     [options, query],
   )
+  const showOptions = open && matchingOptions.length > 0
 
   useEffect(() => {
     if (activeIndex >= matchingOptions.length) {
@@ -161,10 +164,11 @@ const SearchableSelect: FC<SearchableSelectProps> = ({
           required={required}
           disabled={disabled}
           aria-required={required || undefined}
-          aria-describedby={`${id}-help`}
-          aria-expanded={open}
-          aria-controls={open ? listboxId : undefined}
-          aria-activedescendant={open && activeIndex >= 0 ? `${listboxId}-option-${activeIndex}` : undefined}
+          aria-invalid={errorMessage ? true : undefined}
+          aria-describedby={`${id}-help${errorMessage ? ` ${id}-error` : ''}`}
+          aria-expanded={showOptions}
+          aria-controls={showOptions ? listboxId : undefined}
+          aria-activedescendant={showOptions && matchingOptions[activeIndex] ? `${listboxId}-option-${activeIndex}` : undefined}
           aria-autocomplete="list"
           value={open ? query : (selectedOption?.label || '')}
           onFocus={openSearch}
@@ -185,20 +189,23 @@ const SearchableSelect: FC<SearchableSelectProps> = ({
         />
       </div>
       <p id={`${id}-help`} className="mt-1 text-xs text-text-secondary">{helperText}</p>
+      {errorMessage && <p id={`${id}-error`} className="mt-1 text-xs text-danger-text">{errorMessage}</p>}
 
-      {open ? (
+      <div role="status">
+        {open && !showOptions && (
+          <p className="mt-2 rounded border border-border bg-surface px-3 py-3 text-sm text-text-secondary">
+            {options.length === 0 ? emptyMessage : noResultsMessage(query.trim())}
+          </p>
+        )}
+      </div>
+      {showOptions && (
         <div
           id={listboxId}
           role="listbox"
           aria-label={`${label} results`}
           className="mt-2 max-h-72 w-full overflow-y-auto rounded border border-border bg-surface p-1 shadow-xl"
         >
-          {options.length === 0 ? (
-            <p className="px-3 py-3 text-sm text-text-secondary">{emptyMessage}</p>
-          ) : matchingOptions.length === 0 ? (
-            <p className="px-3 py-3 text-sm text-text-secondary">{noResultsMessage(query.trim())}</p>
-          ) : (
-            matchingOptions.map((option, index) => (
+          {matchingOptions.map((option, index) => (
               <button
                 key={option.id}
                 ref={(element) => {
@@ -208,7 +215,7 @@ const SearchableSelect: FC<SearchableSelectProps> = ({
                 id={`${listboxId}-option-${index}`}
                 type="button"
                 role="option"
-                tabIndex={clearSelectionOnEdit ? -1 : undefined}
+                tabIndex={-1}
                 aria-selected={option.value === value}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => selectOption(option)}
@@ -220,10 +227,9 @@ const SearchableSelect: FC<SearchableSelectProps> = ({
                 <span className="block font-semibold">{option.label}</span>
                 {option.description ? <span className="mt-0.5 block text-xs text-text-secondary">{option.description}</span> : null}
               </button>
-            ))
-          )}
+          ))}
         </div>
-      ) : null}
+      )}
     </div>
   )
 }

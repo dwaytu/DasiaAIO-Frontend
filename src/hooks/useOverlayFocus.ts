@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { registerBlockingOverlay } from '../utils/blockingOverlay'
 
 const TABBABLE = 'a[href], button, input, select, textarea, [tabindex]'
 
@@ -26,7 +27,7 @@ export function useOverlayFocus(
       .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') && isVisible(element))
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || !overlay.isTopmost()) return
       if (event.key === 'Escape') {
         event.preventDefault()
         onCloseRef.current()
@@ -45,9 +46,13 @@ export function useOverlayFocus(
 
     const firstTarget = initialFocusRef?.current ?? tabStops()[0] ?? panel
     firstTarget.focus()
+    const overlay = registerBlockingOverlay(panel.parentElement ?? panel)
     panel.addEventListener('keydown', handleKeyDown)
     return () => {
       panel.removeEventListener('keydown', handleKeyDown)
+      const wasTopmost = overlay.isTopmost()
+      overlay.release()
+      if (!wasTopmost) return
       const target = trigger && isVisible(trigger) ? trigger : document.getElementById(restoreFallbackId)
       if (target && isVisible(target)) target.focus()
     }

@@ -7,7 +7,6 @@ interface TodaysShiftOperationsProps {
   shifts: OpsShift[]
   loading?: boolean
   error?: string
-  lastUpdated?: string
   onAttendanceReviewed?: () => void
 }
 
@@ -18,7 +17,6 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
   shifts,
   loading = false,
   error = '',
-  lastUpdated,
   onAttendanceReviewed,
 }) => {
   const today = manilaDate.format(new Date())
@@ -36,25 +34,22 @@ const TodaysShiftOperations: FC<TodaysShiftOperationsProps> = ({
 
   return (
     <section className="command-panel rounded border border-(--color-border) bg-(--color-surface)" aria-label="Today's shift operations">
-      <div className="flex items-center justify-between border-b border-(--color-border) px-4 py-3">
-        <div>
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-(--color-text)">Today's Shifts</p>
-          <p className="font-mono text-[11px] text-(--color-muted-text)">Operational assignments and current guard status</p>
-        </div>
-        {lastUpdated && <span className="font-mono text-[11px] text-(--color-muted-text)">Updated {lastUpdated}</span>}
+      <div className="border-b border-border px-4 py-3">
+        <h3 className="soc-section-title">Today's Shifts</h3>
+        <p className="mt-1 text-xs text-text-secondary">Guard assignments and check-in status</p>
       </div>
 
       <div className="px-4 py-3" role="region" aria-live="polite">
-        {loading && <p className="text-center font-mono text-xs text-(--color-muted-text)">Loading today's shifts...</p>}
+        {loading && <p className="text-sm text-text-secondary">Loading today's shifts...</p>}
 
         {!loading && error && (
-          <p role="alert" className="text-center font-mono text-xs text-danger-text">
+          <p role="alert" className="text-sm text-danger-text">
             {error}
           </p>
         )}
 
         {!loading && !error && todaysShifts.length === 0 && (
-          <p className="text-center font-mono text-xs text-(--color-muted-text)">No shifts scheduled for today.</p>
+          <p className="text-sm text-text-secondary">No guard shifts are scheduled for today.</p>
         )}
 
         {!loading && !error && todaysShifts.length > 0 && (

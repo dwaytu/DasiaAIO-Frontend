@@ -81,7 +81,11 @@ function SimpleBarChart({ title, data, height = 200, barColor = 'var(--color-inf
   const barGap = 8
   const barWidth = Math.max(12, (innerW - barGap * (data.length - 1)) / data.length)
 
-  const description = `${title} bar chart, ${data.length} categories`
+  const highestValue = Math.max(...data.map(({ value }) => value))
+  const highestCategories = data.filter(({ value }) => value === highestValue)
+  const description = highestCategories.length === data.length
+    ? `${title} bar chart. All ${data.length} categories have a count of ${highestValue}. Exact values are in View data.`
+    : `${title} bar chart. Highest count is ${highestValue} in ${highestCategories.map(({ label }) => label).join(', ')}. Exact values are in View data.`
 
   return (
     <>
@@ -253,7 +257,9 @@ function SimpleLineChart({
     const formatted = value === null ? 'No assessed shifts' : `${value}${suffix}`
     return detail ? `${formatted} · ${detail}` : formatted
   }
-  const description = `${title} line chart, ${values.length} recorded ${values.length === 1 ? 'date' : 'dates'}${gapBands.length > 0 ? ', unassessed dates shaded' : ''}`
+  const description = values.length
+    ? `${title} line chart, ${values.length} recorded ${values.length === 1 ? 'date' : 'dates'}${gapBands.length ? ', unassessed dates shaded' : ''}. First: ${values[0]}${suffix}. Latest: ${values[values.length - 1]}${suffix}. Exact values are in View data.`
+    : `${title} line chart. No recorded values for this period.`
 
   return (
     <>
@@ -438,6 +444,9 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
       }, 'Failed to fetch analytics')
 
       if (signal.aborted) return
+      if (data !== null && (Array.isArray(data) || !data.overview)) {
+        throw new Error('Analytics results are unavailable. Try updating the report.')
+      }
       setAnalytics(data)
       setDisplayedDateRange(data ? dateRange : null)
       setLastRefreshAt(data ? Date.now() : null)

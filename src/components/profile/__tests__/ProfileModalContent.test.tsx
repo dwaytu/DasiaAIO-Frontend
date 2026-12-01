@@ -10,9 +10,18 @@ jest.mock('react-easy-crop', () => {
   const React = require('react')
   return {
     __esModule: true,
-    default: ({ onCropComplete }: { onCropComplete: (area: unknown, pixels: { x: number; y: number; width: number; height: number }) => void }) => {
-      React.useEffect(() => onCropComplete({}, { x: 0, y: 0, width: 100, height: 100 }), [onCropComplete])
-      return <div data-testid="profile-photo-cropper" />
+    default: ({ crop, onCropComplete, onMediaLoaded, onCropSizeChange }: {
+      crop: { x: number; y: number }
+      onCropComplete: (area: unknown, pixels: { x: number; y: number; width: number; height: number }) => void
+      onMediaLoaded: (size: { width: number; height: number; naturalWidth: number; naturalHeight: number }) => void
+      onCropSizeChange: (size: { width: number; height: number }) => void
+    }) => {
+      React.useEffect(() => {
+        onMediaLoaded({ width: 350, height: 250, naturalWidth: 350, naturalHeight: 250 })
+        onCropSizeChange({ width: 250, height: 250 })
+        onCropComplete({}, { x: 0, y: 0, width: 100, height: 100 })
+      }, [onCropComplete, onCropSizeChange, onMediaLoaded])
+      return <div data-testid="profile-photo-cropper" data-position={`${crop.x},${crop.y}`} />
     },
   }
 })
@@ -88,6 +97,10 @@ describe('ProfileModalContent', () => {
 
     expect(screen.getByRole('dialog')).toHaveTextContent('Position profile photo')
     expect(screen.getByTestId('profile-photo-cropper')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Left$/ }))
+    expect(screen.getByTestId('profile-photo-cropper')).toHaveAttribute('data-position', '-12,0')
+    await user.click(screen.getByRole('button', { name: /^Center$/ }))
+    expect(screen.getByTestId('profile-photo-cropper')).toHaveAttribute('data-position', '0,0')
     expect(global.fetch).toHaveBeenCalledTimes(1)
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Use Photo' })).toBeEnabled())

@@ -1,4 +1,6 @@
 import * as XLSX from 'xlsx'
+import { parseResourceWorkbook } from '../../utils/mdrResourceWorkbook'
+import { toManilaDateInputValue } from '../../utils/scheduleDateTime'
 
 type MdrSection = 'clients' | 'tower' | 'armored' | 'backup' | 'vault' | 'equipment' | 'pullout' | 'returned' | 'history'
 
@@ -37,6 +39,7 @@ export interface MdrParseResult {
     returnedFirearms: MdrRowData[]
   }
   warnings: string[]
+  resourceWorkbook?: NonNullable<ReturnType<typeof parseResourceWorkbook>>
 }
 
 interface SheetMapping {
@@ -1001,6 +1004,18 @@ export async function parseMdrWorkbook(file: File): Promise<MdrParseResult> {
 
   if (workbook.SheetNames.length === 0) {
     throw new Error('Workbook does not contain any sheets.')
+  }
+
+  const resourceWorkbook = parseResourceWorkbook(workbook)
+  if (resourceWorkbook) {
+    return {
+      filename: file.name,
+      reportMonth: toManilaDateInputValue(new Date().toISOString()).slice(0, 7),
+      branch: '',
+      sheets: { mainRoster: [], supplementary: [], pullOut: [], returnedFirearms: [] },
+      warnings,
+      resourceWorkbook,
+    }
   }
 
   const mapping = identifySheets(workbook.SheetNames)

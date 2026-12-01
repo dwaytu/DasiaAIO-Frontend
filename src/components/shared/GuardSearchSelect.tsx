@@ -15,6 +15,7 @@ interface GuardSearchSelectProps {
   value: string
   onChange: (guardId: string) => void
   required?: boolean
+  errorMessage?: string
   disabled?: boolean
   emptyMessage?: string
   clearSelectionOnEdit?: boolean
@@ -27,6 +28,7 @@ const GuardSearchSelect: FC<GuardSearchSelectProps> = ({
   value,
   onChange,
   required = false,
+  errorMessage,
   disabled = false,
   emptyMessage = 'No eligible guards are available for this schedule.',
   clearSelectionOnEdit = false,
@@ -54,6 +56,7 @@ const GuardSearchSelect: FC<GuardSearchSelectProps> = ({
       emptyMessage={emptyMessage}
       noResultsMessage={(query) => `No guards match "${query}". Try searching by Guard ID or name.`}
       required={required}
+      errorMessage={errorMessage}
       disabled={disabled}
       clearSelectionOnEdit={clearSelectionOnEdit}
     />

@@ -15,6 +15,8 @@ import FirearmCustodyReviewAction, { applyFirearmCustodyReview } from '../shared
 import EditUserModal from '../EditUserModal'
 import CreateGuardAccountModal from './CreateGuardAccountModal'
 import GuardPasswordModal from './GuardPasswordModal'
+import WorkbookExportButton from '../shared/WorkbookExportButton'
+import { downloadResourceWorkbook, RESOURCE_WORKBOOKS, ResourceWorkbookRecord } from '../../utils/mdrResourceWorkbook'
 
 type ManageTab = 'guards' | 'accounts' | 'firearms' | 'vehicles' | 'clients'
 
@@ -121,24 +123,47 @@ const ResourceManagementPanel: FC<ResourceManagementPanelProps> = ({
   isSupervisorViewer,
 }) => {
   const [activeTab, setActiveTab] = useState<ManageTab>('guards')
+  const { user } = useAuth()
+  const role = normalizeRole(user?.role)
+  const canExport = role === 'admin' || role === 'superadmin'
   const directoryTab = activeTab === 'guards' || activeTab === 'accounts'
+  const workbookKind = activeTab === 'clients' ? 'client_sites' : activeTab
+  const exportTab = async () => {
+    const records = await fetchJsonOrThrow<ResourceWorkbookRecord[]>(
+      `${API_BASE_URL}/api/mdr/resource-workbook/${workbookKind}`,
+      { headers: getAuthHeaders(), cache: 'no-store' },
+      'Unable to export these resource records.',
+    )
+    await downloadResourceWorkbook(workbookKind, records)
+  }
 
   return (
     <div className="min-w-0 space-y-3">
-      <nav className="grid grid-cols-3 gap-1 border-b border-border-subtle pb-2 sm:flex sm:flex-wrap" aria-label="Resource tabs">
-        {TAB_CONFIG.filter(({ key }) => key !== 'accounts' || Boolean(accountDirectory)).map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setActiveTab(key)}
-            aria-current={activeTab === key ? 'page' : undefined}
-            className="soc-btn-utility min-w-0 px-1.5 text-xs sm:px-3 sm:text-sm"
-          >
-            <Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />
-            {label}
-          </button>
-        ))}
-      </nav>
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border-subtle pb-2">
+        <nav className="grid w-full grid-cols-3 gap-1 sm:flex sm:w-auto sm:flex-wrap" aria-label="Resource tabs">
+          {TAB_CONFIG.filter(({ key }) => key !== 'accounts' || Boolean(accountDirectory)).map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveTab(key)}
+              aria-current={activeTab === key ? 'page' : undefined}
+              className="soc-btn-utility min-w-0 px-1.5 text-xs sm:px-3 sm:text-sm"
+            >
+              <Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </nav>
+        {canExport && (
+          <div key={activeTab} className="flex flex-wrap items-center gap-2">
+            <WorkbookExportButton
+              className="soc-btn-secondary"
+              title={`Export ${RESOURCE_WORKBOOKS[workbookKind].label} for MDR import`}
+              onExport={exportTab}
+            />
+          </div>
+        )}
+      </div>
       {isSupervisorViewer && directoryTab && <p className="text-sm text-text-secondary">Limited management access: supervisors can update guard accounts. Account deletion requires an administrator.</p>}
 
       {directoryTab && directoryError && <div className="soc-alert-error flex flex-wrap items-center justify-between gap-2" role="alert">
@@ -1190,8 +1215,9 @@ const FirearmsTab: FC = () => {
         <EmptyState icon={Shield} title={search || stateFilter ? 'No firearms match the selected filters' : 'No firearms registered'} subtitle={search || stateFilter ? 'Try a different search or inventory state.' : 'Add firearms to the inventory to get started'} />
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div className="soc-table-scroll" role="region" aria-label="Scroll firearm records" tabIndex={0}>
             <table className="w-full border-collapse">
+            <caption className="sr-only">Firearm records</caption>
             <thead className="thead-glass">
               <tr>
                 <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Serial</th>
@@ -1206,7 +1232,10 @@ const FirearmsTab: FC = () => {
               {firearms.map((f) => (
                 <tr key={f.id} className="border-b border-border hover:bg-surface-hover">
                   <td className="px-4 py-3 text-text-primary text-sm">{f.serialNumber}</td>
-                  <td className="px-4 py-3 text-text-primary text-sm">{f.model}</td>
+                  <td className="px-4 py-3 text-text-primary text-sm">
+                    {f.model}
+                    <span className="mt-1 block text-xs text-text-secondary sm:hidden">Caliber {f.caliber || 'unavailable'}</span>
+                  </td>
                   <td className="px-4 py-3 text-text-secondary text-sm hidden sm:table-cell">{f.caliber}</td>
                   <td className="px-4 py-3 text-text-primary text-sm">{f.licenseExpiryDate ? new Date(f.licenseExpiryDate).toLocaleDateString() : 'N/A'}</td>
                   <td className="px-4 py-3">
@@ -1489,8 +1518,9 @@ const VehiclesTab: FC = () => {
       {cars.length === 0 ? (
         <EmptyState icon={Truck} title="No vehicles in fleet" subtitle="Register armored vehicles to manage the fleet" />
       ) : (
-        <div className="overflow-x-auto">
+        <div className="soc-table-scroll" role="region" aria-label="Scroll vehicle records" tabIndex={0}>
           <table className="w-full border-collapse">
+            <caption className="sr-only">Vehicle records</caption>
             <thead className="thead-glass">
               <tr>
                 <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">A/C number</th>
@@ -1709,8 +1739,9 @@ const ClientSitesTab: FC = () => {
       {clientSites.length === 0 ? (
         <EmptyState icon={MapPin} title="No client sites" subtitle="Add geofenced client sites for guard tracking" />
       ) : (
-        <div className="overflow-x-auto">
+        <div className="soc-table-scroll" role="region" aria-label="Scroll client sites" tabIndex={0}>
           <table className="w-full border-collapse">
+            <caption className="sr-only">Client sites</caption>
             <thead className="thead-glass">
               <tr>
                 <th className="px-4 py-3 text-left font-semibold text-text-secondary border-b-2 border-border text-sm uppercase tracking-wider">Name</th>
@@ -1722,7 +1753,11 @@ const ClientSitesTab: FC = () => {
             <tbody>
               {clientSites.map((site) => (
                 <tr key={site.id} className="border-b border-border hover:bg-surface-hover">
-                  <td className="px-4 py-3 text-text-primary text-sm">{site.name}</td>
+                  <td className="px-4 py-3 text-text-primary text-sm">
+                    {site.name}
+                    <span className="mt-1 block text-xs text-text-secondary sm:hidden">{site.address || 'Address unavailable'}</span>
+                    <span className="mt-1 block text-xs text-text-secondary md:hidden">Coordinates {site.latitude.toFixed(4)}, {site.longitude.toFixed(4)}</span>
+                  </td>
                   <td className="px-4 py-3 text-text-secondary text-sm hidden sm:table-cell">{site.address || '-'}</td>
                   <td className="px-4 py-3 text-text-secondary text-xs font-mono hidden md:table-cell">{site.latitude.toFixed(4)}, {site.longitude.toFixed(4)}</td>
                   <td className="px-4 py-3 text-right">

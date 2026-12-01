@@ -1538,6 +1538,30 @@ const OperationalMapPanel: FC = () => {
         ) : null}
       </div>
 
+      <details className="mt-3 rounded border border-border-subtle bg-surface-elevated px-3">
+        <summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-focus">Pan map</summary>
+        <div className="flex flex-wrap gap-2 pb-3" role="group" aria-label="Pan directions">
+          {([
+            ['Move map up', 0, -96],
+            ['Move map left', -96, 0],
+            ['Move map right', 96, 0],
+            ['Move map down', 0, 96],
+          ] as const).map(([label, horizontal, vertical]) => (
+            <button
+              key={label}
+              type="button"
+              className="soc-btn-neutral"
+              onClick={() => {
+                if (selectedEvent?.type === 'guard') setFollowSelectedGuard(false)
+                mapRef.current?.panBy([horizontal, vertical], { animate: false })
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </details>
+
       {visibleTelemetry.length > 0 && (
         <details className="mt-3 rounded border border-border-subtle bg-surface-elevated px-3">
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-text-primary">Inspect tracked guards</summary>
@@ -1735,7 +1759,7 @@ const OperationalMapPanel: FC = () => {
               </span>
               </div>
               <p className="mt-2 text-xs text-text-tertiary">
-                {mapPickMode !== 'idle' ? 'Click the exact site location on the map.' : 'Use the map to place the site pin. Coordinates are stored automatically.'}
+                Choose a point on the map, or move the map with the arrow keys and press Enter to use its center.
               </p>
             </div>
 

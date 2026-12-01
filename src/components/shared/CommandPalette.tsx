@@ -62,13 +62,14 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
     onClose()
   }
 
+  const focusCommand = (index: number) => {
+    resultsRef.current?.querySelector<HTMLButtonElement>(`[data-command-index="${index}"]`)?.focus()
+  }
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && commands.length > 0) {
       event.preventDefault()
-      const offset = event.key === 'ArrowDown' ? 1 : -1
-      const nextIndex = Math.max(0, Math.min(activeIndex + offset, commands.length - 1))
-      setActiveIndex(nextIndex)
-      resultsRef.current?.querySelector<HTMLButtonElement>(`[data-command-index="${nextIndex}"]`)?.scrollIntoView({ block: 'nearest' })
+      focusCommand(event.key === 'ArrowDown' ? 0 : commands.length - 1)
     } else if (event.key === 'Enter') {
       event.preventDefault()
       runCommand(commands[activeIndex])
@@ -87,7 +88,7 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
         onMouseDown={(event) => event.stopPropagation()}
       >
         <h2 id={titleId} className="shrink-0 border-b border-border-subtle px-4 py-3 text-base font-semibold text-text-primary">Command palette</h2>
-        <label className="flex shrink-0 items-center gap-3 border-b border-border-subtle px-4 py-3">
+        <label className="m-1 flex shrink-0 items-center gap-3 rounded border-b border-border-subtle px-3 py-2 focus-within:outline-2 focus-within:outline-focus">
           <Search className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
           <input
             ref={inputRef}
@@ -98,7 +99,7 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
               if (resultsRef.current) resultsRef.current.scrollTop = 0
             }}
             onKeyDown={handleKeyDown}
-            className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-tertiary"
+            className="min-h-9 min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-tertiary"
             placeholder="Search pages and shortcuts"
             aria-label="Search pages and shortcuts"
           />
@@ -118,7 +119,17 @@ const CommandPalette: FC<CommandPaletteProps> = ({ navItems, onNavigate, onClose
                       key={command.id}
                       type="button"
                       data-command-index={commandIndex}
+                      onFocus={() => setActiveIndex(commandIndex)}
                       onMouseEnter={() => setActiveIndex(commandIndex)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                          event.preventDefault()
+                          const offset = event.key === 'ArrowDown' ? 1 : -1
+                          const nextIndex = commandIndex + offset
+                          if (nextIndex < 0) inputRef.current?.focus()
+                          else focusCommand(nextIndex)
+                        }
+                      }}
                       onClick={() => runCommand(command)}
                       className={`flex min-h-11 w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus-ring) ${
                         activeIndex === commandIndex ? 'bg-info-bg text-info-text' : 'text-text-primary hover:bg-surface-hover'

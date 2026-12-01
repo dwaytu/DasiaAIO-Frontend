@@ -1,4 +1,4 @@
-import { startTransition, useState } from 'react'
+import { startTransition, useEffect, useRef, useState } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../hooks/useAuth'
 import { useUI } from '../../hooks/useUI'
@@ -8,7 +8,7 @@ import { normalizeRole } from '../../types/auth'
 import { APP_VERSION } from '../../config'
 import { getSidebarNav } from '../../config/navigation'
 import { getLocationConsentStatus } from '../../utils/location'
-import { ROUTES, VIEW_TO_ROUTE } from '../../router/routes'
+import { ROUTES, VIEW_TO_ROUTE, workspaceTitle } from '../../router/routes'
 import ToastContainer from '../shared/ToastContainer'
 import GuardEmergencyDock from '../guards/GuardEmergencyDock'
 import RequiredPasswordChangeModal from '../auth/RequiredPasswordChangeModal'
@@ -54,6 +54,31 @@ export default function AppShell() {
 
   const navigate = useNavigate()
   const location = useLocation()
+  const previousPath = useRef(location.pathname)
+  useEffect(() => { document.title = `${workspaceTitle(location.pathname)} — SENTINEL` }, [location.pathname])
+  useEffect(() => {
+    if (previousPath.current === location.pathname) return
+    previousPath.current = location.pathname
+    const workspace = document.getElementById('appshell-workspace')
+    if (!workspace) return
+    const focusMain = () => {
+      const main = workspace.querySelector<HTMLElement>('#maincontent')
+      if (!main || main.closest('[inert]') || main.getClientRects().length === 0) return false
+      main.focus()
+      return document.activeElement === main
+    }
+    if (focusMain()) return
+    // A route's lazy content can finish rendering after its path changes.
+    const observer = new MutationObserver(() => {
+      if (focusMain()) observer.disconnect()
+    })
+    observer.observe(workspace, { childList: true, subtree: true })
+    const timeout = window.setTimeout(() => observer.disconnect(), 3000)
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(timeout)
+    }
+  }, [location.pathname])
   const navigateWithoutFallback = (to: string) => {
     startTransition(() => { void navigate(to) })
   }
@@ -69,7 +94,7 @@ export default function AppShell() {
   // ── Loading skeleton ────────────────────────────────────────────────────────
   if (isLoading) {
     return (
-      <div className="h-screen overflow-hidden w-full flex items-center justify-center bg-background">
+      <div className="h-screen overflow-hidden w-full flex items-center justify-center bg-background" role="status">
         <div className="w-full max-w-xl px-6">
           <div className="animate-pulse space-y-4">
             <div className="h-10 rounded bg-surface-elevated" />

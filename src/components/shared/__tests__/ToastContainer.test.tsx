@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import ToastContainer from '../ToastContainer'
 import { useUI } from '../../../hooks/useUI'
 
@@ -27,8 +27,8 @@ describe('ToastContainer', () => {
     expect(region.className).toContain('md:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]')
     expect(region.className).not.toContain('md:top-')
     expect(screen.queryByText('First update')).not.toBeInTheDocument()
-    expect(screen.getByText('Fourth update')).toBeInTheDocument()
-    expect(screen.getByText('Fourth update').parentElement).toHaveClass('animate-notification-enter')
+    expect(within(region).getByText('Fourth update').parentElement).toHaveClass('animate-notification-enter')
+    expect(screen.getAllByText('Fourth update').some((node) => node.closest('[aria-live="assertive"]'))).toBe(true)
   })
 
   it('keeps the dismiss control usable', () => {

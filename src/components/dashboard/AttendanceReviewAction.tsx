@@ -42,10 +42,11 @@ function formatInput(value: string | null | undefined) {
   return value ? manilaInput.format(new Date(value)).replace(' ', 'T') : ''
 }
 
-function toUtc(value: string) {
+function toUtc(value: string): string | undefined {
   if (!value) return undefined
   const withSeconds = value.length === 16 ? `${value}:00` : value
-  return new Date(`${withSeconds}+08:00`).toISOString()
+  const date = new Date(`${withSeconds}+08:00`)
+  return Number.isFinite(date.valueOf()) ? date.toISOString() : undefined
 }
 
 function evidenceTime(value: string | null) {
@@ -75,6 +76,12 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [reasonError, setReasonError] = useState('')
+  const [checkInError, setCheckInError] = useState('')
+  const [timeError, setTimeError] = useState('')
+  const reasonRef = useRef<HTMLTextAreaElement>(null)
+  const checkInRef = useRef<HTMLInputElement>(null)
+  const checkoutRef = useRef<HTMLInputElement>(null)
   const [revision, setRevision] = useState(0)
   const activeSave = useRef<AbortController | null>(null)
   const attempt = useRef<{ payload: string; id: string } | null>(null)
@@ -109,18 +116,31 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
     if (!detail || loading || activeSave.current || !detail.allowedOutcomes.includes(outcome)) return
     setError('')
     if (!reason.trim()) {
-      setError('Enter a short reason with the evidence you used.')
+      setReasonError('Enter a short reason with the evidence you used.')
+      requestAnimationFrame(() => reasonRef.current?.focus())
+      return
+    }
+    const verifiedCheckIn = outcome === 'absent' ? undefined : toUtc(verifiedIn)
+    const verifiedCheckOut = outcome === 'absent' ? undefined : toUtc(verifiedOut)
+    if (outcome !== 'absent' && verifiedIn && !verifiedCheckIn) {
+      setCheckInError('Enter a valid verified check-in date and time.')
+      requestAnimationFrame(() => checkInRef.current?.focus())
+      return
+    }
+    const checkoutError = outcome !== 'absent' && verifiedOut && !verifiedCheckOut
+      ? 'Enter a valid verified checkout date and time.'
+      : verifiedCheckIn && verifiedCheckOut && verifiedCheckIn >= verifiedCheckOut
+        ? 'Verified checkout must be after verified check-in.'
+        : ''
+    if (checkoutError) {
+      setTimeError(checkoutError)
+      requestAnimationFrame(() => checkoutRef.current?.focus())
       return
     }
     const request = new AbortController()
     activeSave.current = request
     setSaving(true)
     try {
-      const verifiedCheckIn = outcome === 'absent' ? undefined : toUtc(verifiedIn)
-      const verifiedCheckOut = outcome === 'absent' ? undefined : toUtc(verifiedOut)
-      if (verifiedCheckIn && verifiedCheckOut && verifiedCheckIn >= verifiedCheckOut) {
-        throw new Error('Verified checkout must be after verified check-in.')
-      }
       const input = { expectedVersion: detail.version, outcome, reason: reason.trim(), verifiedCheckIn, verifiedCheckOut }
       const payload = JSON.stringify(input)
       if (attempt.current?.payload !== payload) attempt.current = { payload, id: crypto.randomUUID() }
@@ -193,26 +213,54 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
                 <fieldset disabled={loading || saving} className="space-y-3">
                   <label className="block text-sm text-text-primary">
                     Outcome
-                    <select required className="soc-form-control mt-1 w-full" value={outcome} onChange={(event) => setOutcome(event.target.value)}>
+                    <select required className="soc-form-control mt-1 w-full" value={outcome} onChange={(event) => { setOutcome(event.target.value); setCheckInError(''); setTimeError('') }}>
                       <option value="">Choose an outcome</option>
                       {detail.allowedOutcomes.map((value) => <option key={value} value={value}>{shiftStatusLabel(value)}</option>)}
                     </select>
                   </label>
                   <label className="block text-sm text-text-primary">
                     Review reason
-                    <textarea required rows={3} maxLength={500} className="soc-form-control mt-1 w-full" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Describe what happened and the evidence you used." />
+                    <textarea
+                      ref={reasonRef}
+                      required rows={3} maxLength={500}
+                      aria-invalid={reasonError ? true : undefined}
+                      aria-describedby={reasonError ? `${formId}-reason-error` : undefined}
+                      className="soc-form-control mt-1 w-full"
+                      value={reason}
+                      onChange={(event) => { setReason(event.target.value); setReasonError('') }}
+                      placeholder="Describe what happened and the evidence you used."
+                    />
                   </label>
+                  {reasonError && <p id={`${formId}-reason-error`} role="alert" className="text-sm text-danger-text">{reasonError}</p>}
                   {outcome && outcome !== 'absent' && (
-                    <div className="grid gap-3 sm:grid-cols-2" aria-describedby={formId}>
+                    <div className="grid gap-3 sm:grid-cols-2">
                       <p id={formId} className="text-xs text-text-secondary sm:col-span-2">Add verified times when supported by the evidence.</p>
                       <label className="block min-w-0 text-sm text-text-primary">
                         Verified check-in
-                        <input type="datetime-local" step="1" className="soc-form-control mt-1 w-full" value={verifiedIn} onChange={(event) => setVerifiedIn(event.target.value)} />
+                        <input
+                          ref={checkInRef}
+                          type="datetime-local" step="1"
+                          aria-invalid={checkInError ? true : undefined}
+                          aria-describedby={checkInError ? `${formId} ${formId}-check-in-error` : formId}
+                          className="soc-form-control mt-1 w-full"
+                          value={verifiedIn}
+                          onChange={(event) => { setVerifiedIn(event.target.value); setCheckInError(''); setTimeError('') }}
+                        />
+                        {checkInError && <span id={`${formId}-check-in-error`} role="alert" className="mt-1 block text-sm text-danger-text">{checkInError}</span>}
                       </label>
                       <label className="block min-w-0 text-sm text-text-primary">
                         Verified checkout
-                        <input type="datetime-local" step="1" className="soc-form-control mt-1 w-full" value={verifiedOut} onChange={(event) => setVerifiedOut(event.target.value)} />
+                        <input
+                          ref={checkoutRef}
+                          type="datetime-local" step="1"
+                          aria-invalid={timeError ? true : undefined}
+                          aria-describedby={timeError ? `${formId} ${formId}-time-error` : formId}
+                          className="soc-form-control mt-1 w-full"
+                          value={verifiedOut}
+                          onChange={(event) => { setVerifiedOut(event.target.value); setTimeError('') }}
+                        />
                       </label>
+                      {timeError && <p id={`${formId}-time-error`} role="alert" className="text-sm text-danger-text sm:col-span-2">{timeError}</p>}
                     </div>
                   )}
                 </fieldset>

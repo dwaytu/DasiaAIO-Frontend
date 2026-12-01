@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -112,6 +113,145 @@ async function openWorkspace(
   }, { role, theme })
   await registerMocks?.(page)
   await page.goto(path)
+}
+
+test('page titles identify the workspace and the skip link moves focus to main', async ({ page }) => {
+  await openWorkspace(page, 'superadmin', '/dashboard', 'light', async (fixturePage) => {
+    await fixturePage.addInitScript(() => localStorage.setItem('dasi.locationConsent.v1', 'declined'))
+  })
+  await expect(page).toHaveTitle('Command Center — SENTINEL')
+  await expect(page.getByRole('main')).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+
+  await page.getByRole('button', { name: 'Open command palette' }).click()
+  await page.getByRole('dialog', { name: 'Command palette' }).getByRole('button', { name: 'Schedule', exact: true }).click()
+  await expect(page).toHaveTitle('Schedule — SENTINEL')
+  await expect(page.getByRole('main')).toBeFocused()
+  await page.goBack()
+  await expect(page).toHaveTitle('Command Center — SENTINEL')
+})
+
+test('character shortcuts are opt-in and can be turned off after reload', async ({ page }) => {
+  await openWorkspace(page, 'superadmin', '/dashboard', 'dark', async (fixturePage) => {
+    await fixturePage.addInitScript(() => localStorage.setItem('dasi.locationConsent.v1', 'declined'))
+  })
+
+  const help = page.getByRole('button', { name: 'Keyboard shortcuts', exact: true })
+  const palette = page.getByRole('dialog', { name: 'Command palette' })
+  const helpDialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  const setting = helpDialog.getByRole('checkbox', { name: /enable shortcuts/i })
+  await help.focus()
+  await page.keyboard.press('/')
+  await expect(palette).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(setting).not.toBeChecked()
+  await expect(page.locator('[inert] #maincontent')).toHaveCount(1)
+  await setting.press('Space')
+  await page.keyboard.press('Escape')
+  await expect(help).toBeFocused()
+  await page.keyboard.press('/')
+  await expect(palette).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(palette.getByRole('button', { name: 'Dashboard', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+
+  await page.reload()
+  await help.click()
+  await expect(setting).toBeChecked()
+  await setting.press('Space')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('/')
+  await expect(palette).toHaveCount(0)
+  await page.keyboard.press('Control+k')
+  await expect(palette).toBeVisible()
+})
+
+test('MDR workbook picker has a visible keyboard focus indicator and names its error', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await openWorkspace(page, 'admin', '/mdr-import', 'light', async (fixturePage) => {
+    await fixturePage.addInitScript(() => localStorage.setItem('dasi.locationConsent.v1', 'declined'))
+  })
+  const chooser = page.getByLabel('Choose a workbook', { exact: true })
+  await chooser.focus()
+  await expect(chooser.locator('..')).toHaveCSS('outline-style', 'solid')
+  await expect(chooser.locator('..')).toHaveCSS('outline-width', '2px')
+  await expect.poll(() => chooser.locator('..').evaluate((label) => {
+    const box = label.getBoundingClientRect()
+    return label.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 5))
+  })).toBe(true)
+  const [dialog] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Space')])
+  await dialog.setFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('not a workbook') })
+  await expect(page.getByRole('alert').filter({ hasText: 'Only .xlsx and .xls files' })).toBeVisible()
+  await expect(chooser).toHaveAttribute('aria-invalid', 'true')
+  await expect(chooser).toHaveAccessibleDescription(/Only \.xlsx and \.xls files/)
+})
+
+test('the guard workspace reflows at 320 CSS pixels with WCAG text spacing enabled', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await openWorkspace(page, 'guard', '/overview', 'dark', async (fixturePage) => {
+    await fixturePage.addInitScript(() => localStorage.setItem('dasi.locationConsent.v1', 'declined'))
+  })
+  await page.getByRole('main').waitFor()
+  await page.addStyleTag({ content: `
+    * { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }
+    p { margin-bottom: 2em !important; }
+  ` })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  const sos = page.getByRole('button', { name: /Emergency SOS/i })
+  await sos.focus()
+  await expect(sos).toBeFocused()
+  await expect.poll(() => sos.evaluate((button) => {
+    const box = button.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return box.width >= 64 && box.height >= 64 && button.contains(hit)
+  })).toBe(true)
+})
+
+for (const theme of ['light', 'dark']) {
+  test(`representative workspaces pass automated accessibility checks in ${theme}`, async ({ browser, baseURL }) => {
+    for (const [role, path, label] of [
+      ['guard', '/overview', 'Guard Mission'],
+      ['supervisor', '/schedule', 'Schedule'],
+      ['admin', '/mdr-import', 'Import Agency Records'],
+      ['superadmin', '/audit', 'Activity History'],
+    ] as const) {
+      const context = await browser.newContext({
+        baseURL,
+        reducedMotion: 'reduce',
+        serviceWorkers: 'block',
+        viewport: { width: role === 'guard' || role === 'admin' ? 390 : 1280, height: 800 },
+      })
+      try {
+        const page = await context.newPage()
+        await openWorkspace(page, role, path, theme, async (fixturePage) => {
+          await fixturePage.addInitScript(() => localStorage.setItem('dasi.locationConsent.v1', 'declined'))
+        })
+        await expect(page).toHaveTitle(`${label} — SENTINEL`)
+        await expect(page.getByRole('main')).toBeVisible()
+        const scan = async (state: string) => {
+          const result = await new AxeBuilder({ page })
+            .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+            .analyze()
+          const findings = result.violations.map(({ id, nodes }) => ({
+            rule: id,
+            nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
+          }))
+          expect.soft(findings, `${role} ${path} ${theme} ${state}`).toEqual([])
+        }
+        await scan('workspace')
+        if (role === 'superadmin') {
+          await page.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click()
+          await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
+          await scan('dialog open')
+        }
+      } finally {
+        await context.close()
+      }
+    }
+  })
 }
 
 test('MDR deletion requires the exact confirmation and allows cancellation and retry', async ({ page }) => {
@@ -272,6 +412,21 @@ test('Operations Map shows guard positions and supports wheel and button zoom', 
   await expect(mapPane).not.toHaveClass(/leaflet-zoom-anim/)
   await map.getByRole('button', { name: 'Zoom out' }).click()
   await expect.poll(mapScale).toBeLessThan(buttonScale)
+  await expect(mapPane).not.toHaveClass(/leaflet-zoom-anim/)
+
+  await panel.getByText('Pan map', { exact: true }).click()
+  const panePosition = await mapPane.evaluate((pane) => (pane as HTMLElement).style.transform)
+  await panel.getByRole('button', { name: 'Move map right' }).click()
+  await expect.poll(() => mapPane.evaluate((pane) => (pane as HTMLElement).style.transform)).not.toBe(panePosition)
+
+  await panel.getByText('Site settings', { exact: true }).click()
+  const chooseLocation = panel.getByRole('button', { name: 'Choose location on map' })
+  await chooseLocation.press('Enter')
+  await expect(map.locator('.operations-leaflet-map')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(panel.getByText('Location selected', { exact: true })).toBeVisible()
+  await expect(chooseLocation).toBeFocused()
 })
 
 test('mobile More keeps keyboard focus inside and restores its trigger', async ({ page }) => {

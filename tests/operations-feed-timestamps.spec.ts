@@ -30,8 +30,8 @@ test('shows source timestamps in chronological order in both feeds', async ({ pa
         return route.fulfill({ json: [shift, { ...shift, id: 'absence', status: 'absent' }] })
       case '/api/incidents/active':
         return route.fulfill({ json: [incident, earlierIncident] })
-      case '/api/armored-cars':
-        return route.fulfill({ json: [{ id: 'vehicle', license_plate: 'QA-123', status: 'active' }] })
+      case '/api/firearms':
+        return route.fulfill({ json: [{ id: 'inventory-fixture', serial_number: 'QA-123', status: 'issued' }] })
       default:
         return route.fulfill({ json: [] })
     }
@@ -42,20 +42,20 @@ test('shows source timestamps in chronological order in both feeds', async ({ pa
   await page.getByRole('button', { name: 'Expand Detailed Monitoring' }).click()
   const alerts = page.getByRole('region', { name: 'Detailed Monitoring' }).getByRole('region', { name: 'Incident alert feed' })
   const scheduled = operations.getByRole('article').filter({ hasText: 'Fixture Guard scheduled' })
-  const vehicle = operations.getByRole('article').filter({ hasText: 'Armored vehicle QA-123 is active' })
+  const issuedEquipment = operations.getByRole('article').filter({ hasText: 'Firearm QA-123 is currently issued' })
   const alert = alerts.getByRole('article').filter({ has: page.getByRole('button', { name: 'Fixture incident', exact: true }) })
   const absence = alerts.getByRole('article').filter({ hasText: 'Guards absent today' })
 
   await expect(scheduled.locator('time')).toHaveText('Nov 19, 07:55 PM')
   await expect(alert.locator('time')).toHaveText('Reported Nov 19, 01:24:31 AM')
   await expect(alert.locator('time')).toHaveAttribute('datetime', '2026-11-18T17:24:31.000Z')
-  await expect(vehicle).toBeVisible()
-  await expect(vehicle.locator('time')).toHaveCount(0)
+  await expect(issuedEquipment).toBeVisible()
+  await expect(issuedEquipment.locator('time')).toHaveCount(0)
   await expect(absence).toBeVisible()
   await expect(absence.locator('time')).toHaveCount(0)
   await expect(operations.locator('time')).toHaveText(['Oct 3, 12:28 AM', 'Nov 19, 01:24 AM', 'Nov 19, 07:55 PM'])
   await expect(alerts.locator('time')).toHaveText(['Reported Oct 3, 12:28:00 AM', 'Reported Nov 19, 01:24:31 AM'])
-  await expect(operations.locator('article').last()).toContainText('Armored vehicle QA-123 is active')
+  await expect(operations.locator('article').last()).toContainText('Firearm QA-123 is currently issued')
   await expect(alerts.locator('[aria-pressed]').last()).toContainText('Guards absent today')
 
   for (const width of [1440, 390]) {

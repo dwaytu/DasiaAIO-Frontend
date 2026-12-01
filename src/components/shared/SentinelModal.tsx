@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useId, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
+import { registerBlockingOverlay } from '../../utils/blockingOverlay'
 
 type SentinelModalSize = 'sm' | 'md' | 'lg'
 
@@ -9,6 +10,7 @@ interface SentinelModalProps {
   onClose: () => void
   title: string
   subtitle?: string
+  titleLang?: string
   children: ReactNode
   size?: SentinelModalSize
   dismissible?: boolean
@@ -30,6 +32,7 @@ const SentinelModal = ({
   onClose,
   title,
   subtitle,
+  titleLang,
   children,
   size = 'md',
   dismissible = true,
@@ -39,6 +42,7 @@ const SentinelModal = ({
   const titleId = useId()
   const subtitleId = useId()
   const panelRef = useRef<HTMLDivElement | null>(null)
+  const backdropRef = useRef<HTMLDivElement | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
   const previousActiveElementRef = useRef<HTMLElement | null>(null)
   const onCloseRef = useRef(onClose)
@@ -51,7 +55,8 @@ const SentinelModal = ({
   const requestClose = () => onCloseRef.current()
 
   useEffect(() => {
-    if (!open) return
+    const backdrop = backdropRef.current
+    if (!open || !backdrop) return
 
     const getFocusableElements = () => {
       if (!panelRef.current) return []
@@ -70,12 +75,13 @@ const SentinelModal = ({
     if (!panelRef.current?.contains(document.activeElement)) {
       panelRef.current?.focus()
     }
+    const overlay = registerBlockingOverlay(backdrop)
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      const dialogs = document.querySelectorAll('.soc-modal-backdrop [role="dialog"]')
-      if (dialogs[dialogs.length - 1] !== panelRef.current) return
+      if (!overlay.isTopmost() || event.defaultPrevented) return
 
       if (dismissible && event.key === 'Escape') {
+        event.preventDefault()
         onCloseRef.current()
         return
       }
@@ -109,29 +115,23 @@ const SentinelModal = ({
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
-      if (previousActiveElementRef.current?.isConnected) {
-        previousActiveElementRef.current.focus()
-      }
+      const wasTopmost = overlay.isTopmost()
+      overlay.release()
+      if (!wasTopmost) return
+      const trigger = previousActiveElementRef.current
+      const target = trigger && trigger !== document.body && trigger.isConnected && !trigger.closest('[inert], [hidden], [aria-hidden="true"]') && (trigger.checkVisibility?.({ visibilityProperty: true }) ?? true)
+        ? trigger
+        : document.getElementById('maincontent')
+      if (!target?.closest('[inert]')) target?.focus()
     }
   }, [dismissible, initialFocusRef, open])
-
-  useEffect(() => {
-    if (!open) return
-
-    const previousBodyOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-
-    return () => {
-      document.body.style.overflow = previousBodyOverflow
-    }
-  }, [open])
 
   if (!open) {
     return null
   }
 
   return createPortal(
-    <div className="soc-modal-backdrop" onClick={dismissible ? requestClose : undefined}>
+    <div ref={backdropRef} className="soc-modal-backdrop" onClick={dismissible ? requestClose : undefined}>
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -143,7 +143,7 @@ const SentinelModal = ({
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3 sm:px-6 sm:py-4">
-          <div>
+          <div lang={titleLang}>
             <h2 id={titleId} className="soc-section-title">{title}</h2>
             {subtitle && <p id={subtitleId} className="mt-1 text-sm text-text-secondary">{subtitle}</p>}
           </div>

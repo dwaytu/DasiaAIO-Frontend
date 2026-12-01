@@ -22,7 +22,7 @@ const SidebarBrand: FC<SidebarBrandProps> = ({ onClick, compact = false, status 
       type="button"
       onClick={onClick}
       className="group inline-flex min-h-12 w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-elevated"
-      aria-label="Go to dashboard"
+      aria-label="SENTINEL — Go to dashboard"
       aria-describedby={status ? statusId : undefined}
       title={status ? `SENTINEL - System ${status}` : 'SENTINEL'}
     >

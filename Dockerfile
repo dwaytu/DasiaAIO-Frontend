@@ -26,7 +26,10 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-RUN npm install --global --ignore-scripts --no-audit --no-fund serve@14.2.8
+RUN apk upgrade --no-cache \
+    && npm install --global --ignore-scripts --no-audit --no-fund serve@14.2.8 \
+    && rm -rf /usr/local/lib/node_modules/npm \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx
 
 # Copy built app from builder stage
 COPY --from=builder /app/app-dist ./app-dist

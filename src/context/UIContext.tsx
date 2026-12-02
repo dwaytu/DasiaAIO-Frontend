@@ -87,7 +87,9 @@ function parseSemverVersion(value: string): [number, number, number] | null {
   const normalized = value.trim().replace(/^v/i, '')
   const match = normalized.match(/^(\d+)\.(\d+)\.(\d+)/)
   if (!match) return null
-  return [Number(match[1]), Number(match[2]), Number(match[3])]
+  const version: [number, number, number] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  // Zero was the default for web builds without release version metadata.
+  return version.some((part) => part > 0) ? version : null
 }
 
 function normalizeVersionTag(value: string): string {
@@ -224,6 +226,7 @@ export function UIProvider({ children }: UIProviderProps) {
 
   const checkForUpdates = useCallback(
     async (ignoreDismissedTag = false) => {
+      if (!parseSemverVersion(APP_VERSION)) return
       try {
         const systemResponse = await fetch(`${API_BASE_URL}/api/system/version`, {
           headers: { Accept: 'application/json' },
@@ -272,7 +275,7 @@ export function UIProvider({ children }: UIProviderProps) {
   )
 
   useEffect(() => {
-    if (import.meta.env.DEV) return
+    if (import.meta.env.DEV || !parseSemverVersion(APP_VERSION)) return
 
     let isCancelled = false
 

@@ -9,10 +9,28 @@ dist
 # Test / coverage artifacts
 coverage
 __mocks__
+output/
+playwright/.auth/
+playwright-report/
+test-results/
+tmp/
+DasiaAIO-Frontend/output/
+docs/
 
 # Dev tooling and local config
 .env
 .env.*
+**/.env
+**/.env.*
+**/*.dump
+**/*.backup
+**/*.sql.gz
+**/*-db-backup-*.sql
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.keystore
+**/*.jks
 .git
 .gitignore
 .DS_Store

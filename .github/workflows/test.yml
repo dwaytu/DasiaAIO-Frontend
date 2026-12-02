@@ -34,6 +34,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Verify production response policy
+        run: node --test scripts/configure-production-web.test.mjs
+
       - name: Build frontend
         run: npm run build
 

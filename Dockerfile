@@ -19,20 +19,21 @@ ENV VITE_VAPID_PUBLIC_KEY=${VITE_VAPID_PUBLIC_KEY}
 # Build the app
 COPY . .
 RUN VITE_APP_VERSION="${VITE_APP_VERSION:-$(node -p 'require("./package.json").version')}" npm run build
+RUN node scripts/configure-production-web.mjs
 
-# Stage 2: Serve the app with a simple server
+# Stage 2: Serve the web build with its production response policy
 FROM node:22-alpine
 
 WORKDIR /app
 
-# Install serve package to serve the static files
-RUN npm install -g serve
+RUN npm install --global --ignore-scripts --no-audit --no-fund serve@14.2.8
 
 # Copy built app from builder stage
 COPY --from=builder /app/app-dist ./app-dist
+COPY --from=builder /app/serve.json ./serve.json
+USER node
 
 # Expose port (Railway uses dynamic port from $PORT)
 EXPOSE 3000
 
-# Start the app (serve only needs port number)
-CMD ["/bin/sh", "-c", "serve -s app-dist -l ${PORT:-3000}"]
+CMD ["/bin/sh", "-c", "exec serve --no-port-switching --no-clipboard -s app-dist --config /app/serve.json -l ${PORT:-3000}"]

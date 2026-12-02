@@ -93,7 +93,8 @@ const MdrImportPage: FC<MdrImportPageProps> = ({ user, onLogout, onViewChange, a
         `${API_BASE_URL}/api/mdr/resources`,
         {
           method: 'DELETE',
-          headers: getAuthHeaders(),
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ confirmation: clearConfirmation }),
         },
         'Unable to clear current MDR resources.',
       )

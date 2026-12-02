@@ -8,7 +8,7 @@ import MdrImportPage from '../MdrImportPage'
 jest.mock('../../../config', () => ({ API_BASE_URL: 'http://localhost' }))
 jest.mock('../../../utils/api', () => ({
   fetchJsonOrThrow: jest.fn(),
-  getAuthHeaders: () => ({ Authorization: 'Bearer test-token' }),
+  getAuthHeaders: (headers?: Record<string, string>) => ({ Authorization: 'Bearer test-token', ...headers }),
 }))
 jest.mock('../../layout/OperationalShell', () => ({
   __esModule: true,
@@ -75,7 +75,11 @@ it('sends one request at a time and keeps a failed deletion visible and retryabl
   expect(request).toHaveBeenCalledTimes(1)
   expect(request).toHaveBeenCalledWith(
     'http://localhost/api/mdr/resources',
-    { method: 'DELETE', headers: { Authorization: 'Bearer test-token' } },
+    {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmation }),
+    },
     'Unable to clear current MDR resources.',
   )
   expect(cancel).toBeDisabled()

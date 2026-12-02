@@ -7,6 +7,15 @@ __pycache__/
 .env
 .env.local
 .env.*.local
+*.dump
+*.backup
+*.sql.gz
+*-db-backup-*.sql
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
 .idea/
 .vscode/
 *.swp

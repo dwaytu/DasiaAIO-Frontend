@@ -58,7 +58,7 @@ interface MdrStagingRow {
   fa_remarks?: string | null
   match_status: string
   raw_payload?: {
-    resourceWorkbook?: ResourceWorkbookRow
+    resourceWorkbook?: Pick<ResourceWorkbookRow, 'kind' | 'name' | 'detail'>
     reference?: string
     previousName?: string
     previousDetail?: string | null

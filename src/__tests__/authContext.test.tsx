@@ -164,9 +164,12 @@ describe('login', () => {
 })
 
 describe('logout', () => {
-  it('clears auth state and calls clearAuthSession', async () => {
+  it('clears auth state while server logout is pending', async () => {
     const previousFetch = globalThis.fetch
-    globalThis.fetch = jest.fn().mockResolvedValue({ ok: true })
+    let finishLogout!: (response: Response) => void
+    globalThis.fetch = jest.fn().mockReturnValue(new Promise<Response>((resolve) => {
+      finishLogout = resolve
+    }))
     mockedGetRefreshToken.mockReturnValue('rt-123')
 
     let auth: AuthContextValue | undefined
@@ -194,13 +197,21 @@ describe('logout', () => {
 
     expect(auth!.isLoggedIn).toBe(true)
 
-    await act(async () => {
-      await auth!.logout()
+    let logout!: Promise<void>
+    act(() => {
+      logout = auth!.logout()
     })
 
     expect(auth!.isLoggedIn).toBe(false)
     expect(auth!.user).toBeNull()
     expect(mockedClearAuthSession).toHaveBeenCalled()
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/logout'),
+      expect.objectContaining({ body: JSON.stringify({ refreshToken: 'rt-123' }) }),
+    )
+
+    finishLogout({ ok: true } as Response)
+    await logout
 
     globalThis.fetch = previousFetch
   })

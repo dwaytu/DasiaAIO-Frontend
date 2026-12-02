@@ -1,7 +1,6 @@
 import { FormEvent, useRef, useState } from 'react'
 import SentinelModal from './SentinelModal'
-import { API_BASE_URL } from '../../config'
-import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
+import { changeOwnPassword } from '../../utils/api'
 
 type ChangePasswordDialogProps = {
   userId: string
@@ -44,15 +43,7 @@ const ChangePasswordDialog = ({ userId, open, onClose, onSuccess }: ChangePasswo
 
     setSaving(true)
     try {
-      await fetchJsonOrThrow(
-        `${API_BASE_URL}/api/users/${userId}/password/change`,
-        {
-          method: 'POST',
-          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ currentPassword, newPassword }),
-        },
-        'Unable to change password.',
-      )
+      await changeOwnPassword(userId, currentPassword, newPassword, 'Unable to change password.')
       setCurrentPassword('')
       setNewPassword('')
       setConfirmation('')

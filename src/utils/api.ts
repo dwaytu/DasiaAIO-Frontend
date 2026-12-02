@@ -25,8 +25,11 @@ const PUBLIC_API_PATHS = new Set([
   '/api/health/system',
 ])
 
-let refreshInFlight: Promise<string | null> | null = null
+let authSessionRevision = 0
+let refreshInFlight: { revision: number; promise: Promise<string | null> } | null = null
 let refreshTokenCache = readLocalStorage(REFRESH_TOKEN_STORAGE_KEY)
+let refreshStorageRevision = 0
+let nativeRefreshStorage = Promise.resolve()
 
 type SecureStoragePlugin = {
   set: (options: { key: string; value: string }) => Promise<void>
@@ -83,33 +86,38 @@ function getSecureStoragePlugin(): SecureStoragePlugin | null {
   return runtimeWindow.Capacitor?.Plugins?.SecureStoragePlugin || null
 }
 
-async function persistRefreshTokenSecurely(refreshToken: string): Promise<void> {
+function persistRefreshToken(refreshToken: string): void {
+  const revision = ++refreshStorageRevision
   const secureStorage = getSecureStoragePlugin()
-  if (!secureStorage) {
+  if (refreshToken && !secureStorage) {
     writeLocalStorage(REFRESH_TOKEN_STORAGE_KEY, refreshToken)
     return
   }
 
-  await secureStorage.set({ key: REFRESH_TOKEN_STORAGE_KEY, value: refreshToken })
   removeLocalStorage(REFRESH_TOKEN_STORAGE_KEY)
-}
+  if (!secureStorage) return
 
-async function removeRefreshTokenSecurely(): Promise<void> {
-  const secureStorage = getSecureStoragePlugin()
-  if (!secureStorage) {
-    removeLocalStorage(REFRESH_TOKEN_STORAGE_KEY)
-    return
-  }
+  nativeRefreshStorage = nativeRefreshStorage.then(async () => {
+    if (refreshStorageRevision !== revision) return
 
-  await secureStorage.remove({ key: REFRESH_TOKEN_STORAGE_KEY })
-  removeLocalStorage(REFRESH_TOKEN_STORAGE_KEY)
+    try {
+      if (refreshToken) {
+        await secureStorage.set({ key: REFRESH_TOKEN_STORAGE_KEY, value: refreshToken })
+      } else {
+        await secureStorage.remove({ key: REFRESH_TOKEN_STORAGE_KEY })
+      }
+    } catch {
+      if (refreshToken && refreshStorageRevision === revision) {
+        writeLocalStorage(REFRESH_TOKEN_STORAGE_KEY, refreshToken)
+      }
+    }
+  })
 }
 
 async function loadSecureRefreshToken(): Promise<string> {
+  const fallback = readLocalStorage(REFRESH_TOKEN_STORAGE_KEY)
   const secureStorage = getSecureStoragePlugin()
-  if (!secureStorage) {
-    return readLocalStorage(REFRESH_TOKEN_STORAGE_KEY)
-  }
+  if (!secureStorage || fallback) return fallback
 
   try {
     const result = await secureStorage.get({ key: REFRESH_TOKEN_STORAGE_KEY })
@@ -185,6 +193,12 @@ function notifyAuthExpired(message: string): void {
     window.dispatchEvent(new CustomEvent('auth:token-expired', { detail: { message } }))
   } catch {
     // Ignore environments without window support.
+  }
+}
+
+function ensureCurrentAuthSession(revision: number): void {
+  if (authSessionRevision !== revision) {
+    throw new Error('Your session changed. Please try again.')
   }
 }
 
@@ -321,17 +335,21 @@ export async function fetchWithTimeout(
 }
 
 async function refreshAccessToken(): Promise<string | null> {
+  const revision = authSessionRevision
   const refreshToken = getRefreshToken().trim()
   if (!refreshToken) return null
 
-  if (refreshInFlight) {
-    return refreshInFlight
+  if (refreshInFlight?.revision === revision) {
+    return refreshInFlight.promise
   }
 
-  refreshInFlight = (async () => {
+  const originalAccessToken = getAuthToken()
+  const promise = (async () => {
     const refreshEndpoints = [`${API_BASE_URL}/api/refresh`, `${API_BASE_URL}/api/auth/refresh`]
 
     for (const endpoint of refreshEndpoints) {
+      if (authSessionRevision !== revision) return null
+
       try {
         const response = await fetch(endpoint, {
           method: 'POST',
@@ -344,11 +362,16 @@ async function refreshAccessToken(): Promise<string | null> {
         }
 
         const data = await parseResponseBody(response)
+        if (authSessionRevision !== revision) return null
+
         if (typeof data?.token === 'string' && data.token.trim() !== '') {
-          storeAuthSession(data.token, data.refreshToken)
+          const currentAccessToken = getAuthToken()
+          // A consent response can update the access token while keeping this refresh session.
+          const accessToken = currentAccessToken === originalAccessToken ? data.token : currentAccessToken
+          applyAuthTokens(accessToken, data.refreshToken)
 
           authExpiryNotified = false
-          return data.token
+          return accessToken
         }
       } catch {
         continue
@@ -357,11 +380,12 @@ async function refreshAccessToken(): Promise<string | null> {
 
     return null
   })()
+  refreshInFlight = { revision, promise }
 
   try {
-    return await refreshInFlight
+    return await promise
   } finally {
-    refreshInFlight = null
+    if (refreshInFlight?.promise === promise) refreshInFlight = null
   }
 }
 
@@ -396,6 +420,7 @@ export async function fetchJsonOrThrow<T>(
   fallbackError: string,
   timeoutMs = 15000,
 ): Promise<T> {
+  const revision = authSessionRevision
   let requestInit = init
   const inputUrl = requestUrlString(input)
 
@@ -475,6 +500,8 @@ export async function fetchJsonOrThrow<T>(
     const message = await getApiErrorMessage(response, fallbackError)
 
     if (isAuthExpired(response, message)) {
+      ensureCurrentAuthSession(revision)
+
       const isCandidateForRefresh =
         !isRefreshEndpoint(inputUrl) &&
         hasAuthorizationHeader(requestInit?.headers) &&
@@ -482,6 +509,7 @@ export async function fetchJsonOrThrow<T>(
 
       if (isCandidateForRefresh) {
         const refreshedToken = await refreshAccessToken()
+        ensureCurrentAuthSession(revision)
 
         if (refreshedToken) {
           const retryResponse = await fetchWithTimeout(
@@ -489,6 +517,7 @@ export async function fetchJsonOrThrow<T>(
             withAuthorizationHeader(requestInit, refreshedToken),
             timeoutMs,
           )
+          ensureCurrentAuthSession(revision)
 
           if (retryResponse.ok) {
             return parseResponseBody(retryResponse) as Promise<T>
@@ -501,6 +530,7 @@ export async function fetchJsonOrThrow<T>(
         }
       }
 
+      ensureCurrentAuthSession(revision)
       notifyAuthExpired(message)
       throw new Error('Session expired. Please log in again.')
     }
@@ -509,6 +539,32 @@ export async function fetchJsonOrThrow<T>(
   }
 
   return parseResponseBody(response) as Promise<T>
+}
+
+export async function changeOwnPassword(
+  userId: string,
+  currentPassword: string,
+  newPassword: string,
+  fallbackError: string,
+): Promise<void> {
+  const revision = authSessionRevision
+  const session = await fetchJsonOrThrow<{ token?: unknown; refreshToken?: unknown } | null>(
+    `${API_BASE_URL}/api/users/${userId}/password/change`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ currentPassword, newPassword }),
+    },
+    fallbackError,
+  )
+
+  ensureCurrentAuthSession(revision)
+
+  const token = session?.token
+  const refreshToken = session?.refreshToken
+  if (typeof token === 'string' && token.trim() && typeof refreshToken === 'string' && refreshToken.trim()) {
+    storeAuthSession(token, refreshToken)
+  }
 }
 
 export function getAuthToken(): string {
@@ -543,8 +599,11 @@ export function getRefreshToken(): string {
 }
 
 export async function hydrateAuthSession(): Promise<void> {
+  const revision = refreshStorageRevision
   const secureRefreshToken = await loadSecureRefreshToken()
-  refreshTokenCache = secureRefreshToken
+  if (refreshStorageRevision === revision) {
+    refreshTokenCache = secureRefreshToken
+  }
 }
 
 export async function refreshAuthSessionIfNeeded(forceRefresh = false): Promise<boolean> {
@@ -560,13 +619,17 @@ export async function refreshAuthSessionIfNeeded(forceRefresh = false): Promise<
 }
 
 export function storeAuthSession(token: string, refreshToken?: string): void {
+  if (refreshToken?.trim()) authSessionRevision += 1
+  authExpiryNotified = false
+  applyAuthTokens(token, refreshToken)
+}
+
+function applyAuthTokens(token: string, refreshToken?: string): void {
   const previousToken = readLocalStorage(TOKEN_STORAGE_KEY)
   writeLocalStorage(TOKEN_STORAGE_KEY, token)
   if (refreshToken && refreshToken.trim() !== '') {
     refreshTokenCache = refreshToken.trim()
-    void persistRefreshTokenSecurely(refreshTokenCache).catch(() => {
-      writeLocalStorage(REFRESH_TOKEN_STORAGE_KEY, refreshTokenCache)
-    })
+    persistRefreshToken(refreshTokenCache)
   }
   if (typeof window !== 'undefined' && token !== previousToken) {
     window.dispatchEvent(new Event(AUTH_ACCESS_TOKEN_CHANGED_EVENT))
@@ -574,12 +637,11 @@ export function storeAuthSession(token: string, refreshToken?: string): void {
 }
 
 export function clearAuthSession(): void {
+  authSessionRevision += 1
   const previousToken = readLocalStorage(TOKEN_STORAGE_KEY)
   removeLocalStorage(TOKEN_STORAGE_KEY)
   refreshTokenCache = ''
-  void removeRefreshTokenSecurely().catch(() => {
-    removeLocalStorage(REFRESH_TOKEN_STORAGE_KEY)
-  })
+  persistRefreshToken('')
   if (typeof window !== 'undefined' && previousToken) {
     window.dispatchEvent(new Event(AUTH_ACCESS_TOKEN_CHANGED_EVENT))
   }

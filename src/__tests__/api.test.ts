@@ -2,11 +2,18 @@ jest.mock('../config', () => ({
   API_BASE_URL: 'https://backend-production-0c47.up.railway.app',
 }))
 
+import { waitFor } from '@testing-library/react'
 import {
+  clearAuthSession,
   fetchJsonOrThrow,
   fetchWithTimeout,
   getApiErrorMessage,
+  getAuthToken,
+  getRefreshToken,
+  hydrateAuthSession,
   parseResponseBody,
+  refreshAuthSessionIfNeeded,
+  storeAuthSession,
 } from '../utils/api'
 
 function mockResponse(body: string, ok = true): Response {
@@ -33,10 +40,37 @@ function abortAwareFetch(): typeof fetch {
   }) as unknown as typeof fetch
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
 describe('api utils', () => {
   const originalFetch = globalThis.fetch
+  const originalCapacitor = Object.getOwnPropertyDescriptor(window, 'Capacitor')
+
+  function mockNativeStorage(storage: { set: jest.Mock; remove: jest.Mock; get?: jest.Mock }) {
+    Object.defineProperty(window, 'Capacitor', {
+      configurable: true,
+      value: {
+        isNativePlatform: () => true,
+        Plugins: { SecureStoragePlugin: storage },
+      },
+    })
+  }
 
   afterEach(() => {
+    if (originalCapacitor) {
+      Object.defineProperty(window, 'Capacitor', originalCapacitor)
+    } else {
+      Reflect.deleteProperty(window, 'Capacitor')
+    }
+    clearAuthSession()
     globalThis.fetch = originalFetch
     jest.useRealTimers()
     jest.restoreAllMocks()
@@ -76,6 +110,141 @@ describe('api utils', () => {
     ) as unknown as typeof fetch
 
     await expect(fetchJsonOrThrow('https://example.com', undefined, 'fallback')).rejects.toThrow('bad request')
+  })
+
+  it('discards an old refresh response after replacing the session and coalesces refresh for the replacement', async () => {
+    const originalRefresh = deferred<Response>()
+    const replacementRefresh = deferred<Response>()
+    globalThis.fetch = jest.fn()
+      .mockReturnValueOnce(originalRefresh.promise)
+      .mockReturnValueOnce(replacementRefresh.promise)
+
+    storeAuthSession('original-access', 'original-refresh')
+    const stale = refreshAuthSessionIfNeeded(true)
+    storeAuthSession('new-access', 'new-refresh')
+    const active = refreshAuthSessionIfNeeded(true)
+
+    originalRefresh.resolve(mockResponse(JSON.stringify({ token: 'old-rotation', refreshToken: 'old-rotated-refresh' })))
+    await expect(stale).resolves.toBe(false)
+    expect(getAuthToken()).toBe('new-access')
+    expect(getRefreshToken()).toBe('new-refresh')
+
+    const coalesced = refreshAuthSessionIfNeeded(true)
+    replacementRefresh.resolve(mockResponse(JSON.stringify({ token: 'new-rotation', refreshToken: 'new-rotated-refresh' })))
+    await expect(Promise.all([active, coalesced])).resolves.toEqual([true, true])
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    expect(getAuthToken()).toBe('new-rotation')
+    expect(getRefreshToken()).toBe('new-rotated-refresh')
+  })
+
+  it('does not restore credentials after logout while refresh is pending', async () => {
+    const refresh = deferred<Response>()
+    globalThis.fetch = jest.fn().mockReturnValueOnce(refresh.promise)
+    storeAuthSession('original-access', 'original-refresh')
+    const pending = refreshAuthSessionIfNeeded(true)
+
+    clearAuthSession()
+    refresh.resolve(mockResponse(JSON.stringify({ token: 'old-rotation', refreshToken: 'old-rotated-refresh' })))
+
+    await expect(pending).resolves.toBe(false)
+    expect(getAuthToken()).toBe('')
+    expect(getRefreshToken()).toBe('')
+  })
+
+  it('retains the refresh token for an access-only consent update during concurrent refresh', async () => {
+    const refresh = deferred<Response>()
+    globalThis.fetch = jest.fn().mockReturnValueOnce(refresh.promise)
+    storeAuthSession('original-access', 'original-refresh')
+    const pending = refreshAuthSessionIfNeeded(true)
+
+    storeAuthSession('consent-access')
+    expect(getRefreshToken()).toBe('original-refresh')
+
+    refresh.resolve(mockResponse(JSON.stringify({ token: 'previous-access', refreshToken: 'rotated-refresh' })))
+    await expect(pending).resolves.toBe(true)
+    expect(getAuthToken()).toBe('consent-access')
+    expect(getRefreshToken()).toBe('rotated-refresh')
+  })
+
+  it('does not expire a replacement session when a previous API request was awaiting refresh', async () => {
+    const refresh = deferred<Response>()
+    const refreshStarted = deferred<void>()
+    globalThis.fetch = jest.fn((input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/refresh')) {
+        refreshStarted.resolve(undefined)
+        return refresh.promise
+      }
+      return Promise.resolve(new Response('{"error":"Session expired"}', { status: 401 }))
+    })
+    const dispatchEvent = jest.spyOn(window, 'dispatchEvent')
+    storeAuthSession('original-access', 'original-refresh')
+
+    const request = fetchJsonOrThrow(
+      'https://backend-production-0c47.up.railway.app/api/users',
+      { method: 'GET' },
+      'fallback',
+    )
+    const rejection = expect(request).rejects.toThrow('Your session changed.')
+    await refreshStarted.promise
+    storeAuthSession('replacement-access', 'replacement-refresh')
+    refresh.resolve(mockResponse(JSON.stringify({ token: 'old-rotation', refreshToken: 'old-rotated-refresh' })))
+    await rejection
+
+    expect(dispatchEvent.mock.calls.some(([event]) => event.type === 'auth:token-expired')).toBe(false)
+    expect(getAuthToken()).toBe('replacement-access')
+    expect(getRefreshToken()).toBe('replacement-refresh')
+  })
+
+  it('does not restore a native refresh token to web storage after a delayed write fails during logout', async () => {
+    const pendingWrite = deferred<void>()
+    const writeStarted = deferred<void>()
+    const removed = deferred<void>()
+    mockNativeStorage({
+      set: jest.fn(() => {
+        writeStarted.resolve(undefined)
+        return pendingWrite.promise
+      }),
+      remove: jest.fn(() => {
+        removed.resolve(undefined)
+        return Promise.resolve()
+      }),
+    })
+
+    storeAuthSession('original-access', 'original-refresh')
+    await writeStarted.promise
+    clearAuthSession()
+    pendingWrite.reject(new Error('Secure write unavailable'))
+    await removed.promise
+
+    expect(getRefreshToken()).toBe('')
+    expect(localStorage.getItem('refreshToken')).toBeNull()
+  })
+
+  it('preserves replacement credentials when a previous native cleanup and the replacement write fail', async () => {
+    const pendingRemove = deferred<void>()
+    const removeStarted = deferred<void>()
+    const readSecure = jest.fn().mockResolvedValue({ value: 'older-secure-refresh' })
+    const set = jest.fn().mockRejectedValue(new Error('Secure write unavailable'))
+    mockNativeStorage({
+      set,
+      remove: jest.fn(() => {
+        removeStarted.resolve(undefined)
+        return pendingRemove.promise
+      }),
+      get: readSecure,
+    })
+
+    clearAuthSession()
+    await removeStarted.promise
+    storeAuthSession('replacement-access', 'replacement-refresh')
+    expect(set).not.toHaveBeenCalled()
+    pendingRemove.reject(new Error('Secure cleanup unavailable'))
+
+    await waitFor(() => expect(localStorage.getItem('refreshToken')).toBe('replacement-refresh'))
+    await hydrateAuthSession()
+    expect(getAuthToken()).toBe('replacement-access')
+    expect(getRefreshToken()).toBe('replacement-refresh')
+    expect(readSecure).not.toHaveBeenCalled()
   })
 
   it('fetchWithTimeout preserves caller cancellation and clears its timeout', async () => {

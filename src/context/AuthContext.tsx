@@ -177,9 +177,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }
 
   const logout = async () => {
-    broadcastLogout()
-
     const currentRefreshToken = getRefreshToken()
+    broadcastLogout()
+    clearAuthState()
+
     if (currentRefreshToken) {
       try {
         await fetch(`${API_BASE_URL}/api/logout`, {
@@ -191,8 +192,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // Server logout is best-effort
       }
     }
-
-    clearAuthState()
   }
 
   const updateUser = useCallback((updates: Partial<User>) => {

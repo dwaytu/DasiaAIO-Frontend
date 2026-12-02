@@ -1,7 +1,6 @@
 import { FC, useState } from 'react'
 import { KeyRound } from 'lucide-react'
-import { API_BASE_URL } from '../../config'
-import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
+import { changeOwnPassword } from '../../utils/api'
 import SentinelModal from '../shared/SentinelModal'
 
 interface RequiredPasswordChangeModalProps {
@@ -32,15 +31,7 @@ const RequiredPasswordChangeModal: FC<RequiredPasswordChangeModalProps> = ({ use
 
     try {
       setSaving(true)
-      await fetchJsonOrThrow(
-        `${API_BASE_URL}/api/users/${userId}/password/change`,
-        {
-          method: 'POST',
-          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ currentPassword, newPassword }),
-        },
-        'Failed to change password',
-      )
+      await changeOwnPassword(userId, currentPassword, newPassword, 'Failed to change password')
       onComplete()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to change password')

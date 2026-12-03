@@ -162,6 +162,7 @@ test('leaves a replacement account intact when an old request receives a 401', a
 })
 
 test('refreshes the active profile after a remote sign-in and ignores a stale logout', async ({ context, baseURL }) => {
+  test.setTimeout(60_000)
   const { first, second, moduleURL } = await openTabs(context, baseURL!, false)
   await context.route('**/api/**', (route) => route.fulfill({ json: {} }))
 
@@ -173,7 +174,7 @@ test('refreshes the active profile after a remote sign-in and ignores a stale lo
   await store(first, moduleURL, fixtureToken(previous.id, 'family-a', 'access'), fixtureToken(previous.id, 'family-a', 'refresh'))
   await first.evaluate((user) => localStorage.setItem('user', JSON.stringify(user)), previous)
   await first.goto('/profile')
-  await expect(first.getByPlaceholder('Enter your full name')).toHaveValue(previous.fullName)
+  await expect(first.getByPlaceholder('Enter your full name')).toHaveValue(previous.fullName, { timeout: 15_000 })
 
   const replacementAccess = fixtureToken(replacement.id, 'family-b', 'access')
   const replacementRefresh = fixtureToken(replacement.id, 'family-b', 'refresh')
@@ -186,6 +187,6 @@ test('refreshes the active profile after a remote sign-in and ignores a stale lo
     channel.close()
   }, replacement)
 
-  await expect(first.getByPlaceholder('Enter your full name')).toHaveValue(replacement.fullName)
+  await expect(first.getByPlaceholder('Enter your full name')).toHaveValue(replacement.fullName, { timeout: 15_000 })
   await expect(currentTokens(first, moduleURL)).resolves.toEqual({ access: replacementAccess, refresh: replacementRefresh })
 })

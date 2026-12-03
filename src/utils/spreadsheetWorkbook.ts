@@ -39,6 +39,19 @@ export function workbookDateStamp(value = new Date()): string {
 const HEADER_ROW = 3
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
+function workbookText(value: unknown): string {
+  if (typeof value === 'string') return value
+  throw new Error('Workbook labels must be plain text.')
+}
+
+function workbookCell(value: unknown): WorkbookCell {
+  if (value == null) return null
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value instanceof Date) {
+    return value
+  }
+  throw new Error('A workbook cell contains unsupported data. Export supports text, numbers, dates, and booleans.')
+}
+
 function textWidth(value: string): number {
   return Math.max(...value.split(/\r?\n/).map((line) => line.length))
 }
@@ -49,10 +62,12 @@ export async function buildWorkbook(sheets: readonly WorkbookSheet[]): Promise<A
   workbook.creator = 'SENTINEL'
 
   for (const { name, title, context, columns, rows, frozenColumns = 0 } of sheets) {
-    const sheet = workbook.addWorksheet(name, {
+    const sheet = workbook.addWorksheet(workbookText(name), {
       views: [{ state: 'frozen', xSplit: frozenColumns, ySplit: HEADER_ROW, showGridLines: false }],
     })
-    const specs = columns.map((column) => typeof column === 'string' ? { header: column } : column)
+    const specs = columns.map((column) => typeof column === 'string'
+      ? { header: column }
+      : { ...column, header: workbookText(column?.header) })
     const widths = specs.map(({ width, header, format }, column) => {
       if (width !== undefined) return width
       let longest = Math.max(header.length + 5, format === EXCEL_DATE_TIME ? 22 : 13)
@@ -69,7 +84,7 @@ export async function buildWorkbook(sheets: readonly WorkbookSheet[]): Promise<A
 
     sheet.mergeCells(1, 1, 1, specs.length)
     const heading = sheet.getCell(1, 1)
-    heading.value = title
+    heading.value = workbookText(title)
     heading.font = { name: 'Calibri', size: 17, bold: true, color: { argb: 'FFFFFFFF' } }
     heading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF142538' } }
     heading.alignment = { vertical: 'middle', indent: 1 }
@@ -78,7 +93,7 @@ export async function buildWorkbook(sheets: readonly WorkbookSheet[]): Promise<A
     sheet.mergeCells(2, 1, 2, specs.length)
     const meta = sheet.getCell(2, 1)
     const recordCount = `${rows.length.toLocaleString('en-PH')} ${rows.length === 1 ? 'record' : 'records'}`
-    meta.value = [context, recordCount].filter(Boolean).join('  |  ')
+    meta.value = [workbookText(context ?? ''), recordCount].filter(Boolean).join('  |  ')
     meta.font = { name: 'Calibri', size: 11, color: { argb: 'FF334B60' } }
     meta.alignment = { vertical: 'middle', wrapText: true, indent: 1 }
     const metaWidth = widths.reduce((sum, width) => sum + width, 0)
@@ -94,7 +109,7 @@ export async function buildWorkbook(sheets: readonly WorkbookSheet[]): Promise<A
     })
 
     rows.forEach((values, index) => {
-      const row = sheet.addRow(values.map((value) => value ?? null))
+      const row = sheet.addRow(values.map(workbookCell))
       let lines = 1
       row.eachCell({ includeEmpty: true }, (cell, column) => {
         if (typeof cell.value === 'string') {

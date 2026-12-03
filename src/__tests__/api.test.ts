@@ -53,6 +53,8 @@ function deferred<T>() {
 describe('api utils', () => {
   const originalFetch = globalThis.fetch
   const originalCapacitor = Object.getOwnPropertyDescriptor(window, 'Capacitor')
+  const originalTauri = Object.getOwnPropertyDescriptor(window, '__TAURI__')
+  const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
 
   function mockNativeStorage(storage: { set: jest.Mock; remove: jest.Mock; get?: jest.Mock }) {
     Object.defineProperty(window, 'Capacitor', {
@@ -69,6 +71,16 @@ describe('api utils', () => {
       Object.defineProperty(window, 'Capacitor', originalCapacitor)
     } else {
       Reflect.deleteProperty(window, 'Capacitor')
+    }
+    if (originalLocks) {
+      Object.defineProperty(navigator, 'locks', originalLocks)
+    } else {
+      Reflect.deleteProperty(navigator, 'locks')
+    }
+    if (originalTauri) {
+      Object.defineProperty(window, '__TAURI__', originalTauri)
+    } else {
+      Reflect.deleteProperty(window, '__TAURI__')
     }
     clearAuthSession()
     globalThis.fetch = originalFetch
@@ -193,6 +205,46 @@ describe('api utils', () => {
     expect(dispatchEvent.mock.calls.some(([event]) => event.type === 'auth:token-expired')).toBe(false)
     expect(getAuthToken()).toBe('replacement-access')
     expect(getRefreshToken()).toBe('replacement-refresh')
+  })
+
+  it('retries a protected request after its own legacy refresh with Web Locks available', async () => {
+    const request = jest.fn(async (_name: string, run: () => Promise<string | null>) => run())
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+    storeAuthSession('legacy-access', 'legacy-refresh')
+    const fetchMock = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/refresh')) {
+        return Promise.resolve(mockResponse('{"token":"rotated-access","refreshToken":"rotated-refresh"}'))
+      }
+      const authorization = new Headers(init?.headers).get('Authorization')
+      return Promise.resolve(authorization === 'Bearer rotated-access'
+        ? new Response('{"id":"fixture"}')
+        : new Response('{"error":"Session expired"}', { status: 401 }))
+    })
+    globalThis.fetch = fetchMock
+
+    await expect(fetchJsonOrThrow('/api/fixture', undefined, 'fallback')).resolves.toEqual({ id: 'fixture' })
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(getRefreshToken()).toBe('rotated-refresh')
+  })
+
+  it.each(['Capacitor', 'Tauri'])('keeps %s refresh in its local flow even with Web Locks', async (runtime) => {
+    const request = jest.fn()
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+    if (runtime === 'Capacitor') {
+      mockNativeStorage({
+        set: jest.fn().mockResolvedValue(undefined),
+        remove: jest.fn().mockResolvedValue(undefined),
+      })
+    } else {
+      Object.defineProperty(window, '__TAURI__', { configurable: true, value: {} })
+    }
+    storeAuthSession('native-access', 'native-refresh')
+    globalThis.fetch = jest.fn().mockResolvedValue(mockResponse('{"token":"native-rotated","refreshToken":"next-native-refresh"}'))
+
+    await expect(refreshAuthSessionIfNeeded(true)).resolves.toBe(true)
+    expect(request).not.toHaveBeenCalled()
+    expect(getRefreshToken()).toBe('next-native-refresh')
   })
 
   it('does not restore a native refresh token to web storage after a delayed write fails during logout', async () => {

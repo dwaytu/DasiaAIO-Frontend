@@ -19,6 +19,8 @@ import type { AuthContextValue, User } from '../context/AuthContext'
 import { useAuth } from '../hooks/useAuth'
 import {
   clearAuthSession,
+  getAuthToken,
+  refreshAuthSessionIfNeeded,
   storeAuthSession,
   getRefreshToken,
 } from '../utils/api'
@@ -61,6 +63,24 @@ describe('AuthContext', () => {
     expect(result!.hasAcceptedToa).toBe(false)
     expect(result!.toaChecked).toBe(false)
     expect(result!.toaError).toBe('')
+  })
+
+  it('leaves another tab’s replacement session intact when hydration is superseded', async () => {
+    let finishRefresh!: (success: boolean) => void
+    const refresh = new Promise<boolean>((resolve) => { finishRefresh = resolve })
+    ;(getAuthToken as jest.Mock).mockReturnValueOnce('previous-access').mockReturnValueOnce('replacement-access')
+    ;(refreshAuthSessionIfNeeded as jest.Mock).mockReturnValueOnce(refresh)
+    localStorage.setItem('user', JSON.stringify({ id: 'previous-user', role: 'guard' }))
+
+    await act(async () => { render(<AuthProvider>{null}</AuthProvider>) })
+    expect(refreshAuthSessionIfNeeded).toHaveBeenCalledTimes(1)
+
+    const replacement = JSON.stringify({ id: 'replacement-user', role: 'guard' })
+    localStorage.setItem('user', replacement)
+    await act(async () => { finishRefresh(false) })
+
+    expect(mockedClearAuthSession).not.toHaveBeenCalled()
+    expect(localStorage.getItem('user')).toBe(replacement)
   })
 })
 

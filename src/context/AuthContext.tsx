@@ -97,8 +97,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
         if (storedUser && storedToken) {
           const sessionReady = await refreshAuthSessionIfNeeded()
           const activeToken = getAuthToken()
+          if (localStorage.getItem('user') !== storedUser) return
 
           if (!sessionReady || !activeToken || isAuthTokenExpired(activeToken)) {
+            if (activeToken && activeToken !== storedToken) return
             clearAuthSession()
             localStorage.removeItem('user')
             setUser(null)
@@ -221,9 +223,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return false
     }
 
+    const originalToken = getAuthToken()
     const sessionReady = await refreshAuthSessionIfNeeded()
     const activeToken = getAuthToken()
     if (!sessionReady || !activeToken || isAuthTokenExpired(activeToken)) {
+      if (activeToken && activeToken !== originalToken) {
+        setToaError('Your session changed. Please try again.')
+        return false
+      }
       clearAuthSession()
       localStorage.removeItem('user')
       setUser(null)

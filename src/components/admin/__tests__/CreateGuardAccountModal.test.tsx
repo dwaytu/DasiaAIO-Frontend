@@ -43,12 +43,26 @@ describe('CreateGuardAccountModal', () => {
     await user.type(username, 'juan_guard')
     await user.clear(email)
     await user.type(email, 'juan@example.test')
-    await user.type(screen.getByLabelText('Password'), 'SecurePass123!')
+    const password = screen.getByLabelText('Password')
     await user.type(screen.getByLabelText('Phone Number'), '09171234567')
     await user.type(screen.getByLabelText('License Number'), 'LIC-001')
     fireEvent.change(screen.getByLabelText('License Expiry Date'), { target: { value: '2027-01-01' } })
 
-    await user.click(screen.getByRole('button', { name: 'Create Guard Account' }))
+    const submit = screen.getByRole('button', { name: 'Create Guard Account' })
+    await user.type(password, 'ShortPass1!')
+    await user.click(submit)
+    expect(password).toHaveAccessibleDescription('Use at least 12 characters.')
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await user.clear(password)
+    await user.type(password, 'LongPassword123')
+    await user.click(submit)
+    expect(password).toHaveAccessibleDescription('Include uppercase and lowercase letters, a number, and a symbol.')
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await user.clear(password)
+    await user.type(password, 'SecurePass123!')
+    await user.click(submit)
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({

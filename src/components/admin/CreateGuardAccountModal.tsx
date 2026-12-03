@@ -1,7 +1,8 @@
-import { FC, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { FC, FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { API_BASE_URL } from '../../config'
 import { Role } from '../../types/auth'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
+import { ACCOUNT_PASSWORD_RULES, accountPasswordError } from '../../utils/accountPassword'
 import { formatSurnameFirstName, isValidMiddleInitial, normalizeNameParts, type PersonNameParts } from '../../utils/personName'
 import SentinelModal from '../shared/SentinelModal'
 
@@ -87,6 +88,7 @@ const CreateGuardAccountModal: FC<CreateGuardAccountModalProps> = ({
   const [usernameCustomized, setUsernameCustomized] = useState(false)
   const [emailCustomized, setEmailCustomized] = useState(false)
   const firstNameRef = useRef<HTMLInputElement>(null)
+  const passwordDescriptionId = useId()
   const { firstName, middleInitial, lastName } = normalizeNameParts(form)
   const fullName = formatSurnameFirstName(form)
   const loginName = [firstName, middleInitial, lastName].filter(Boolean).join(' ')
@@ -147,8 +149,8 @@ const CreateGuardAccountModal: FC<CreateGuardAccountModalProps> = ({
     }
     if (!form.email.trim()) nextErrors.email = 'Email is required.'
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nextErrors.email = 'Enter a valid email address.'
-    if (!form.password) nextErrors.password = 'Password is required.'
-    if (form.password.length < 8) nextErrors.password = 'Password must be at least 8 characters.'
+    const passwordError = accountPasswordError(form.password)
+    if (passwordError) nextErrors.password = passwordError
     if (!form.phoneNumber.trim()) nextErrors.phoneNumber = 'Phone number is required.'
     if (!form.licenseNumber.trim()) nextErrors.licenseNumber = 'License number is required.'
     if (!form.licenseIssuedDate) nextErrors.licenseIssuedDate = 'License issue date is required.'
@@ -320,17 +322,25 @@ const CreateGuardAccountModal: FC<CreateGuardAccountModalProps> = ({
             {errors.email ? <span className="text-xs text-danger-text">{errors.email}</span> : null}
           </label>
 
-          <label className="space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-text-tertiary">Password</span>
-            <input
-              type="password"
-              value={form.password}
-              onChange={(e) => setField('password', e.target.value)}
-              className="w-full rounded border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
-              disabled={submitting}
-            />
-            {errors.password ? <span className="text-xs text-danger-text">{errors.password}</span> : null}
-          </label>
+          <div className="space-y-1">
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-text-tertiary">Password</span>
+              <input
+                type="password"
+                value={form.password}
+                onChange={(e) => setField('password', e.target.value)}
+                aria-required="true"
+                aria-invalid={Boolean(errors.password)}
+                aria-describedby={passwordDescriptionId}
+                autoComplete="new-password"
+                className="w-full rounded border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary"
+                disabled={submitting}
+              />
+            </label>
+            <p id={passwordDescriptionId} className={`text-xs ${errors.password ? 'text-danger-text' : 'text-text-tertiary'}`}>
+              {errors.password ?? ACCOUNT_PASSWORD_RULES}
+            </p>
+          </div>
 
           <label className="space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wide text-text-tertiary">Phone Number</span>

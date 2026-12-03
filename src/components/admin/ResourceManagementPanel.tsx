@@ -2,6 +2,7 @@ import { FC, FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, use
 import { KeyRound, MapPin, Pencil, Plus, Search, Shield, Trash2, Truck, Users } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
+import { ACCOUNT_PASSWORD_RULES, accountPasswordError } from '../../utils/accountPassword'
 import { logError } from '../../utils/logger'
 import { useOperationalMapData, ClientSiteInput } from '../../hooks/useOperationalMapData'
 import { useAuth } from '../../hooks/useAuth'
@@ -391,11 +392,8 @@ const GuardsTab: FC<{
       nextErrors.phoneNumber = 'Phone number is required.'
     }
 
-    if (!newUser.password) {
-      nextErrors.password = 'Password is required.'
-    } else if (newUser.password.length < 6) {
-      nextErrors.password = 'Password must be at least 6 characters.'
-    }
+    const passwordError = accountPasswordError(newUser.password)
+    if (passwordError) nextErrors.password = passwordError
 
     if (!creatableRoles.includes(newUser.role)) {
       nextErrors.role = 'Select an allowed role for your account permissions.'
@@ -737,18 +735,17 @@ const GuardsTab: FC<{
                   id="add-user-password"
                   type="password"
                   required
-                  minLength={6}
                   aria-required="true"
                   aria-invalid={formErrors.password ? 'true' : undefined}
-                  aria-describedby={formErrors.password ? 'add-user-password-error' : undefined}
+                  aria-describedby="add-user-password-description"
                   autoComplete="new-password"
                   value={newUser.password}
                   onChange={(event) => setNewUser((prev) => ({ ...prev, password: event.target.value }))}
                   className="w-full rounded border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-(--color-focus-ring)"
                 />
-                {formErrors.password && (
-                  <p id="add-user-password-error" className="mt-1 text-xs text-danger-text">{formErrors.password}</p>
-                )}
+                <p id="add-user-password-description" className={`mt-1 text-xs ${formErrors.password ? 'text-danger-text' : 'text-text-tertiary'}`}>
+                  {formErrors.password ?? ACCOUNT_PASSWORD_RULES}
+                </p>
               </div>
 
               <div>

@@ -56,6 +56,7 @@ export function useSessionSync(
     if (typeof BroadcastChannel !== 'undefined') return
 
     const handler = (event: StorageEvent) => {
+      if (!event.newValue) return
       if (event.key === 'sentinel-auth-logout') {
         onLogout()
       } else if (event.key === 'sentinel-auth-login') {

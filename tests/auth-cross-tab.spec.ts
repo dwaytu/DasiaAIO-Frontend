@@ -19,14 +19,16 @@ function gate() {
   return { promise, open }
 }
 
-async function openTabs(context: BrowserContext, baseURL: string) {
+async function openTabs(context: BrowserContext, baseURL: string, mockConfig = true) {
   const fixtureURL = new URL(fixturePath, baseURL).href
   const moduleURL = new URL('/src/utils/api.ts', baseURL).href
   const origin = new URL(baseURL).origin
-  await context.route((url) => url.origin === origin && url.pathname === '/src/config.ts', (route) => route.fulfill({
-    contentType: 'text/javascript',
-    body: `export const API_BASE_URL = ${JSON.stringify(origin)}`,
-  }))
+  if (mockConfig) {
+    await context.route((url) => url.origin === origin && url.pathname === '/src/config.ts', (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `export const API_BASE_URL = ${JSON.stringify(origin)}`,
+    }))
+  }
   await context.route(fixtureURL, (route) => route.fulfill({
     contentType: 'text/html',
     body: '<!doctype html><title>Session fixture</title>',
@@ -157,4 +159,33 @@ test('leaves a replacement account intact when an old request receives a 401', a
   expect(await first.evaluate(() => localStorage.getItem('expired-fixture'))).toBeNull()
   expect(requests).toEqual(['/api/auth-fixture'])
   await expect(currentTokens(second, moduleURL)).resolves.toEqual(replacement)
+})
+
+test('refreshes the active profile after a remote sign-in and ignores a stale logout', async ({ context, baseURL }) => {
+  const { first, second, moduleURL } = await openTabs(context, baseURL!, false)
+  await context.route('**/api/**', (route) => route.fulfill({ json: {} }))
+
+  const profile = (id: string, fullName: string) => ({
+    id, fullName, username: id, email: `${id}@example.test`, role: 'guard', legalConsentAccepted: true,
+  })
+  const previous = profile('user-a', 'Previous Guard')
+  const replacement = profile('user-b', 'Replacement Guard')
+  await store(first, moduleURL, fixtureToken(previous.id, 'family-a', 'access'), fixtureToken(previous.id, 'family-a', 'refresh'))
+  await first.evaluate((user) => localStorage.setItem('user', JSON.stringify(user)), previous)
+  await first.goto('/profile')
+  await expect(first.getByPlaceholder('Enter your full name')).toHaveValue(previous.fullName)
+
+  const replacementAccess = fixtureToken(replacement.id, 'family-b', 'access')
+  const replacementRefresh = fixtureToken(replacement.id, 'family-b', 'refresh')
+  await store(second, moduleURL, replacementAccess, replacementRefresh)
+  await second.evaluate((user) => {
+    localStorage.setItem('user', JSON.stringify(user))
+    const channel = new BroadcastChannel('sentinel-auth-sync')
+    channel.postMessage({ type: 'logout', eventId: 'late-logout' })
+    channel.postMessage({ type: 'login', eventId: 'replacement-login' })
+    channel.close()
+  }, replacement)
+
+  await expect(first.getByPlaceholder('Enter your full name')).toHaveValue(replacement.fullName)
+  await expect(currentTokens(first, moduleURL)).resolves.toEqual({ access: replacementAccess, refresh: replacementRefresh })
 })

@@ -184,6 +184,28 @@ describe('login', () => {
 })
 
 describe('logout', () => {
+  it('preserves a replacement sign-in when a delayed remote logout arrives', async () => {
+    const { result } = renderHook(useAuth, { wrapper: AuthProvider })
+    await act(async () => {})
+    const replacement = { id: 'replacement', email: 'new@example.test', username: 'replacement', role: 'guard' } as User
+
+    act(() => result.current.login(replacement, 'replacement-access', 'replacement-refresh'))
+    ;(getAuthToken as jest.Mock).mockReturnValueOnce('replacement-access')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'sentinel-auth-logout', newValue: 'older-logout' }))
+    })
+
+    expect(result.current.user?.id).toBe(replacement.id)
+    expect(JSON.parse(localStorage.getItem('user') || '{}').id).toBe(replacement.id)
+    expect(mockedClearAuthSession).not.toHaveBeenCalled()
+
+    localStorage.removeItem('user')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'sentinel-auth-logout', newValue: 'current-logout' }))
+    })
+    expect(result.current.isLoggedIn).toBe(false)
+  })
+
   it('clears auth state while server logout is pending', async () => {
     const previousFetch = globalThis.fetch
     let finishLogout!: (response: Response) => void

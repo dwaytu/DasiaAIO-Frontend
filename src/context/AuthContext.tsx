@@ -69,21 +69,29 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [toaChecked, setToaChecked] = useState(false)
   const [toaError, setToaError] = useState('')
 
-  // Clears all local auth state without making an API call.
-  // Used by both the local logout path and the cross-tab remote-logout handler.
-  const clearAuthState = useCallback(() => {
-    clearAuthSession()
-    localStorage.removeItem('user')
+  const clearAuthView = useCallback(() => {
     setUser(null)
     setIsLoggedIn(false)
     setHasAcceptedToa(false)
   }, [])
 
-  // No-op: a login signal from another tab means that tab is now authenticated.
-  // The current tab's token will still be valid; no action needed here.
-  const handleRemoteLogin = useCallback(() => {}, [])
+  const clearAuthState = useCallback(() => {
+    clearAuthSession()
+    localStorage.removeItem('user')
+    clearAuthView()
+  }, [clearAuthView])
 
-  const { broadcastLogout, broadcastLogin } = useSessionSync(clearAuthState, handleRemoteLogin)
+  const handleRemoteLogout = useCallback(() => {
+    // A delayed signal can arrive after another tab has already signed in.
+    if (!getAuthToken()) clearAuthView()
+  }, [clearAuthView])
+
+  const handleRemoteLogin = useCallback(() => {
+    // Remount the application before reusing shared credentials with a new sign-in.
+    if (getAuthToken() && localStorage.getItem('user')) window.location.reload()
+  }, [])
+
+  const { broadcastLogout, broadcastLogin } = useSessionSync(handleRemoteLogout, handleRemoteLogin)
 
   useEffect(() => {
     const restoreAuth = async () => {
@@ -180,8 +188,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const logout = async () => {
     const currentRefreshToken = getRefreshToken()
-    broadcastLogout()
     clearAuthState()
+    broadcastLogout()
 
     if (currentRefreshToken) {
       try {

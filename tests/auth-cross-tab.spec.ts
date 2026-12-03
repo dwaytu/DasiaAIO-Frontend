@@ -19,7 +19,7 @@ function gate() {
   return { promise, open }
 }
 
-async function openTabs(context: BrowserContext, baseURL: string, mockConfig = true) {
+async function openTabs(context: BrowserContext, baseURL: string, mockConfig = true, webLocks = true) {
   const fixtureURL = new URL(fixturePath, baseURL).href
   const moduleURL = new URL('/src/utils/api.ts', baseURL).href
   const origin = new URL(baseURL).origin
@@ -36,7 +36,12 @@ async function openTabs(context: BrowserContext, baseURL: string, mockConfig = t
   const first = await context.newPage()
   const second = await context.newPage()
   await Promise.all([first.goto(fixtureURL), second.goto(fixtureURL)])
-  expect(await first.evaluate(() => Boolean(navigator.locks))).toBe(true)
+  if (!webLocks) {
+    await Promise.all([first, second].map((page) => page.evaluate(() => {
+      Object.defineProperty(navigator, 'locks', { value: undefined })
+    })))
+  }
+  expect(await first.evaluate(() => Boolean(navigator.locks))).toBe(webLocks)
   return { first, second, moduleURL }
 }
 
@@ -93,73 +98,111 @@ test('coalesces refresh across browser tabs and shares the rotated pair', async 
   await expect(currentTokens(second, moduleURL)).resolves.toEqual(rotated)
 })
 
-test('preserves a replacement session when another tab finishes an earlier refresh', async ({ context, baseURL }) => {
-  const { first, second, moduleURL } = await openTabs(context, baseURL!)
+test('adopts a peer rotation without Web Locks after concurrent refresh', async ({ context, baseURL }) => {
+  const { first, second, moduleURL } = await openTabs(context, baseURL!, true, false)
   const previous = { access: fixtureToken('user-a', 'family-a', 'access-1'), refresh: fixtureToken('user-a', 'family-a', 'refresh-1') }
-  const replacement = { access: fixtureToken('user-b', 'family-b', 'access-1'), refresh: fixtureToken('user-b', 'family-b', 'refresh-1') }
+  const rotated = { access: fixtureToken('user-a', 'family-a', 'access-2'), refresh: fixtureToken('user-a', 'family-a', 'refresh-2') }
   const started = gate()
+  const denied = gate()
   const respond = gate()
+  const submitted: string[] = []
   await context.route((url) => /^\/api\/(?:auth\/)?refresh$/.test(url.pathname), async (route) => {
-    started.open()
-    await respond.promise
-    await route.fulfill({
-      json: { token: fixtureToken('user-a', 'family-a', 'late-access'), refreshToken: fixtureToken('user-a', 'family-a', 'late-refresh') },
-    })
+    submitted.push(route.request().postDataJSON().refreshToken)
+    if (submitted.length === 1) {
+      started.open()
+      await respond.promise
+      await route.fulfill({ json: { token: rotated.access, refreshToken: rotated.refresh } })
+    } else {
+      await route.fulfill({ status: 401, json: { error: 'Refresh token rotated' } })
+      denied.open()
+    }
   })
 
   await store(first, moduleURL, previous.access, previous.refresh)
   const firstRenewal = renew(first, moduleURL)
   await started.promise
+  const secondRenewal = renew(second, moduleURL)
   try {
-    await store(second, moduleURL, replacement.access, replacement.refresh)
+    await denied.promise
   } finally {
     respond.open()
   }
-  await expect(firstRenewal).resolves.toBe(false)
-  await expect(currentTokens(first, moduleURL)).resolves.toEqual(replacement)
-  await expect(currentTokens(second, moduleURL)).resolves.toEqual(replacement)
+
+  await expect(Promise.all([firstRenewal, secondRenewal])).resolves.toEqual([true, true])
+  expect(submitted).toEqual([previous.refresh, previous.refresh])
+  await expect(currentTokens(first, moduleURL)).resolves.toEqual(rotated)
+  await expect(currentTokens(second, moduleURL)).resolves.toEqual(rotated)
 })
 
-test('leaves a replacement account intact when an old request receives a 401', async ({ context, baseURL }) => {
-  const { first, second, moduleURL } = await openTabs(context, baseURL!)
-  const previous = { access: fixtureToken('user-a', 'family-a', 'access-1'), refresh: fixtureToken('user-a', 'family-a', 'refresh-1') }
-  const replacement = { access: fixtureToken('user-b', 'family-b', 'access-1'), refresh: fixtureToken('user-b', 'family-b', 'refresh-1') }
-  const started = gate()
-  const respond = gate()
-  const requests: string[] = []
-  await context.route((url) => url.pathname.startsWith('/api/'), async (route) => {
-    requests.push(new URL(route.request().url()).pathname)
-    started.open()
-    await respond.promise
-    await route.fulfill({ status: 401, json: { error: 'Session expired' } })
+for (const webLocks of [true, false]) {
+  test(`preserves a replacement session when another tab finishes an earlier refresh (Web Locks: ${webLocks})`, async ({ context, baseURL }) => {
+    const { first, second, moduleURL } = await openTabs(context, baseURL!, true, webLocks)
+    const previous = { access: fixtureToken('user-a', 'family-a', 'access-1'), refresh: fixtureToken('user-a', 'family-a', 'refresh-1') }
+    const replacement = { access: fixtureToken('user-b', 'family-b', 'access-1'), refresh: fixtureToken('user-b', 'family-b', 'refresh-1') }
+    const started = gate()
+    const respond = gate()
+    await context.route((url) => /^\/api\/(?:auth\/)?refresh$/.test(url.pathname), async (route) => {
+      started.open()
+      await respond.promise
+      await route.fulfill({
+        json: { token: fixtureToken('user-a', 'family-a', 'late-access'), refreshToken: fixtureToken('user-a', 'family-a', 'late-refresh') },
+      })
+    })
+
+    await store(first, moduleURL, previous.access, previous.refresh)
+    const firstRenewal = renew(first, moduleURL)
+    await started.promise
+    try {
+      await store(second, moduleURL, replacement.access, replacement.refresh)
+    } finally {
+      respond.open()
+    }
+    await expect(firstRenewal).resolves.toBe(false)
+    await expect(currentTokens(first, moduleURL)).resolves.toEqual(replacement)
+    await expect(currentTokens(second, moduleURL)).resolves.toEqual(replacement)
   })
 
-  await store(first, moduleURL, previous.access, previous.refresh)
-  const protectedRequest = first.evaluate(async (url) => {
-    const api = await import(url)
-    const onExpiry = () => { localStorage.setItem('expired-fixture', 'yes') }
-    window.addEventListener('auth:token-expired', onExpiry, { once: true })
-    try {
-      await api.fetchJsonOrThrow('/api/auth-fixture', undefined, 'fixture request failed')
-      return null
-    } catch (error) {
-      return error instanceof Error ? error.message : String(error)
-    } finally {
-      window.removeEventListener('auth:token-expired', onExpiry)
-    }
-  }, moduleURL)
-  await started.promise
-  try {
-    await store(second, moduleURL, replacement.access, replacement.refresh)
-  } finally {
-    respond.open()
-  }
+  test(`leaves a replacement account intact when an old request receives a 401 (Web Locks: ${webLocks})`, async ({ context, baseURL }) => {
+    const { first, second, moduleURL } = await openTabs(context, baseURL!, true, webLocks)
+    const previous = { access: fixtureToken('user-a', 'family-a', 'access-1'), refresh: fixtureToken('user-a', 'family-a', 'refresh-1') }
+    const replacement = { access: fixtureToken('user-b', 'family-b', 'access-1'), refresh: fixtureToken('user-b', 'family-b', 'refresh-1') }
+    const started = gate()
+    const respond = gate()
+    const requests: string[] = []
+    await context.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+      requests.push(new URL(route.request().url()).pathname)
+      started.open()
+      await respond.promise
+      await route.fulfill({ status: 401, json: { error: 'Session expired' } })
+    })
 
-  await expect(protectedRequest).resolves.toContain('Your session changed.')
-  expect(await first.evaluate(() => localStorage.getItem('expired-fixture'))).toBeNull()
-  expect(requests).toEqual(['/api/auth-fixture'])
-  await expect(currentTokens(second, moduleURL)).resolves.toEqual(replacement)
-})
+    await store(first, moduleURL, previous.access, previous.refresh)
+    const protectedRequest = first.evaluate(async (url) => {
+      const api = await import(url)
+      const onExpiry = () => { localStorage.setItem('expired-fixture', 'yes') }
+      window.addEventListener('auth:token-expired', onExpiry, { once: true })
+      try {
+        await api.fetchJsonOrThrow('/api/auth-fixture', undefined, 'fixture request failed')
+        return null
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+      } finally {
+        window.removeEventListener('auth:token-expired', onExpiry)
+      }
+    }, moduleURL)
+    await started.promise
+    try {
+      await store(second, moduleURL, replacement.access, replacement.refresh)
+    } finally {
+      respond.open()
+    }
+
+    await expect(protectedRequest).resolves.toContain('Your session changed.')
+    expect(await first.evaluate(() => localStorage.getItem('expired-fixture'))).toBeNull()
+    expect(requests).toEqual(['/api/auth-fixture'])
+    await expect(currentTokens(second, moduleURL)).resolves.toEqual(replacement)
+  })
+}
 
 test('refreshes the active profile after a remote sign-in and ignores a stale logout', async ({ context, baseURL }) => {
   test.setTimeout(60_000)

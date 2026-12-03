@@ -8,6 +8,7 @@ const TOKEN_STORAGE_KEY = 'token'
 export const AUTH_ACCESS_TOKEN_CHANGED_EVENT = 'auth:access-token-changed'
 const REFRESH_TOKEN_STORAGE_KEY = 'refreshToken'
 const REFRESH_LOCK_NAME = 'sentinel-auth-refresh'
+const PEER_REFRESH_TIMEOUT_MS = 1500
 const PUBLIC_API_PATHS = new Set([
   '/api/login',
   '/api/verify',
@@ -65,7 +66,7 @@ function browserRefreshLocks(): LockManager | undefined {
 }
 
 function readBrowserSession(): BrowserSession | null {
-  if (!browserRefreshLocks()) return null
+  if (detectRuntimePlatform() !== 'web') return null
   try {
     return {
       accessToken: localStorage.getItem(TOKEN_STORAGE_KEY) ?? '',
@@ -100,6 +101,28 @@ function sameBrowserSession(previous: BrowserSession, current: BrowserSession | 
     previousRefresh?.sub === previousAccess.sub && currentRefresh.sub === currentAccess.sub &&
     currentAccess.session_family === previousFamily &&
     (previousRefresh.credential_epoch ?? 0) === (currentRefresh.credential_epoch ?? 0))
+}
+
+function waitForPeerRefresh(previous: BrowserSession, revision: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    const finish = (token: string | null) => {
+      clearTimeout(timeout)
+      window.removeEventListener('storage', check)
+      resolve(token)
+    }
+    const check = () => {
+      const current = readBrowserSession()
+      if (authSessionRevision !== revision || !current) {
+        finish(null)
+      } else if (current.refreshToken !== previous.refreshToken) {
+        const canAdopt = sameBrowserSession(previous, current) && !isAuthTokenExpired(current.accessToken)
+        finish(canAdopt ? current.accessToken : null)
+      }
+    }
+    const timeout = setTimeout(() => finish(null), PEER_REFRESH_TIMEOUT_MS)
+    window.addEventListener('storage', check)
+    check()
+  })
 }
 
 function readLocalStorage(key: string): string {
@@ -397,7 +420,7 @@ async function refreshAccessToken(): Promise<string | null> {
   }
 
   const originalAccessToken = browserSession?.accessToken ?? getAuthToken()
-  const refresh = async (): Promise<string | null> => {
+  const refresh = async (hasLock: boolean): Promise<string | null> => {
     if (authSessionRevision !== revision) return null
 
     if (browserSession) {
@@ -422,6 +445,10 @@ async function refreshAccessToken(): Promise<string | null> {
         }, 15_000)
 
         if (!response.ok) {
+          // A concurrent browser refresh can rotate first and publish its result after this 401.
+          if (response.status === 401 && browserSession && !hasLock) {
+            return waitForPeerRefresh(browserSession, revision)
+          }
           continue
         }
 
@@ -458,16 +485,16 @@ async function refreshAccessToken(): Promise<string | null> {
 
   const locks = browserSession ? browserRefreshLocks() : undefined
   const promise = (async (): Promise<string | null> => {
-    if (!locks) return refresh()
+    if (!locks) return refresh(false)
 
     let enteredLock = false
     try {
       return await locks.request(REFRESH_LOCK_NAME, () => {
         enteredLock = true
-        return refresh()
+        return refresh(true)
       })
     } catch {
-      return enteredLock ? null : refresh()
+      return enteredLock ? null : refresh(false)
     }
   })()
   refreshInFlight = { revision, refreshToken, promise }

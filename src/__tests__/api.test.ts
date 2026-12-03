@@ -166,15 +166,17 @@ describe('api utils', () => {
   it('retains the refresh token for an access-only consent update during concurrent refresh', async () => {
     const refresh = deferred<Response>()
     globalThis.fetch = jest.fn().mockReturnValueOnce(refresh.promise)
-    storeAuthSession('original-access', 'original-refresh')
+    const access = (jti: string) => `e30.${btoa(JSON.stringify({ sub: 'fixture-user', session_family: 'fixture-family', jti }))}.fixture`
+    const consentToken = access('consent')
+    storeAuthSession(access('original'), 'original-refresh')
     const pending = refreshAuthSessionIfNeeded(true)
 
-    storeAuthSession('consent-access')
+    storeAuthSession(consentToken)
     expect(getRefreshToken()).toBe('original-refresh')
 
     refresh.resolve(mockResponse(JSON.stringify({ token: 'previous-access', refreshToken: 'rotated-refresh' })))
     await expect(pending).resolves.toBe(true)
-    expect(getAuthToken()).toBe('consent-access')
+    expect(getAuthToken()).toBe(consentToken)
     expect(getRefreshToken()).toBe('rotated-refresh')
   })
 

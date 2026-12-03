@@ -1,8 +1,18 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { PropsWithChildren } from 'react'
 import OperationalMapPanel from '../OperationalMapPanel'
+import { consumeMapFocus, queueMapFocus } from '../pendingMapFocus'
 import { useOperationalMapData } from '../../../hooks/useOperationalMapData'
+import type { User } from '../../../context/AuthContext'
+
+const mockSetView = jest.fn()
+const mockMapUser: User = {
+  id: 'supervisor-1',
+  username: 'supervisor',
+  email: 'supervisor@example.test',
+  role: 'supervisor',
+}
 
 jest.mock('leaflet', () => ({
   __esModule: true,
@@ -19,7 +29,7 @@ jest.mock('react-leaflet', () => {
     getZoom: () => 12,
     getContainer: () => container,
     stop: jest.fn(),
-    setView: jest.fn(),
+    setView: (...args: unknown[]) => mockSetView(...args),
     fitBounds: jest.fn(),
     invalidateSize: jest.fn(),
   }
@@ -46,6 +56,10 @@ jest.mock('../../../hooks/useOperationalMapData', () => ({
   useOperationalMapData: jest.fn(),
 }))
 
+jest.mock('../../../hooks/useAuth', () => ({
+  useAuth: () => ({ user: mockMapUser }),
+}))
+
 jest.mock('../../../utils/trackingPolicy', () => ({
   getTrackingAccuracyMode: () => 'balanced',
   getPersonRecencyMinutes: () => 5,
@@ -69,6 +83,7 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
+    mockSetView.mockClear()
     mockOperationalMapData.mockReturnValue({
       clientSites: [
         { id: 'site-1', name: 'Central Post', latitude: 7.44, longitude: 125.8, isActive: true },
@@ -109,6 +124,34 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
       isElevatedUser: true,
       hasTrackingAccess: true,
     } as unknown as ReturnType<typeof useOperationalMapData>)
+  })
+
+  it('centers on a one-time map handoff scoped to the active sign-in', () => {
+    const legacyKey = 'sentinel:pending-map-focus'
+    sessionStorage.setItem(legacyKey, '{"latitude":1,"longitude":2}')
+    queueMapFocus(mockMapUser, 7.12, 125.67)
+
+    expect(sessionStorage.getItem(legacyKey)).toBe('{"latitude":1,"longitude":2}')
+    expect(consumeMapFocus({ ...mockMapUser })).toBeUndefined()
+
+    render(<OperationalMapPanel />)
+
+    expect(mockSetView).toHaveBeenCalledWith([7.12, 125.67], 13, { animate: false })
+    expect(mockSetView).not.toHaveBeenCalledWith([1, 2], expect.anything(), expect.anything())
+    expect(consumeMapFocus(mockMapUser)).toBeUndefined()
+    expect(sessionStorage.getItem(legacyKey)).toBeNull()
+  })
+
+  it('centers the open map in response to a focus event', () => {
+    render(<OperationalMapPanel />)
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('sentinel:focus-map', {
+        detail: { latitude: 7.13, longitude: 125.68 },
+      }))
+    })
+
+    expect(mockSetView).toHaveBeenCalledWith([7.13, 125.68], 13, { animate: false })
   })
 
   it('keeps real layer counts visible when operators hide a layer', async () => {

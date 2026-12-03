@@ -9,8 +9,10 @@ import 'leaflet/dist/leaflet.css'
 import { type ActiveGuard, type ClientSiteInput, type ClientSiteSetupInput, type GeofenceZoneInput, type GuardMovementTrail, type MapTrackingPoint, useOperationalMapData } from '../../hooks/useOperationalMapData'
 import { getPersonRecencyMinutes, getTrackingAccuracyMode } from '../../utils/trackingPolicy'
 import { useTheme } from '../../context/ThemeProvider'
+import { useAuth } from '../../hooks/useAuth'
 import { useOperationalEvent } from '../../context/OperationalEventContext'
 import { getOperationalMapTileUrl } from './mapTileUrls'
+import { consumeMapFocus, removeStoredMapFocus } from './pendingMapFocus'
 import ConfirmationDialog from '../shared/ConfirmationDialog'
 import DisclosureArrow from '../shared/DisclosureArrow'
 import {
@@ -260,6 +262,7 @@ function movementTone(heartbeatState: HeartbeatState) {
 
 const OperationalMapPanel: FC = () => {
   const { theme } = useTheme()
+  const { user } = useAuth()
   const { selectedEvent, clearSelection } = useOperationalEvent()
   const {
     clientSites,
@@ -326,16 +329,7 @@ const OperationalMapPanel: FC = () => {
   const trackingMode = getTrackingAccuracyMode()
   const personRecencyMinutes = getPersonRecencyMinutes(trackingMode)
 
-  const currentUserId = useMemo(() => {
-    try {
-      const raw = localStorage.getItem('user')
-      if (!raw) return ''
-      const parsed = JSON.parse(raw)
-      return typeof parsed?.id === 'string' ? parsed.id.trim() : ''
-    } catch {
-      return ''
-    }
-  }, [])
+  const currentUserId = typeof user?.id === 'string' ? user.id.trim() : ''
 
   const checkInAreaOptions = useMemo(() => {
     if (CHECK_IN_AREA_OPTIONS.some((option) => option.value === siteCheckInRadiusKm)) {
@@ -456,26 +450,13 @@ const OperationalMapPanel: FC = () => {
       }
     }
 
-    try {
-      const pendingFocus = sessionStorage.getItem('sentinel:pending-map-focus')
-      if (pendingFocus) {
-        const detail = JSON.parse(pendingFocus) as { latitude?: number; longitude?: number }
-        if (typeof detail.latitude === 'number' && typeof detail.longitude === 'number') {
-          setFocusCenter([detail.latitude, detail.longitude])
-        }
-        sessionStorage.removeItem('sentinel:pending-map-focus')
-      }
-    } catch {
-      try {
-        sessionStorage.removeItem('sentinel:pending-map-focus')
-      } catch {
-        // Storage can be unavailable in privacy-restricted runtimes.
-      }
-    }
+    removeStoredMapFocus()
+    const pendingFocus = user ? consumeMapFocus(user) : undefined
+    if (pendingFocus) setFocusCenter(pendingFocus)
 
     window.addEventListener('sentinel:focus-map', focusIncident)
     return () => window.removeEventListener('sentinel:focus-map', focusIncident)
-  }, [])
+  }, [user])
 
   const alertMarkers = useMemo(() => {
     const siteById = new Map(clientSites.map((site) => [site.id, site]))

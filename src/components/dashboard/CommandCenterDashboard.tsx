@@ -31,6 +31,7 @@ import { useMetricHistory } from '../../hooks/useMetricHistory'
 import { usePredictiveAlerts } from '../../hooks/usePredictiveAlerts'
 import { useGuardAbsencePrediction } from '../../hooks/useGuardAbsencePrediction'
 import { useAuth } from '../../hooks/useAuth'
+import { queueMapFocus, removeStoredMapFocus } from './pendingMapFocus'
 import { can } from '../../utils/permissions'
 import { useVehicleMaintenancePrediction } from '../../hooks/useVehicleMaintenancePrediction'
 import { resolveIncidentSiteName } from '../../utils/incidentSite'
@@ -82,14 +83,13 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
   const [dismissedFeedIds, setDismissedFeedIds] = useState<Set<string>>(new Set())
   const [dismissedSosIds, setDismissedSosIds] = useState<Set<string>>(new Set())
 
+  useEffect(removeStoredMapFocus, [])
+
   const handleFocusMap = useCallback((latitude: number, longitude: number) => {
-    try {
-      window.sessionStorage.setItem('sentinel:pending-map-focus', JSON.stringify({ latitude, longitude }))
-    } catch {
-      // Navigation still works when browser storage is unavailable.
-    }
-    onNavigate?.('operations-map')
-  }, [onNavigate])
+    if (!onNavigate) return
+    if (user) queueMapFocus(user, latitude, longitude)
+    onNavigate('operations-map')
+  }, [onNavigate, user])
 
   const summary = summaryState.summary
   const alerts = useMemo(() => getOpsAlerts(summary), [summary])

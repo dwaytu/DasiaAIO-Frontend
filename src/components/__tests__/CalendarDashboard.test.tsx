@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { manilaScheduleToUtc, toManilaDateInputValue } from '../../utils/scheduleDateTime'
 import CalendarDashboard, { formatShiftTimeRange, getOverlappingShiftIds, isOvernightShift, type ShiftEvent } from '../CalendarDashboard'
 
 jest.mock('../../config', () => ({
@@ -62,20 +63,19 @@ describe('CalendarDashboard', () => {
   })
 
   it('loads every shift page so schedules remain visible when navigating to an earlier month', async () => {
-    const now = new Date()
-    const previousMonth = now.getMonth() === 0 ? 11 : now.getMonth() - 1
-    const previousYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear()
+    const [year, month] = toManilaDateInputValue(new Date().toISOString()).split('-').map(Number)
+    const previousMonth = new Date(Date.UTC(year, month - 2, 1))
     const firstPageShifts = Array.from({ length: 200 }, (_, index) => ({
       id: `current-${index}`,
-      start_time: toIso(now.getFullYear(), now.getMonth(), (index % 27) + 1),
-      end_time: toIso(now.getFullYear(), now.getMonth(), (index % 27) + 1),
+      start_time: toIso(year, month - 1, (index % 27) + 1),
+      end_time: toIso(year, month - 1, (index % 27) + 1),
       client_site: `Current ${index}`,
       status: index % 3 === 0 ? 'completed' : index % 3 === 1 ? 'in_progress' : 'scheduled',
     }))
     const earlierShift = {
       id: 'previous-month-shift',
-      start_time: toIso(previousYear, previousMonth, 15),
-      end_time: toIso(previousYear, previousMonth, 15),
+      start_time: toIso(previousMonth.getUTCFullYear(), previousMonth.getUTCMonth(), 15),
+      end_time: toIso(previousMonth.getUTCFullYear(), previousMonth.getUTCMonth(), 15),
       client_site: 'Previous',
       status: 'completed',
     }
@@ -109,19 +109,18 @@ describe('CalendarDashboard', () => {
   })
 
   it('puts attention first and shows only three selected-date events per page', async () => {
-    const now = new Date()
+    const today = toManilaDateInputValue(new Date().toISOString())
     const shifts = [
       ['First completed', 'completed', 6],
       ['Attention needed', 'cancelled', 18],
       ['Second completed', 'completed', 7],
       ['Third completed', 'completed', 8],
-    ].map(([site, status, hour], index) => ({
-      id: `agenda-${index}`,
-      client_site: site,
-      status,
-      start_time: new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(hour)).toISOString(),
-      end_time: new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(hour) + 1).toISOString(),
-    }))
+    ].map(([site, status, hour], index) => {
+      const startHour = String(hour).padStart(2, '0')
+      const endHour = String(Number(hour) + 1).padStart(2, '0')
+      const { startTime, endTime } = manilaScheduleToUtc(today, `${startHour}:00`, `${endHour}:00`)
+      return { id: `agenda-${index}`, client_site: site, status, start_time: startTime, end_time: endTime }
+    })
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => ({
       ok: true,
       json: async () => String(input).includes('/api/guard-replacement/shifts')

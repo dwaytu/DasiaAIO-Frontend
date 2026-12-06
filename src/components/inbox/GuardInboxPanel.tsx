@@ -1,10 +1,12 @@
-import { fetchNotificationRows } from './notificationFeed'
 import React, { useEffect, useState } from 'react';
 import { ActionInbox, type InboxItem } from './ActionInbox';
 import { WorkflowTimeline, type TimelineEntry } from './WorkflowTimeline';
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api';
 import { API_BASE_URL } from '../../config';
 import { fetchSwapRequestsFeed, type SwapRequestsFeedResult } from '../../utils/swapRequests';
+import { NotificationHistoryControls } from './NotificationHistoryControls';
+import { persistedInboxItems } from './notificationInboxItems';
+import { useNotificationHistory } from './useNotificationHistory';
 
 // ── API response shapes ──────────────────────────────────────────────────────
 
@@ -13,15 +15,6 @@ interface ShiftItem {
   title?: string;
   start_time: string;
   status: 'pending' | 'active' | 'completed' | 'cancelled';
-}
-
-interface NotificationItem {
-  id: string;
-  type: string;
-  title?: string;
-  message?: string;
-  created_at: string;
-  is_read: boolean;
 }
 
 interface SwapRequest {
@@ -61,10 +54,6 @@ export interface GuardInboxPanelProps {
 // ── Guards ───────────────────────────────────────────────────────────────────
 
 function isShiftArray(data: unknown): data is ShiftItem[] {
-  return Array.isArray(data);
-}
-
-function isNotificationArray(data: unknown): data is NotificationItem[] {
   return Array.isArray(data);
 }
 
@@ -117,19 +106,6 @@ function mapSwapRequestsToInboxItems(swaps: SwapRequest[]): InboxItem[] {
     }));
 }
 
-function mapNotificationsToInboxItems(notifications: NotificationItem[]): InboxItem[] {
-  return notifications
-    .filter((n) => !n.is_read)
-    .map((n) => ({
-      id: `notif-${n.id}`,
-      priority: n.type === 'shift' ? ('high' as const) : ('normal' as const),
-      category: 'notification' as const,
-      title: n.title ?? 'Notification',
-      description: n.message ?? '',
-      timestamp: n.created_at,
-    }));
-}
-
 const SHIFT_STATUS_MAP: Record<string, TimelineEntry['status']> = {
   pending: 'pending',
   active: 'active',
@@ -153,10 +129,11 @@ export const GuardInboxPanel: React.FC<GuardInboxPanelProps> = ({ userId, onActi
   const [inboxItems, setInboxItems] = useState<InboxItem[]>([]);
   const [timelineEntries, setTimelineEntries] = useState<TimelineEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [allFailed, setAllFailed] = useState(false);
-  const [loadError, setLoadError] = useState('');
+  const [workflowsFailed, setWorkflowsFailed] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [swapFeedNotice, setSwapFeedNotice] = useState('');
+  const history = useNotificationHistory(userId);
+  const initialLoading = loading || history.initialLoading;
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -171,18 +148,17 @@ export const GuardInboxPanel: React.FC<GuardInboxPanelProps> = ({ userId, onActi
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     async function fetchAll(): Promise<void> {
       setLoading(true);
-      setLoadError('');
       const headers = getAuthHeaders();
 
-      const [shiftsResult, notificationsResult, swapRequestsResult] =
+      const [shiftsResult, swapRequestsResult] =
         await Promise.allSettled([
-          fetchJsonOrThrow(`${API_BASE_URL}/api/guard-replacement/guard/${encodeURIComponent(userId)}/shifts`, { headers }, 'Unable to load guard shifts.').then(
+          fetchJsonOrThrow(`${API_BASE_URL}/api/guard-replacement/guard/${encodeURIComponent(userId)}/shifts`, { headers, signal: controller.signal }, 'Unable to load guard shifts.').then(
             (r) => r as unknown,
           ),
-          fetchNotificationRows<NotificationItem>(userId),
           fetchSwapRequestsFeed(headers),
         ]);
 
@@ -191,11 +167,6 @@ export const GuardInboxPanel: React.FC<GuardInboxPanelProps> = ({ userId, onActi
       const shifts =
         shiftsResult.status === 'fulfilled' && isShiftArray(shiftsResult.value)
           ? shiftsResult.value
-          : [];
-      const notifications =
-        notificationsResult.status === 'fulfilled' &&
-        isNotificationArray(notificationsResult.value)
-          ? notificationsResult.value
           : [];
       const swapFeed = swapRequestsResult.status === 'fulfilled'
         ? swapRequestsResult.value as SwapRequestsFeedResult
@@ -212,20 +183,10 @@ export const GuardInboxPanel: React.FC<GuardInboxPanelProps> = ({ userId, onActi
         setSwapFeedNotice('');
       }
 
-      const fulfilledCount = [
-        shiftsResult.status === 'fulfilled',
-        notificationsResult.status === 'fulfilled',
-        swapFeed?.feedState === 'ready',
-      ].filter(Boolean).length;
-
-      setAllFailed(fulfilledCount === 0);
-      if (fulfilledCount === 0) {
-        setLoadError('Unable to load inbox data. Please check your connection and try again.');
-      }
+      setWorkflowsFailed(shiftsResult.status !== 'fulfilled' && swapFeed?.feedState !== 'ready');
       setInboxItems([
         ...mapShiftsToInboxItems(shifts),
         ...mapSwapRequestsToInboxItems(swapRequests),
-        ...mapNotificationsToInboxItems(notifications),
       ]);
       setTimelineEntries(mapShiftsToTimelineEntries(shifts));
       setLoading(false);
@@ -235,6 +196,7 @@ export const GuardInboxPanel: React.FC<GuardInboxPanelProps> = ({ userId, onActi
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [userId]);
 
@@ -246,28 +208,29 @@ export const GuardInboxPanel: React.FC<GuardInboxPanelProps> = ({ userId, onActi
         </div>
       )}
       <h2 className="text-text-primary font-semibold text-lg">My Inbox</h2>
-      {allFailed && !loading ? (
+      {workflowsFailed && history.error && history.notifications.length === 0 && !initialLoading ? (
+        <>
         <div className="soc-empty-state" role="alert">
           Unable to load inbox data. Please check your connection and try again.
         </div>
+        <NotificationHistoryControls {...history} />
+        </>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {loadError ? (
-            <div className="lg:col-span-2 soc-empty-state" role="alert">
-              {loadError}
-            </div>
-          ) : null}
           {swapFeedNotice ? (
             <div className="lg:col-span-2 rounded border border-warning-border bg-warning-bg p-3 text-sm text-warning-text" role="status" aria-live="polite">
               {swapFeedNotice}
             </div>
           ) : null}
-          <ActionInbox
-            items={inboxItems}
-            isLoading={loading}
-            emptyMessage="No pending actions"
-            onItemClick={(item) => onAction?.(item.category, item.id)}
-          />
+          <div>
+            <ActionInbox
+              items={[...inboxItems, ...persistedInboxItems(history.notifications, 'guard')]}
+              isLoading={initialLoading}
+              emptyMessage="No pending actions"
+              onItemClick={(item) => onAction?.(item.category, item.id)}
+            />
+            <NotificationHistoryControls {...history} />
+          </div>
           <WorkflowTimeline
             entries={timelineEntries}
             isLoading={loading}

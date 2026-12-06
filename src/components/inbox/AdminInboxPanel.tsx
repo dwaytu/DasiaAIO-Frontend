@@ -1,4 +1,3 @@
-import { fetchNotificationRows } from './notificationFeed'
 import React, { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../../config';
 import { type InboxItem } from './ActionInbox';
@@ -6,8 +5,10 @@ import { getAuthHeaders } from '../../utils/api';
 import { fetchArrayPayload, fetchObjectPayload } from './inboxPayloads';
 import { parsePendingApprovalsPayload, type PendingApprovalRecord } from './pendingApprovals';
 import { fetchOperationalRequestInboxItems } from './operationalRequestInbox';
-import { getNotificationCategory, getNotificationPriority } from './roleInboxSummary';
 import { NotificationTriage } from './NotificationTriage';
+import { NotificationHistoryControls } from './NotificationHistoryControls';
+import { persistedInboxItems } from './notificationInboxItems';
+import { useNotificationHistory } from './useNotificationHistory';
 
 interface AdminInboxPanelProps {
   userId: string;
@@ -23,17 +24,6 @@ interface FirearmItem {
   model?: string;
   updated_at?: string;
   created_at?: string;
-}
-
-interface AdminNotification {
-  id: string;
-  type?: string;
-  title?: string;
-  message?: string;
-  is_read?: boolean;
-  read?: boolean;
-  created_at?: string;
-  timestamp?: string;
 }
 
 interface OperationalMetrics {
@@ -81,7 +71,6 @@ function toOperationalMetrics(payload: AnalyticsPayload | null): OperationalMetr
 function buildInboxItems(
   approvals: PendingApproval[],
   firearms: FirearmItem[],
-  notifications: AdminNotification[],
   operationalRequests: InboxItem[],
   onAction?: (type: string, id: string) => void,
 ): InboxItem[] {
@@ -127,27 +116,6 @@ function buildInboxItems(
     });
   }
 
-  for (const notif of notifications) {
-    const isRead = notif.is_read ?? notif.read ?? false;
-    if (isRead) continue;
-    items.push({
-      id: `notif-${notif.id}`,
-      priority: getNotificationPriority(notif),
-      category: getNotificationCategory(notif),
-      title: notif.title ?? 'Admin Notification',
-      description: notif.message ?? '',
-      timestamp: notif.created_at ?? notif.timestamp ?? '',
-      actionLabel: notif.type === 'guard_compliance' || notif.type === 'firearm_compliance' ? 'Open compliance' : undefined,
-      onAction: notif.type === 'guard_compliance'
-        ? () => onAction?.('guard-compliance', notif.id)
-        : notif.type === 'firearm_compliance'
-          ? () => onAction?.('firearm-compliance', notif.id)
-          : undefined,
-      isRead: false,
-      notificationId: notif.id,
-    });
-  }
-
   return items;
 }
 
@@ -155,6 +123,7 @@ export const AdminInboxPanel = ({ userId, onAction }: AdminInboxPanelProps): Rea
   const [inboxItems, setInboxItems] = useState<InboxItem[]>([]);
   const [metrics, setMetrics] = useState<OperationalMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const history = useNotificationHistory(userId);
 
   useEffect(() => {
     let cancelled = false;
@@ -163,7 +132,7 @@ export const AdminInboxPanel = ({ userId, onAction }: AdminInboxPanelProps): Rea
     async function load(): Promise<void> {
       const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
 
-      const [approvalsResult, firearmsResult, notificationsResult, metricsResult, requestsResult] =
+      const [approvalsResult, firearmsResult, metricsResult, requestsResult] =
         await Promise.allSettled([
           safeFetchPendingApprovals(
             `${API_BASE_URL}/api/users/pending-approvals`,
@@ -185,7 +154,6 @@ export const AdminInboxPanel = ({ userId, onAction }: AdminInboxPanelProps): Rea
                 controller.signal,
               ),
           ),
-          fetchNotificationRows<AdminNotification>(userId),
           fetchObjectPayload<AnalyticsPayload>(
             `${API_BASE_URL}/api/analytics`,
             headers,
@@ -200,14 +168,12 @@ export const AdminInboxPanel = ({ userId, onAction }: AdminInboxPanelProps): Rea
         approvalsResult.status === 'fulfilled' ? approvalsResult.value : [];
       const firearms =
         firearmsResult.status === 'fulfilled' ? firearmsResult.value : [];
-      const notifications =
-        notificationsResult.status === 'fulfilled' ? notificationsResult.value : [];
       const metricsData =
         metricsResult.status === 'fulfilled' ? toOperationalMetrics(metricsResult.value) : null;
       const operationalRequests =
         requestsResult.status === 'fulfilled' ? requestsResult.value : [];
 
-      setInboxItems(buildInboxItems(approvals, firearms, notifications, operationalRequests, onAction));
+      setInboxItems(buildInboxItems(approvals, firearms, operationalRequests, onAction));
       setMetrics(metricsData);
       setLoading(false);
     }
@@ -219,7 +185,8 @@ export const AdminInboxPanel = ({ userId, onAction }: AdminInboxPanelProps): Rea
     };
   }, [userId, onAction]);
 
-  const pendingCount = inboxItems.filter((i) => i.category === 'request').length;
+  const items = [...inboxItems, ...persistedInboxItems(history.notifications, 'admin', onAction)];
+  const pendingCount = items.filter((item) => item.category === 'request' && !item.isRead).length;
   const activeGuards = metrics?.active_guards;
   const totalIncidents = metrics?.total_incidents;
 
@@ -232,7 +199,13 @@ export const AdminInboxPanel = ({ userId, onAction }: AdminInboxPanelProps): Rea
           {totalIncidents !== undefined ? <span>{totalIncidents} incidents</span> : null}
         </div>
       ) : null}
-      <NotificationTriage items={inboxItems} isLoading={loading} emptyMessage="No notifications require attention." />
+      <NotificationTriage
+        key={userId}
+        items={items}
+        isLoading={loading || history.initialLoading}
+        emptyMessage="No notifications require attention."
+        historyControls={<NotificationHistoryControls {...history} />}
+      />
     </div>
   );
 };

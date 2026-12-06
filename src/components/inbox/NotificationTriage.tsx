@@ -1,6 +1,6 @@
 import Pagination from '../shared/Pagination'
 import { Bell, CheckCircle2, Circle, FileText, ShieldAlert } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { API_BASE_URL } from '../../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
 import { ActionInbox, type InboxCategory, type InboxItem } from './ActionInbox'
@@ -12,6 +12,7 @@ type NotificationTriageProps = {
   items: InboxItem[]
   isLoading?: boolean
   emptyMessage: string
+  historyControls?: ReactNode
 }
 
 const FILTERS: Array<{ id: TriageFilter; label: string; category?: InboxCategory }> = [
@@ -43,7 +44,7 @@ function itemMatchesFilter(item: InboxItem, filter: TriageFilter): boolean {
   return item.category === filter
 }
 
-export function NotificationTriage({ items, isLoading = false, emptyMessage }: NotificationTriageProps) {
+export function NotificationTriage({ items, isLoading = false, emptyMessage, historyControls }: NotificationTriageProps) {
   const [filter, setFilter] = useState<TriageFilter>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [readOverrides, setReadOverrides] = useState<Record<string, boolean>>({})
@@ -136,7 +137,7 @@ export function NotificationTriage({ items, isLoading = false, emptyMessage }: N
       </div>
 
       <div className="grid min-h-[30rem] grid-cols-1 overflow-hidden rounded border border-border-subtle bg-surface lg:grid-cols-[minmax(0,0.9fr)_minmax(20rem,1.1fr)]">
-        <div className="border-b border-border-subtle lg:border-b-0 lg:border-r">
+        <div className="flex flex-col border-b border-border-subtle lg:border-b-0 lg:border-r">
           <ActionInbox
             items={pageItems}
             isLoading={isLoading}
@@ -144,11 +145,12 @@ export function NotificationTriage({ items, isLoading = false, emptyMessage }: N
             onItemClick={(item) => setSelectedId(item.id)}
             selectedId={selectedItem?.id}
             showInlineActions={false}
-            className="h-full rounded-none border-0 bg-transparent shadow-none"
+            className="flex-1 rounded-none border-0 bg-transparent shadow-none"
           />
           {prioritizedItems.length > QUEUE_PAGE_SIZE ? (
             <Pagination label="Inbox pages" className="border-t border-border-subtle p-3" page={queuePage} pageCount={queuePageCount} onPageChange={setQueuePage} summary={`Showing ${(queuePage - 1) * QUEUE_PAGE_SIZE + 1}–${Math.min(queuePage * QUEUE_PAGE_SIZE, prioritizedItems.length)} of ${prioritizedItems.length}`} />
           ) : null}
+          {historyControls}
         </div>
 
         <aside className="bg-surface p-5" aria-live="polite" aria-label="Selected notification details">

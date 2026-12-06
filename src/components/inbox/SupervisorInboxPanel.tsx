@@ -1,12 +1,13 @@
-import { fetchNotificationRows } from './notificationFeed'
 import React, { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../../config';
 import { InboxItem } from './ActionInbox';
 import { getAuthHeaders } from '../../utils/api';
 import { fetchArrayPayload } from './inboxPayloads';
 import { fetchOperationalRequestInboxItems } from './operationalRequestInbox';
-import { getNotificationCategory, getNotificationPriority } from './roleInboxSummary';
 import { NotificationTriage } from './NotificationTriage';
+import { NotificationHistoryControls } from './NotificationHistoryControls';
+import { persistedInboxItems } from './notificationInboxItems';
+import { useNotificationHistory } from './useNotificationHistory';
 
 export interface SupervisorInboxPanelProps {
   userId: string;
@@ -31,20 +32,9 @@ interface Shift {
   created_at?: string;
 }
 
-interface Notification {
-  id: string;
-  type?: string;
-  title?: string;
-  message?: string;
-  is_read?: boolean;
-  read?: boolean;
-  created_at?: string;
-}
-
 function toInboxItems(
   incidents: Incident[],
   shifts: Shift[],
-  notifications: Notification[],
   operationalRequests: InboxItem[],
   onAction?: (type: string, id: string) => void,
 ): InboxItem[] {
@@ -83,25 +73,6 @@ function toInboxItems(
     });
   }
 
-  for (const notif of notifications) {
-    const isRead = notif.is_read ?? notif.read ?? false;
-    if (isRead) continue;
-    const category = getNotificationCategory(notif);
-    const complianceAction = notif.type === 'firearm_compliance' ? 'firearm-compliance' : 'guard-compliance';
-    items.push({
-      id: `notification-${notif.id}`,
-      priority: getNotificationPriority(notif),
-      category,
-      title: notif.title ?? 'Notification',
-      description: notif.message ?? '',
-      timestamp: notif.created_at ?? '',
-      isRead: false,
-      notificationId: notif.id,
-      actionLabel: category === 'compliance' ? 'Open compliance' : undefined,
-      onAction: category === 'compliance' && onAction ? () => onAction(complianceAction, notif.id) : undefined,
-    });
-  }
-
   return items;
 }
 
@@ -111,7 +82,7 @@ export const SupervisorInboxPanel = ({
 }: SupervisorInboxPanelProps): React.ReactElement => {
   const [inboxItems, setInboxItems] = useState<InboxItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [allFailed, setAllFailed] = useState(false);
+  const history = useNotificationHistory(userId);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,9 +92,8 @@ export const SupervisorInboxPanel = ({
 
     const fetchAll = async () => {
       setLoading(true);
-      setAllFailed(false);
 
-      const [incidentsResult, shiftsResult, notificationsResult, requestsResult] =
+      const [incidentsResult, shiftsResult, requestsResult] =
         await Promise.allSettled([
           fetchArrayPayload<Incident>(
             `${API_BASE_URL}/api/incidents`,
@@ -137,21 +107,10 @@ export const SupervisorInboxPanel = ({
             ['shifts'],
             controller.signal,
           ),
-          fetchNotificationRows<Notification>(userId),
           fetchOperationalRequestInboxItems(false, controller.signal, onAction),
         ]);
 
       if (cancelled) return;
-
-      const succeeded = [incidentsResult, shiftsResult, notificationsResult, requestsResult].some(
-        (r) => r.status === 'fulfilled',
-      );
-
-      if (!succeeded) {
-        setAllFailed(true);
-        setLoading(false);
-        return;
-      }
 
       const incidentsRaw: Incident[] =
         incidentsResult.status === 'fulfilled'
@@ -163,14 +122,10 @@ export const SupervisorInboxPanel = ({
           ? shiftsResult.value
           : [];
 
-      const notifications: Notification[] =
-        notificationsResult.status === 'fulfilled'
-          ? notificationsResult.value
-          : [];
       const operationalRequests =
         requestsResult.status === 'fulfilled' ? requestsResult.value : [];
 
-      setInboxItems(toInboxItems(incidentsRaw, shifts, notifications, operationalRequests, onAction));
+      setInboxItems(toInboxItems(incidentsRaw, shifts, operationalRequests, onAction));
       setLoading(false);
     };
 
@@ -182,20 +137,15 @@ export const SupervisorInboxPanel = ({
     };
   }, [userId, onAction]);
 
-  if (allFailed) {
-    return (
-      <div className="space-y-6" role="region" aria-label="Field Control Inbox">
-        <h2 className="text-text-primary font-semibold text-lg">Field Control Inbox</h2>
-        <p className="text-danger text-sm" role="alert">
-          Unable to load inbox data. Please check your connection and try again.
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div role="region" aria-label="Field Control Inbox">
-      <NotificationTriage items={inboxItems} isLoading={loading} emptyMessage="No notifications require attention." />
+      <NotificationTriage
+        key={userId}
+        items={[...inboxItems, ...persistedInboxItems(history.notifications, 'supervisor', onAction)]}
+        isLoading={loading || history.initialLoading}
+        emptyMessage="No notifications require attention."
+        historyControls={<NotificationHistoryControls {...history} />}
+      />
     </div>
   );
 };

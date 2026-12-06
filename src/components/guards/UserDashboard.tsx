@@ -877,9 +877,9 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       return {
         key: 'no-permission',
         title: 'Precise location permission required',
-        message: lastHeartbeatAt
+        message: geoNotice || (lastHeartbeatAt
           ? 'A previous heartbeat exists, but fresh live tracking needs precise location permission.'
-          : 'Allow location access to start heartbeat updates.',
+          : 'Allow location access to start heartbeat updates.'),
         action: 'request-permission' as const,
         actionLabel: 'Enable Location',
       }

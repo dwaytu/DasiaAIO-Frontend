@@ -5,7 +5,7 @@ export const LOCATION_CONSENT_ACCEPTED = 'accepted'
 export const LOCATION_CONSENT_DECLINED = 'declined'
 export const LOCATION_TRACKING_TOGGLE_KEY = 'dasi.guardLocationTrackingEnabled'
 
-export type LocationPermissionState = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported'
+export type LocationPermissionState = 'unknown' | 'prompt' | 'granted' | 'denied' | 'disabled' | 'unsupported'
 
 export interface ResolvedLocation {
   latitude: number
@@ -29,8 +29,11 @@ type BrowserPosition = {
   }
 }
 
+type NativeLocationPermissions = { location?: string; coarseLocation?: string }
+
 type CapacitorGeolocationPlugin = {
-  requestPermissions?: () => Promise<{ location?: string; coarseLocation?: string }>
+  checkPermissions?: () => Promise<NativeLocationPermissions>
+  requestPermissions?: () => Promise<NativeLocationPermissions>
   getCurrentPosition: (options?: {
     enableHighAccuracy?: boolean
     timeout?: number
@@ -70,7 +73,6 @@ type BackgroundLocationPlugin = {
   }) => Promise<BackgroundLocationStatus>
   stop: () => Promise<void>
   getStatus: () => Promise<BackgroundLocationStatus>
-  requestBackgroundPermission?: () => Promise<{ status?: string }>
   requestNotificationPermission?: () => Promise<{ status?: string }>
   addListener?: (
     eventName: 'location' | 'heartbeat' | 'error' | 'state',
@@ -96,6 +98,43 @@ function getCapacitorGeolocationPlugin(): CapacitorGeolocationPlugin | null {
   const runtimeWindow = window as RuntimeWindow
   if (!runtimeWindow.Capacitor?.isNativePlatform?.()) return null
   return runtimeWindow.Capacitor?.Plugins?.Geolocation || null
+}
+
+function nativeLocationErrorCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+}
+
+const ANDROID_LOCATION_DISABLED = 'Turn on device location, then retry in SENTINEL.'
+const ANDROID_PRECISE_LOCATION_REQUIRED = 'Allow Precise Location in Android app settings, then retry in SENTINEL.'
+
+function nativeLocationError(error: unknown): Error {
+  switch (nativeLocationErrorCode(error)) {
+    case 'OS-PLUG-GLOC-0003':
+      return new Error(ANDROID_PRECISE_LOCATION_REQUIRED)
+    case 'OS-PLUG-GLOC-0007':
+    case 'OS-PLUG-GLOC-0009':
+      return new Error(ANDROID_LOCATION_DISABLED)
+    case 'OS-PLUG-GLOC-0010':
+      return new Error('Waiting for a fresh GPS fix. Move to an open area and retry.')
+    default:
+      return new Error('Could not read device location. Keep location enabled and retry in SENTINEL.')
+  }
+}
+
+function precisePermissionState(permission: NativeLocationPermissions): LocationPermissionState {
+  if (permission.location === 'granted') return 'granted'
+  if (permission.coarseLocation === 'granted' || permission.location === 'denied') return 'denied'
+  return 'prompt'
+}
+
+let pendingNativePermission: Promise<NativeLocationPermissions> | null = null
+
+async function getNativePermission(plugin: CapacitorGeolocationPlugin, request: boolean): Promise<LocationPermissionState> {
+  if (pendingNativePermission) return precisePermissionState(await pendingNativePermission)
+  const current = plugin.checkPermissions ? precisePermissionState(await plugin.checkPermissions()) : 'unknown'
+  if (current === 'granted' || !request || !plugin.requestPermissions) return current
+  pendingNativePermission ??= plugin.requestPermissions().finally(() => { pendingNativePermission = null })
+  return precisePermissionState(await pendingNativePermission)
 }
 
 function getCapacitorBackgroundLocationPlugin(): BackgroundLocationPlugin | null {
@@ -151,19 +190,14 @@ async function getCapacitorPosition(timeoutMs = 20000): Promise<ResolvedLocation
     throw new Error('Capacitor geolocation plugin is unavailable.')
   }
 
-  if (plugin.requestPermissions) {
-    const permission = await plugin.requestPermissions()
-    const state = (permission.location || permission.coarseLocation || '').toLowerCase()
-    if (state === 'denied') {
-      throw new Error('Location permission denied by the mobile OS.')
-    }
-  }
+  const permission = await getNativePermission(plugin, true).catch((error) => { throw nativeLocationError(error) })
+  if (permission === 'denied') throw new Error(ANDROID_PRECISE_LOCATION_REQUIRED)
 
   const position = await plugin.getCurrentPosition({
     enableHighAccuracy: true,
     maximumAge: 0,
     timeout: timeoutMs,
-  })
+  }).catch((error) => { throw nativeLocationError(error) })
 
   return toFreshResolvedLocation(position, 'capacitor')
 }
@@ -266,23 +300,23 @@ export function setLocationConsentStatus(accepted: boolean): void {
   )
 }
 
-export async function requestRuntimeLocationPermission(platform: RuntimePlatform): Promise<LocationPermissionState> {
+export async function requestRuntimeLocationPermission(platform: RuntimePlatform, request = true): Promise<LocationPermissionState> {
   if (platform === 'capacitor') {
     const plugin = getCapacitorGeolocationPlugin()
     if (!plugin) return 'unsupported'
 
-    if (!plugin.requestPermissions) {
-      return 'unknown'
-    }
-
     try {
-      const permission = await plugin.requestPermissions()
-      const state = (permission.location || permission.coarseLocation || '').toLowerCase()
-      if (state === 'granted') return 'granted'
-      if (state === 'denied') return 'denied'
-      return 'prompt'
-    } catch {
-      return 'denied'
+      return await getNativePermission(plugin, request)
+    } catch (error) {
+      switch (nativeLocationErrorCode(error)) {
+        case 'OS-PLUG-GLOC-0007':
+        case 'OS-PLUG-GLOC-0009':
+          return 'disabled'
+        case 'OS-PLUG-GLOC-0003':
+          return 'denied'
+        default:
+          return 'unknown'
+      }
     }
   }
 
@@ -293,18 +327,6 @@ export async function requestRuntimeLocationPermission(platform: RuntimePlatform
   try {
     await getBrowserPosition(15000)
     return 'granted'
-  } catch {
-    return 'denied'
-  }
-}
-
-export async function requestNativeBackgroundLocationPermission(): Promise<string> {
-  const plugin = getCapacitorBackgroundLocationPlugin()
-  if (!plugin?.requestBackgroundPermission) return 'unsupported'
-
-  try {
-    const result = await plugin.requestBackgroundPermission()
-    return result.status || 'unknown'
   } catch {
     return 'denied'
   }
@@ -431,13 +453,8 @@ export async function startResolvedLocationWatch(
       throw new Error('Capacitor watchPosition API is unavailable.')
     }
 
-    if (plugin.requestPermissions) {
-      const permission = await plugin.requestPermissions()
-      const state = (permission.location || permission.coarseLocation || '').toLowerCase()
-      if (state === 'denied') {
-        throw new Error('Location permission denied by the mobile OS.')
-      }
-    }
+    const permission = await getNativePermission(plugin, true).catch((error) => { throw nativeLocationError(error) })
+    if (permission === 'denied') throw new Error(ANDROID_PRECISE_LOCATION_REQUIRED)
 
     const watchId = await Promise.resolve(
       plugin.watchPosition(
@@ -448,7 +465,7 @@ export async function startResolvedLocationWatch(
         },
         (position, err) => {
           if (err || !position) {
-            onError?.(new Error('Live location watch is unavailable on this device.'))
+            onError?.(nativeLocationError(err))
             return
           }
 

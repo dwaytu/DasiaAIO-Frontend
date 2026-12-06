@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef, FC } from 'react'
-import { Calendar, Check, List } from 'lucide-react'
+import { Calendar, Check, List, Target, Truck, Users, Wrench } from 'lucide-react'
 import { API_BASE_URL } from '../config'
 import { parseResponseBody, getAuthHeaders } from '../utils/api'
 import OperationalShell from './layout/OperationalShell'
@@ -87,6 +87,14 @@ const TYPE_LABELS: Record<string, string> = {
   mission: 'Mission',
   maintenance: 'Maintenance',
 }
+
+const EVENT_TYPE_FILTERS = [
+  { key: 'all', label: 'Show All', icon: List },
+  { key: 'shift', label: TYPE_LABELS.shift, icon: Users },
+  { key: 'trip', label: TYPE_LABELS.trip, icon: Truck },
+  { key: 'mission', label: TYPE_LABELS.mission, icon: Target },
+  { key: 'maintenance', label: TYPE_LABELS.maintenance, icon: Wrench },
+]
 
 const AGENDA_PAGE_SIZE = 3
 
@@ -653,25 +661,18 @@ const CalendarDashboard: FC<CalendarDashboardProps> = ({ user, onLogout, onViewC
               className={`${mobileFiltersOpen ? 'flex' : 'hidden'} flex-col gap-3 md:flex`}
             >
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Calendar event filters">
-                <button type="button" aria-pressed={filterType === 'all'} onClick={() => setFilterType('all')} className={`soc-calendar-filter ${filterType === 'all' ? 'border-info-border bg-info-bg text-info-text' : 'border-border bg-surface text-text-secondary'}`}>
-                  {filterType === 'all' && <Check className="h-3.5 w-3.5" aria-hidden="true" />} Show All
-                </button>
-                {Object.entries(TYPE_LABELS).map(([key, label]) => {
-                  const c = EVENT_COLORS[key]
+                {EVENT_TYPE_FILTERS.map(({ key, label, icon }) => {
                   const isActive = filterType === key
+                  const Icon = isActive ? Check : icon
                   return (
                     <button
                       key={key}
                       type="button"
-                      onClick={() => setFilterType(f => f === key ? 'all' : key)}
+                      onClick={() => setFilterType(current => current === key ? 'all' : key)}
                       aria-pressed={isActive}
-                      className={`soc-calendar-filter ${
-                        isActive
-                          ? `${c.bg} ${c.border} ${c.text}`
-                          : 'bg-surface border-border text-text-secondary'
-                      }`}
+                      className="soc-calendar-filter"
                     >
-                      {isActive ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <span aria-hidden="true" className={`h-2 w-2 rounded-full ${c.dot}`} />}
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
                       {label}
                     </button>
                   )

@@ -1,4 +1,59 @@
-import { resolveDeviceLocation, resolveLocationWithFallback } from '../location'
+import { requestRuntimeLocationPermission, resolveDeviceLocation, resolveLocationWithFallback } from '../location'
+
+describe('Android location access', () => {
+  function installNativeGeolocation(plugin: object) {
+    Object.defineProperty(window, 'Capacitor', {
+      configurable: true,
+      value: { isNativePlatform: () => true, Plugins: { Geolocation: plugin } },
+    })
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'Capacitor')
+  })
+
+  it('distinguishes a disabled device location switch from OS permission denial', async () => {
+    const requestPermissions = jest.fn()
+    installNativeGeolocation({
+      checkPermissions: jest.fn().mockRejectedValue({ code: 'OS-PLUG-GLOC-0007' }),
+      requestPermissions,
+    })
+    await expect(requestRuntimeLocationPermission('capacitor')).resolves.toBe('disabled')
+    await expect(resolveDeviceLocation('capacitor')).rejects.toThrow('Turn on device location')
+    expect(requestPermissions).not.toHaveBeenCalled()
+  })
+
+  it('requires precise permission and checks silently on background retries', async () => {
+    const requestPermissions = jest.fn()
+    installNativeGeolocation({
+      checkPermissions: jest.fn().mockResolvedValue({ location: 'prompt', coarseLocation: 'granted' }),
+      requestPermissions,
+    })
+    await expect(requestRuntimeLocationPermission('capacitor', false)).resolves.toBe('denied')
+    expect(requestPermissions).not.toHaveBeenCalled()
+  })
+
+  it('shares a pending permission request and uses native GPS once precise access is granted', async () => {
+    const granted = { location: 'granted', coarseLocation: 'granted' }
+    const requestPermissions = jest.fn().mockResolvedValue(granted)
+    const getCurrentPosition = jest.fn().mockImplementation(async () => ({
+      timestamp: Date.now(),
+      coords: { latitude: 7.4478, longitude: 125.8078, accuracy: 12 },
+    }))
+    installNativeGeolocation({
+      checkPermissions: jest.fn().mockResolvedValue({ location: 'prompt' }),
+      requestPermissions,
+      getCurrentPosition,
+    })
+    const [permission, fix] = await Promise.all([
+      requestRuntimeLocationPermission('capacitor'),
+      resolveDeviceLocation('capacitor'),
+    ])
+    expect(permission).toBe('granted')
+    expect(fix).toMatchObject({ source: 'capacitor', accuracyMeters: 12 })
+    expect(requestPermissions).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('resolveDeviceLocation', () => {
   afterEach(() => {

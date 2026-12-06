@@ -13,14 +13,15 @@ const shifts = [
   status,
 }))
 
-async function installFixtures(page: Page) {
-  await page.addInitScript(() => {
+async function installFixtures(page: Page, theme?: 'dark' | 'light') {
+  await page.addInitScript((fixtureTheme) => {
+    if (fixtureTheme) localStorage.setItem('sentinel-theme', fixtureTheme)
     localStorage.setItem('token', 'sentinel-browser-fixture')
     localStorage.setItem('user', JSON.stringify({
       id: 'qa-superadmin', username: 'qa', email: 'qa@example.test',
       role: 'superadmin', legalConsentAccepted: true,
     }))
-  })
+  }, theme)
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/guard-replacement/shifts') {
@@ -58,11 +59,15 @@ async function installFixtures(page: Page) {
   })
 }
 
-for (const width of [1440, 768, 390, 320]) {
-  test(`selected-date agenda filters and pages at ${width}px`, async ({ page }, info) => {
+const calendarLayouts = [1440, 768, 390, 320].flatMap(width =>
+  (['dark', 'light'] as const).map(theme => ({ width, theme })),
+)
+
+for (const { width, theme } of calendarLayouts) {
+  test(`selected-date agenda filters and pages at ${width}px in ${theme} mode`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 })
     await page.clock.setFixedTime(new Date('2026-11-18T04:00:00Z'))
-    await installFixtures(page)
+    await installFixtures(page, theme)
     await page.goto('/calendar')
     await expect(page.getByRole('region', { name: 'Calendar updates' })).toHaveCount(0)
     const scheduleOptions = page.getByText('Schedule options', { exact: true })
@@ -83,11 +88,28 @@ for (const width of [1440, 768, 390, 320]) {
     const eventTypes = page.getByRole('group', { name: 'Calendar event filters' })
     const showAll = eventTypes.getByRole('button', { name: 'Show All' })
     await expect(showAll).toHaveAttribute('aria-pressed', 'true')
+    const filterButtons = eventTypes.getByRole('button')
+    const filterWidths = await filterButtons.evaluateAll(buttons =>
+      buttons.map(button => button.getBoundingClientRect().width),
+    )
+    const selectedBorder = await showAll.evaluate(button => getComputedStyle(button).borderTopColor)
+    const selectedBackground = await showAll.evaluate(button => getComputedStyle(button).backgroundColor)
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`))
+    await expect(eventTypes.getByRole('button', { name: 'Guard Shift' })).not.toHaveCSS('border-top-color', selectedBorder)
     for (const label of ['Guard Shift', 'Armored Car Trip', 'Mission', 'Maintenance']) {
       const eventType = eventTypes.getByRole('button', { name: label, exact: true })
       await eventType.click()
       await expect(eventType).toHaveAttribute('aria-pressed', 'true')
       await expect(showAll).toHaveAttribute('aria-pressed', 'false')
+      await expect(eventType).toHaveCSS('border-top-color', selectedBorder)
+      await expect(eventType).toHaveCSS('background-color', selectedBackground)
+      await expect(eventType.locator('svg.lucide-check')).toBeVisible()
+      if (label === 'Mission' && (width === 1440 || width === 320)) {
+        await eventTypes.screenshot({ path: info.outputPath(`event-filters-${width}-${theme}.png`) })
+      }
+      expect(await filterButtons.evaluateAll(buttons =>
+        buttons.map(button => button.getBoundingClientRect().width),
+      )).toEqual(filterWidths)
       if (width < 768) {
         const filterToggle = page.getByRole('button', { name: `Filters: ${label}`, exact: true })
         await filterToggle.press('Enter')
@@ -97,6 +119,9 @@ for (const width of [1440, 768, 390, 320]) {
         await expect(eventType).toHaveAttribute('aria-pressed', 'true')
       }
     }
+    await eventTypes.getByRole('button', { name: 'Maintenance' }).press('Space')
+    await expect(showAll).toHaveAttribute('aria-pressed', 'true')
+    await eventTypes.getByRole('button', { name: 'Guard Shift' }).click()
     await showAll.click()
     await expect(showAll).toHaveAttribute('aria-pressed', 'true')
     if (width < 768) await page.getByRole('button', { name: 'Filters', exact: true }).click()

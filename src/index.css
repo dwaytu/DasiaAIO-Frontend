@@ -1548,12 +1548,30 @@
     gap: .5rem;
     min-height: 2.75rem;
     padding: .375rem .75rem;
-    border: 1px solid;
+    border: 1px solid var(--color-border-elevated);
     border-radius: var(--radius-pill);
+    background-color: var(--color-surface);
+    color: var(--color-text-secondary);
     font-size: .8125rem;
     font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
   }
-  .soc-calendar-filter:hover { text-decoration: underline; }
+  @media (hover: hover) {
+    .soc-calendar-filter:hover {
+      background-color: var(--color-surface-elevated);
+      color: var(--color-text-primary);
+    }
+  }
+  .soc-calendar-filter[aria-pressed='true'] {
+    border-color: var(--color-info-border);
+    background-color: var(--color-info-bg);
+    color: var(--color-info-text);
+  }
+  .soc-calendar-filter:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
   .soc-mission-history {
     container: mission-history / inline-size;
   }

@@ -5,13 +5,13 @@ import {
   getLocationPermissionState,
   hasAcceptedLocationConsent,
   requestRuntimeLocationPermission,
-  requestNativeBackgroundLocationPermission,
   requestNativeTrackingNotificationPermission,
   startNativeBackgroundLocationTracking,
   stopNativeBackgroundLocationTracking,
   getNativeBackgroundLocationStatus,
   addNativeBackgroundLocationListener,
   type BackgroundLocationStatus,
+  type LocationPermissionState,
   type ResolvedLocation,
   resolveDeviceLocation,
   startResolvedLocationWatch,
@@ -33,7 +33,7 @@ import { useAuth } from '../hooks/useAuth'
 // Context value interface
 // ---------------------------------------------------------------------------
 
-export type LocationPermissionState = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported'
+export type { LocationPermissionState } from '../utils/location'
 export type LocationHeartbeatStatus = 'active' | 'no-consent' | 'no-permission' | 'no-toa' | 'paused'
 
 export interface LocationContextValue {
@@ -57,6 +57,12 @@ export interface LocationContextValue {
 }
 
 export const LocationContext = createContext<LocationContextValue | null>(null)
+
+function androidPermissionNotice(state: LocationPermissionState): string {
+  if (state === 'disabled') return 'Turn on device location, then retry in SENTINEL.'
+  if (state === 'prompt' || state === 'denied') return 'Allow Precise Location in Android app settings, then retry in SENTINEL.'
+  return 'SENTINEL could not check Android location access. Reopen the app and retry.'
+}
 
 function isOfflineRequestError(error: unknown): boolean {
   const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase()
@@ -176,7 +182,7 @@ export function LocationProvider({ children }: LocationProviderProps) {
     if (detectRuntimePlatform() === 'capacitor') return
 
     void getLocationPermissionState().then((state) => {
-      setGeoPermissionState(state as LocationPermissionState)
+      setGeoPermissionState(state)
       if (state === 'denied') {
         setGeoNotice(
           'Precise location is denied. Live tracking requires device GPS permission to be granted.',
@@ -241,6 +247,7 @@ export function LocationProvider({ children }: LocationProviderProps) {
 
     let disposed = false
     let starting = false
+    let promptedForLocation = false
     let startedToken: string | null = null
     let lastAuthRecoveryToken: string | null = null
     let forceAuthRefresh = false
@@ -283,6 +290,8 @@ export function LocationProvider({ children }: LocationProviderProps) {
         setLocationConsentStatus(false)
       } else if (status.code === 'permission_required') {
         setGeoPermissionState('denied')
+      } else if (status.code === 'location_disabled') {
+        setGeoPermissionState('disabled')
       } else if (status.code === 'authentication_required' && !document.hidden) {
         const token = getAuthToken()
         if (token && lastAuthRecoveryToken !== token) {
@@ -294,7 +303,7 @@ export function LocationProvider({ children }: LocationProviderProps) {
     }
 
     const startService = async (force = false) => {
-      if (disposed || starting) return
+      if (disposed || starting || document.hidden) return
       if (!navigator.onLine) {
         setHeartbeatPaused(true)
         setGeoNotice('No connection to send location. Tracking will retry when you reconnect.')
@@ -302,12 +311,15 @@ export function LocationProvider({ children }: LocationProviderProps) {
       }
       starting = true
       try {
-        const nativePermission = await requestRuntimeLocationPermission('capacitor')
+        const nativePermission = await requestRuntimeLocationPermission('capacitor', !promptedForLocation)
         if (disposed) return
+        if (nativePermission === 'granted' || nativePermission === 'denied' || nativePermission === 'prompt') {
+          promptedForLocation = true
+        }
         if (nativePermission !== 'granted') {
           setGeoPermissionState(nativePermission)
           setHeartbeatPaused(true)
-          setGeoNotice('Allow Precise Location in Android app settings to start tracking.')
+          setGeoNotice(androidPermissionNotice(nativePermission))
           return
         }
 
@@ -327,6 +339,7 @@ export function LocationProvider({ children }: LocationProviderProps) {
         if (disposed) return
         if (existing) applyServiceStatus(existing)
         if (!force && existing?.running && token === startedToken) return
+        if (document.hidden) return
 
         const started = await startNativeBackgroundLocationTracking({
           apiBaseUrl: API_BASE_URL,
@@ -615,11 +628,17 @@ export function LocationProvider({ children }: LocationProviderProps) {
     setGeoPermissionState(permissionState)
 
     if (permissionState === 'granted') {
-      if (platform === 'capacitor') {
-        await requestNativeTrackingNotificationPermission()
-        await requestNativeBackgroundLocationPermission()
-      }
       setGeoNotice('Location access granted.')
+      if (platform === 'capacitor') {
+        // Start while the application is visible, before optional OS permission UI.
+        await sendHeartbeatRef.current?.(true)
+        if (!document.hidden) await requestNativeTrackingNotificationPermission()
+      }
+      return
+    }
+
+    if (platform === 'capacitor') {
+      setGeoNotice(androidPermissionNotice(permissionState))
       return
     }
 

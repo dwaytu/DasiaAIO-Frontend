@@ -5,6 +5,8 @@ import { detectRuntimePlatform } from '../../config'
 import { AUTH_ACCESS_TOKEN_CHANGED_EVENT, getAuthToken, refreshAuthSessionIfNeeded } from '../../utils/api'
 import {
   getNativeBackgroundLocationStatus,
+  requestNativeTrackingNotificationPermission,
+  requestRuntimeLocationPermission,
   startNativeBackgroundLocationTracking,
   type BackgroundLocationStatus,
 } from '../../utils/location'
@@ -31,6 +33,7 @@ jest.mock('../../utils/location', () => ({
   setLocationConsentStatus: jest.fn(),
   getLocationPermissionState: jest.fn(async () => 'granted'),
   requestRuntimeLocationPermission: jest.fn(async () => 'granted'),
+  requestNativeTrackingNotificationPermission: jest.fn(async () => 'granted'),
   resolveDeviceLocation: jest.fn(async () => ({
     latitude: 7.44, longitude: 125.80, accuracyMeters: 12, heading: null, speedKph: null, source: 'gps',
   })),
@@ -94,5 +97,25 @@ describe('guard location recovery', () => {
     await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ token: 'session-2' })))
     act(() => mockStatusListeners.get('heartbeat')?.({ userId: 'guard-1', state: 'active', lastHeartbeatAt: '2026-11-28T03:43:00Z' }))
     expect(result.current?.locationHeartbeatStatus).toBe('active')
+  })
+
+  it('recovers after Android location is enabled and starts tracking before optional permission UI', async () => {
+    jest.mocked(detectRuntimePlatform).mockReturnValue('capacitor')
+    jest.mocked(getNativeBackgroundLocationStatus).mockResolvedValue(null)
+    jest.mocked(requestRuntimeLocationPermission).mockResolvedValueOnce('disabled')
+      .mockResolvedValue('granted')
+    const start = jest.mocked(startNativeBackgroundLocationTracking)
+    start.mockResolvedValue({ state: 'waiting', running: true })
+    const { result } = renderHook(() => useContext(LocationContext), { wrapper: LocationProvider })
+    await waitFor(() => expect(result.current?.geoPermissionState).toBe('disabled'))
+    expect(result.current?.geoNotice).toContain('Turn on device location')
+    expect(start).not.toHaveBeenCalled()
+
+    await act(async () => { await result.current?.requestGeoPermission() })
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start.mock.invocationCallOrder[0]).toBeLessThan(
+      jest.mocked(requestNativeTrackingNotificationPermission).mock.invocationCallOrder[0],
+    )
+    expect(result.current?.geoPermissionState).toBe('granted')
   })
 })

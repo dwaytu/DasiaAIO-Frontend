@@ -1,13 +1,11 @@
 import { FC } from 'react'
 import type { PredictiveAlert } from '../../hooks/usePredictiveAlerts'
+import StatusBadge from './ui/StatusBadge'
 
 interface PredictiveAlertsPanelProps {
   alerts: PredictiveAlert[]
   loading?: boolean
   error?: string
-  lastUpdated?: string
-  title?: string
-  subtitle?: string
 }
 
 const severityStyles: Record<string, string> = {
@@ -16,11 +14,11 @@ const severityStyles: Record<string, string> = {
   info: 'border-info-border bg-info-bg',
 }
 
-const severityIcon: Record<string, string> = {
-  critical: '⛔',
-  warning: '⚠',
-  info: 'ℹ',
-}
+const severityBadge = {
+  critical: { label: 'Critical', tone: 'danger' },
+  warning: { label: 'Warning', tone: 'warning' },
+  info: { label: 'Info', tone: 'analytics' },
+} as const
 
 const isContextObject = (value: PredictiveAlert['context']): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
@@ -74,45 +72,36 @@ const PredictiveAlertsPanel: FC<PredictiveAlertsPanelProps> = ({
   alerts,
   loading = false,
   error = '',
-  lastUpdated,
-  title = 'Operational Alerts',
-  subtitle = 'Rule-based operational risks',
 }) => {
-  const timestamp = lastUpdated ? `Updated ${lastUpdated}` : undefined
-
   return (
     <section
-      className="command-panel rounded border border-(--color-border) bg-(--color-surface)"
+      className="command-panel soc-panel-pad"
       aria-label="Operational risk alerts"
     >
-      <div className="flex items-center justify-between border-b border-(--color-border) px-4 py-3">
-        <div>
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-text-primary">{title}</p>
-          <p className="font-mono text-[11px] text-text-secondary">{subtitle}</p>
-        </div>
-        {timestamp && <span className="font-mono text-[11px] text-text-secondary">{timestamp}</span>}
+      <div className="mb-3 border-b border-border-subtle pb-3">
+        <h3 className="soc-section-title">Operational Risk Alerts</h3>
       </div>
 
-      <div className="max-h-80 space-y-3 overflow-y-auto px-4 py-4 pr-3" role="region" aria-live="polite">
-        {loading && <p className="text-center font-mono text-xs text-text-secondary">Scanning signals...</p>}
+      <div className="max-h-80 space-y-3 overflow-y-auto pr-1" aria-live="polite">
+        {loading && <p className="text-center text-sm text-text-secondary">Loading risk alerts…</p>}
 
         {!loading && error && (
-          <p role="alert" className="text-center font-mono text-xs text-danger-text">
+          <p role="alert" className="text-center text-sm text-danger-text">
             {error}
           </p>
         )}
 
         {!loading && !error && alerts.length === 0 && (
-          <p className="text-center font-mono text-xs text-text-secondary">No operational risks detected.</p>
+          <p className="text-center text-sm text-text-secondary">No risk alerts.</p>
         )}
 
         {!loading && !error && alerts.length > 0 && (
           <ul className="space-y-3" role="list">
             {alerts.map((alert) => {
               const severityClass = severityStyles[alert.severity] ?? severityStyles.info
-              const icon = severityIcon[alert.severity] ?? severityIcon.info
+              const badge = severityBadge[alert.severity] ?? severityBadge.info
               const categoryLabel = alert.category || 'Risk'
-              const message = alert.message || 'No alert narrative was provided.'
+              const message = alert.message || 'No details provided.'
               const count = getNumericContext(alert.context, 'count')
               const guardNames = getStringListContext(alert.context, 'guards')
               const detectedLabel = alert.detectedAt
@@ -122,37 +111,22 @@ const PredictiveAlertsPanel: FC<PredictiveAlertsPanelProps> = ({
               return (
                 <li
                   key={alert.id}
-                  className={`rounded border px-3 py-2 ${severityClass}`}
+                  className={`space-y-1 wrap-anywhere rounded border px-3 py-2 ${severityClass}`}
                 >
-                  <div className="flex items-start gap-3">
-                    <span aria-hidden="true" className="text-lg" title={alert.severity}>
-                      {icon}
-                    </span>
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded border border-border-subtle bg-surface px-2 py-0.5 text-[11px] uppercase tracking-wide text-text-secondary">
-                          {categoryLabel}
-                        </span>
-                        {count !== null && (
-                          <span className="font-mono text-[11px] text-text-secondary">Count: {count}</span>
-                        )}
-                        {detectedLabel && (
-                          <span className="font-mono text-[11px] text-text-tertiary">Detected {detectedLabel}</span>
-                        )}
-                      </div>
-                      <p className="font-mono text-sm text-text-primary">{message}</p>
-                      {guardNames.length > 0 && (
-                        <p className="font-mono text-[11px] text-text-secondary">
-                          Focus: {guardNames.slice(0, 3).join(', ')}
-                          {guardNames.length > 3 ? '…' : ''}
-                        </p>
-                      )}
-                      <p className="font-mono text-[11px] font-semibold text-text-primary">Risk level: {alert.severity.toUpperCase()}</p>
-                      <p className="font-mono text-[11px] text-text-secondary">
-                        Suggested action: {getSuggestedAction(alert)}
-                      </p>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge label={badge.label} tone={badge.tone} />
+                    <span className="text-xs font-semibold text-text-primary">{categoryLabel}</span>
+                    {count !== null && <span className="text-xs tabular-nums text-text-secondary">Count: {count}</span>}
+                    {detectedLabel && <span className="text-xs tabular-nums text-text-secondary">Detected {detectedLabel}</span>}
                   </div>
+                  <p className="text-sm text-text-primary">{message}</p>
+                  {guardNames.length > 0 && (
+                    <p className="text-xs text-text-secondary">
+                      Guards: {guardNames.slice(0, 3).join(', ')}
+                      {guardNames.length > 3 ? '…' : ''}
+                    </p>
+                  )}
+                  <p className="text-sm text-text-secondary">Next step: {getSuggestedAction(alert)}</p>
                 </li>
               )
             })}

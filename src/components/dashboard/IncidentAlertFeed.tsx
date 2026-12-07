@@ -45,7 +45,7 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false
       <div className="max-h-[26rem] min-h-0 space-y-2 overflow-y-auto pr-1">
         {alerts.length === 0 ? (
           error ? null : loading ? <LoadingSkeleton variant="table" /> : (
-            <EmptyState icon={Siren} title="No active incidents" subtitle="Incidents will appear here when reported." />
+            <EmptyState icon={Siren} title="No active incidents" />
           )
         ) : (
           alerts.map((alert) => {

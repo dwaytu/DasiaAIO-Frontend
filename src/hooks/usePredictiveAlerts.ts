@@ -17,7 +17,7 @@ interface UsePredictiveAlertsState {
   alerts: PredictiveAlert[]
   loading: boolean
   error: string
-  lastUpdated: string
+  receivedAt: number | null
   refresh: (signal?: AbortSignal) => Promise<void>
 }
 
@@ -25,7 +25,7 @@ export function usePredictiveAlerts(): UsePredictiveAlertsState {
   const [alerts, setAlerts] = useState<PredictiveAlert[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [lastUpdated, setLastUpdated] = useState('')
+  const [receivedAt, setReceivedAt] = useState<number | null>(null)
   const hasLoadedOnceRef = useRef(false)
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -38,9 +38,13 @@ export function usePredictiveAlerts(): UsePredictiveAlertsState {
         { headers: getAuthHeaders(), signal },
         'Failed to load operational alerts',
       )
-      setAlerts(Array.isArray(data) ? data : [])
+      if (signal?.aborted) return
+      if (!Array.isArray(data) || data.some(alert => !alert || !['critical', 'warning', 'info'].includes(alert.severity))) {
+        throw new Error('The operational risk feed returned an incomplete response.')
+      }
+      setAlerts(data)
       setError('')
-      setLastUpdated(new Date().toLocaleTimeString())
+      setReceivedAt(Date.now())
     } catch (err) {
       if (signal?.aborted) return
       setError(err instanceof Error ? err.message : 'Failed to load operational alerts')
@@ -52,5 +56,5 @@ export function usePredictiveAlerts(): UsePredictiveAlertsState {
     }
   }, [])
 
-  return { alerts, loading, error, lastUpdated, refresh }
+  return { alerts, loading, error, receivedAt, refresh }
 }

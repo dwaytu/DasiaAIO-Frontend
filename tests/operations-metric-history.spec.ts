@@ -27,6 +27,14 @@ test('vehicle maintenance explains priorities and opens the real maintenance wor
   await page.goto('/dashboard')
   await page.getByRole('button', { name: 'Expand Asset Monitoring' }).click()
   const panel = page.getByRole('region', { name: 'Vehicle maintenance priorities' })
+  const firearms = page.getByRole('region', { name: 'Firearms status' })
+  const firearmsHeading = firearms.getByRole('heading', { name: 'Firearms Status' })
+  const vehicleHeading = panel.getByRole('heading', { name: 'Vehicle maintenance priorities' })
+  const fontFamily = await firearmsHeading.evaluate(element => getComputedStyle(element).fontFamily)
+  await expect(firearmsHeading).toHaveCSS('font-family', /Rajdhani/)
+  await expect(vehicleHeading).toHaveCSS('font-family', fontFamily)
+  await expect(firearms.getByText('No firearms recorded.')).toBeVisible()
+  await expect(firearms.getByText(/^Updated /)).toHaveCount(0)
   await expect(panel.getByRole('alert')).toHaveText('Vehicle maintenance priorities are unavailable.')
   available = true
   await panel.getByRole('button', { name: 'Retry priorities' }).click()
@@ -87,7 +95,7 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   const tooltip = page.getByRole('tooltip')
   const readingFor = (trigger: typeof system) => trigger.locator('..').getByRole('tooltip')
 
-  for (const [trigger, label] of [[system, '3 / 3 services online'], [threat, '0 active alerts'], [incidents, '52 active incidents']] as const) {
+  for (const [trigger, label] of [[system, '3 / 3 services online'], [threat, 'Threat Low'], [incidents, '52 active incidents']] as const) {
     await trigger.hover()
     await expect(readingFor(trigger)).toContainText(label)
     await expect(trigger.locator('polyline')).toHaveCount(0)
@@ -114,9 +122,9 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   await system.focus()
   await page.keyboard.press('Tab')
   await expect(threat).toBeFocused()
-  await expect(readingFor(threat)).toContainText('1 active alert')
+  await expect(readingFor(threat)).toContainText('Threat Medium')
   await threat.press('ArrowLeft')
-  await expect(readingFor(threat)).toContainText('0 active alerts')
+  await expect(readingFor(threat)).toContainText('Threat Low')
   await threat.press('Escape')
   await expect(tooltip).toHaveCount(0)
 
@@ -130,6 +138,76 @@ test('plots only observed checks and reveals the selected reading', async ({ pag
   await expect(readingFor(incidents)).toContainText('1 active incident')
   await expect(readingFor(incidents)).toBeInViewport()
   await page.screenshot({ path: testInfo.outputPath('mobile.png') })
+})
+
+test('Threat card and chart share severity readings, including operational risks', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-19T12:00:00Z'))
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'fixture-token')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'viewer', role: 'supervisor', username: 'Fixture Supervisor', legalConsentAccepted: true,
+    }))
+  })
+  let hasCriticalRisk = false
+  let hasUrgentIncident = false
+  let riskFeedUnavailable = false
+  await page.route('**/api/**', route => {
+    switch (new URL(route.request().url()).pathname) {
+      case '/api/alerts/operational-risk':
+        if (riskFeedUnavailable) return route.fulfill({ json: {} })
+        return route.fulfill({ json: hasCriticalRisk ? [{
+          id: 'risk', category: 'Coverage', severity: 'critical', message: 'Coverage needs review.',
+        }] : [] })
+      case '/api/incidents/active':
+        return route.fulfill({ json: hasUrgentIncident ? [{
+          id: 'incident', title: 'Urgent incident fixture', priority: 'critical', status: 'open',
+        }] : [] })
+      default:
+        return route.fulfill({ json: [] })
+    }
+  })
+
+  await page.goto('/dashboard')
+  await page.getByText('Source status and readings', { exact: true }).click()
+  const trigger = page.getByRole('button', { name: 'Threat readings' })
+  const card = page.getByRole('article').filter({ has: trigger })
+  const tooltip = card.getByRole('tooltip')
+  const readCurrent = async (level: 'Low' | 'High') => {
+    await expect(card.getByText(level, { exact: true })).toBeVisible()
+    await trigger.click()
+    await expect(tooltip).toContainText(`Threat ${level}`)
+  }
+  const refresh = async (second: number) => {
+    await page.clock.setFixedTime(new Date(Date.UTC(2026, 10, 19, 12, 0, second)))
+    const button = page.getByRole('button', { name: 'Check for updates', exact: true })
+    await button.click()
+    await expect(button).toBeEnabled()
+  }
+
+  await readCurrent('Low')
+  hasCriticalRisk = true
+  await refresh(1)
+  await readCurrent('High')
+  await expect(card.getByText('Critical operational risk alert', { exact: true })).toBeVisible()
+  await expect(trigger.locator('polyline')).toHaveAttribute('points', '0.0,24.0 100.0,4.0')
+
+  hasUrgentIncident = true
+  riskFeedUnavailable = true
+  await refresh(2)
+  await readCurrent('High')
+  await expect(card.getByText('Urgent incident', { exact: true })).toBeVisible()
+  const lastGoodLine = await trigger.locator('polyline').getAttribute('points')
+
+  hasUrgentIncident = false
+  await refresh(3)
+  await expect(card.getByText('Unavailable', { exact: true })).toBeVisible()
+  await expect(trigger.locator('polyline')).toHaveAttribute('points', lastGoodLine!)
+
+  hasCriticalRisk = false
+  riskFeedUnavailable = false
+  await refresh(4)
+  await readCurrent('Low')
+  await expect(trigger.locator('polyline')).toHaveAttribute('points', '0.0,24.0 33.3,4.0 66.7,4.0 100.0,24.0')
 })
 
 test('command triage distinguishes urgent incidents, service health, and missing data', async ({ page }, testInfo) => {
@@ -168,8 +246,8 @@ test('command triage distinguishes urgent incidents, service health, and missing
   const resolve = urgent.getByRole('button', { name: 'Resolve Fixture urgent incident' })
   await expect(acknowledge).toHaveClass(/soc-btn-primary/)
   await expect(resolve).toHaveClass(/soc-btn-secondary/)
-  await expect(page.getByText('Threat High', { exact: true })).toBeVisible()
   const health = page.getByRole('status', { name: 'Global system status' })
+  await expect(health.getByText('Threat High', { exact: true })).toBeVisible()
   await expect(health).toContainText(/Service health:.*operational/i)
   await page.screenshot({ path: testInfo.outputPath('command-triage-mobile.png') })
 
@@ -179,6 +257,6 @@ test('command triage distinguishes urgent incidents, service health, and missing
   unavailable = true
   await page.reload()
   await expect(health).toContainText(/Incidents\s*Unavailable/i)
-  await expect(page.getByText('Threat Unavailable', { exact: true })).toBeVisible()
+  await expect(health.getByText('Threat Unavailable', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('command-unavailable-mobile.png') })
 })

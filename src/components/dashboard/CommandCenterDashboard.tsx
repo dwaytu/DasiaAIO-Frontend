@@ -64,6 +64,8 @@ function focusQueueSection(id: string) {
   section?.scrollIntoView({ block: 'start' })
 }
 
+const threatLevels = ['Low', 'Medium', 'High'] as const
+
 const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate }) => {
   const { user } = useAuth()
   const summaryState = useOpsSummary()
@@ -77,6 +79,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
   const activeUpdate = useRef<Promise<void> | null>(null)
   const lifecycle = useRef<AbortController | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  const [threatCheckedAt, setThreatCheckedAt] = useState<number | null>(null)
   const [commandTime, setCommandTime] = useState(() => new Date())
   const [postChecksAvailable, setPostChecksAvailable] = useState(false)
   const [reliefAvailable, setReliefAvailable] = useState(false)
@@ -93,7 +96,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
 
   const summary = summaryState.summary
   const alerts = useMemo(() => getOpsAlerts(summary), [summary])
-  const operationalAlertCount = alerts.filter((alert) => alert.severity !== 'info').length
   const isBootstrapping =
     summaryState.loading &&
     assetsState.loading &&
@@ -104,6 +106,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
     ...summaryState.degradedSources,
     ...(shiftsState.error && !summaryState.degradedSources.includes('shift coverage') ? ['today’s shifts'] : []),
     ...(incidentsState.error ? ['incidents'] : []),
+    ...(predictiveAlertsState.error ? ['operational risk alerts'] : []),
     ...(assetsState.error ? ['asset inventory'] : []),
   ]
 
@@ -119,6 +122,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
       guardAbsencePredictionState.refresh(signal),
       vehicleMaintenancePredictionState.refresh(signal),
     ]).then(() => {
+      if (!signal.aborted) setThreatCheckedAt(Date.now())
       if (activeUpdate.current === update) activeUpdate.current = null
     })
     activeUpdate.current = update
@@ -163,7 +167,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
   const onlineServices = serviceStatuses.filter((status) => status === 'online').length
   const totalServices = serviceStatuses.length
   const serviceHistory = useMetricHistory(serviceState.services.checkedAt, onlineServices)
-  const alertHistory = useMetricHistory(summaryState.alertsCheckedAt, operationalAlertCount)
   const incidentHistory = useMetricHistory(incidentsState.error ? null : incidentsState.receivedAt, incidentsState.activeCount)
   const healthKnown = serviceState.services.checkedAt !== null
   const systemHealthState = !healthKnown ? 'unknown' : onlineServices < totalServices ? 'warning' : 'operational'
@@ -200,7 +203,9 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
   }, [])
 
   const handleIncidentStatusUpdate = useCallback(async (incidentId: string, status: 'investigating' | 'resolved') => {
+    const signal = lifecycle.current?.signal
     await incidentsState.updateStatus(incidentId, status)
+    if (signal && !signal.aborted) setThreatCheckedAt(Date.now())
   }, [incidentsState.updateStatus])
 
   const liveOperationsItems = useMemo<LiveFeedItem[]>(() => {
@@ -303,9 +308,20 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
   const canManageCoverage = can(user?.role, 'manage_schedules')
   const triageDegraded = !summaryReady || summaryState.degraded || incidentsUnavailable || Boolean(shiftsState.error) ||
     (canManageCoverage && (!postChecksAvailable || !reliefAvailable))
-  const threatLevel = urgentAlerts.length > 0 || operationalAlertCount >= 3 || summary.guardsAbsentToday > 0
-    ? 'High'
-    : triageDegraded ? 'Unavailable' : operationalAlertCount > 0 ? 'Medium' : 'Low'
+  const risksUnavailable = predictiveAlertsState.receivedAt === null || Boolean(predictiveAlertsState.error)
+  const threatSourcesUnavailable = summaryState.alertsCheckedAt === null || incidentsUnavailable || risksUnavailable
+  const urgentIncident = !incidentsUnavailable && urgentAlerts.some(alert => Boolean(alert.incidentId))
+  const highPriorityIncident = !incidentsUnavailable && displayIncidents.some(incident =>
+    incident.priority === 'high' && (incident.status === 'open' || incident.status === 'investigating'))
+  const criticalRisk = !risksUnavailable && predictiveAlertsState.alerts.some(alert => alert.severity === 'critical')
+  const riskWarning = !risksUnavailable && predictiveAlertsState.alerts.some(alert => alert.severity === 'warning')
+  const guardsAbsent = guardCountKnown && summary.guardsAbsentToday > 0
+  const highReason = urgentIncident ? 'Urgent incident' : criticalRisk ? 'Critical operational risk alert' : guardsAbsent ? 'Guard absence reported' : ''
+  const mediumReason = highPriorityIncident ? 'High-priority incident' : riskWarning ? 'Operational risk warning' : summary.overdueFirearmReturns > 0 ? 'Overdue firearm return' : ''
+  const threatSeverity = highReason ? 2 : threatSourcesUnavailable ? null : mediumReason ? 1 : 0
+  const threatLevel = threatSeverity === null ? 'Unavailable' : threatLevels[threatSeverity]
+  const threatHint = highReason || (threatSourcesUnavailable ? 'Some threat sources are unavailable' : mediumReason || 'No active threat signals')
+  const threatHistory = useMetricHistory(threatCheckedAt, threatSeverity)
   const canReviewApprovals = can(user?.role, 'approve_guards')
   const canViewAudit = can(user?.role, 'view_audit_logs')
 
@@ -523,11 +539,12 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
             label="Threat"
             value={threatLevel}
             tone={threatLevel === 'High' ? 'maintenance' : threatLevel === 'Low' ? 'guard' : 'vehicle'}
-            hint={triageDegraded ? 'Some sources are unavailable' : `${formatCompactNumber(operationalAlertCount)} operational alerts`}
+            hint={threatHint}
             history={{
-              readings: alertHistory,
-              formatValue: (value) => `${value} active ${value === 1 ? 'alert' : 'alerts'}`,
-              explanation: 'Each point counts active operational alerts. An urgent alert, a guard absence, or at least three alerts raises the threat level to High.',
+              readings: threatHistory,
+              scale: [0, 2],
+              formatValue: (value) => `Threat ${threatLevels[value]}`,
+              explanation: 'Each point shows the recorded threat level from incidents, guard absences, overdue firearm returns, and operational risk alerts.',
             }}
           />
           <MetricStatCard
@@ -584,7 +601,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
 
       <SectionPanel
         title="Detailed Monitoring"
-        subtitle="Incident history, severity breakdown, and risk alerts."
         icon={<Siren className="h-4 w-4" aria-hidden="true" />}
         collapsible
         defaultCollapsed
@@ -607,15 +623,12 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
             incidents={displayIncidents}
             loading={incidentsState.loading}
             error={incidentsState.error}
-            lastUpdated={incidentsState.lastUpdated}
           />
           <div>
             <PredictiveAlertsPanel
               alerts={predictiveAlertsState.alerts}
               loading={predictiveAlertsState.loading}
               error={predictiveAlertsState.error}
-              lastUpdated={predictiveAlertsState.lastUpdated}
-              title="Operational Risk Alerts"
             />
           </div>
         </div>
@@ -623,7 +636,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
 
       <SectionPanel
         title="Asset Monitoring"
-        subtitle="Maintenance outlook and firearm readiness across active operations"
         icon={<ShieldAlert className="h-4 w-4" aria-hidden="true" />}
         collapsible
         defaultCollapsed
@@ -641,7 +653,6 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
             firearms={assetsState.firearms}
             loading={assetsState.loading}
             error={assetsState.error}
-            lastUpdated={assetsState.lastUpdated}
           />
         </div>
       </SectionPanel>

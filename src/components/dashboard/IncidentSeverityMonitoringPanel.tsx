@@ -6,7 +6,6 @@ interface IncidentSeverityMonitoringPanelProps {
   incidents: Incident[]
   loading?: boolean
   error?: string
-  lastUpdated?: string
 }
 
 const severityBadgeClass: Record<Incident['priority'], string> = {
@@ -26,7 +25,6 @@ const IncidentSeverityMonitoringPanel: FC<IncidentSeverityMonitoringPanelProps> 
   incidents,
   loading = false,
   error = '',
-  lastUpdated,
 }) => {
   const activeIncidents = incidents.filter((item) => item.status !== 'resolved')
   const severitySummary = {
@@ -38,47 +36,39 @@ const IncidentSeverityMonitoringPanel: FC<IncidentSeverityMonitoringPanelProps> 
 
   return (
     <section
-      className="command-panel rounded border border-(--color-border) bg-(--color-surface)"
+      className="command-panel soc-panel-pad"
       aria-label="Incident severity monitoring"
     >
-      <div className="flex items-center justify-between border-b border-(--color-border) px-4 py-3">
-        <div>
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-(--color-text)">Incident Severity Monitoring</p>
-          <p className="font-mono text-[11px] text-(--color-muted-text)">Live severity distribution and escalation posture</p>
-        </div>
-        {lastUpdated && <span className="font-mono text-[11px] text-(--color-muted-text)">Updated {lastUpdated}</span>}
+      <div className="mb-3 border-b border-border-subtle pb-3">
+        <h3 className="soc-section-title">Incident Severity Monitoring</h3>
       </div>
 
-      <div className="space-y-3 px-4 py-3" role="region" aria-live="polite">
-        <div className="grid grid-cols-4 gap-2">
+      <div className="space-y-3" aria-live="polite">
+        <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4">
           <div className="soc-status-danger flex-col items-center w-full justify-center rounded-md px-2 py-1.5 text-center">
-            <p className="font-mono text-[11px] uppercase tracking-wide">Critical</p>
-            <p className="font-mono text-base font-bold">{severitySummary.critical}</p>
+            <p className="text-xs font-semibold">Critical</p>
+            <p className="text-base font-bold tabular-nums">{severitySummary.critical}</p>
           </div>
           <div className="soc-status-danger flex-col items-center w-full justify-center rounded-md px-2 py-1.5 text-center">
-            <p className="font-mono text-[11px] uppercase tracking-wide">High</p>
-            <p className="font-mono text-base font-bold">{severitySummary.high}</p>
+            <p className="text-xs font-semibold">High</p>
+            <p className="text-base font-bold tabular-nums">{severitySummary.high}</p>
           </div>
           <div className="soc-status-warning flex-col items-center w-full justify-center rounded-md px-2 py-1.5 text-center">
-            <p className="font-mono text-[11px] uppercase tracking-wide">Medium</p>
-            <p className="font-mono text-base font-bold">{severitySummary.medium}</p>
+            <p className="text-xs font-semibold">Medium</p>
+            <p className="text-base font-bold tabular-nums">{severitySummary.medium}</p>
           </div>
           <div className="soc-status-success flex-col items-center w-full justify-center rounded-md px-2 py-1.5 text-center">
-            <p className="font-mono text-[11px] uppercase tracking-wide">Low</p>
-            <p className="font-mono text-base font-bold">{severitySummary.low}</p>
+            <p className="text-xs font-semibold">Low</p>
+            <p className="text-base font-bold tabular-nums">{severitySummary.low}</p>
           </div>
         </div>
 
-        {loading && <p className="text-center font-mono text-xs text-(--color-muted-text)">Syncing incident severity feed...</p>}
+        {loading && <p className="text-center text-sm text-text-secondary">Loading incidents…</p>}
 
         {!loading && error && (
-          <p role="alert" className="text-center font-mono text-xs text-danger-text">
+          <p role="alert" className="text-center text-sm text-danger-text">
             {error}
           </p>
-        )}
-
-        {!loading && !error && activeIncidents.length === 0 && (
-          <p className="text-center font-mono text-xs text-(--color-muted-text)">No active incidents in the severity queue.</p>
         )}
 
         {!loading && !error && activeIncidents.length > 0 && (
@@ -88,23 +78,23 @@ const IncidentSeverityMonitoringPanel: FC<IncidentSeverityMonitoringPanelProps> 
               return (
                 <li
                   key={incident.id}
-                  className="rounded-md border border-(--color-border)/60 bg-(--color-bg)/30 px-3 py-2"
+                  className="rounded-md border border-border bg-surface px-3 py-2"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-xs font-semibold text-(--color-text)">{incident.title}</p>
-                      <p className="truncate font-mono text-[11px] text-(--color-muted-text)">{resolveIncidentSiteName(incident)}</p>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 wrap-anywhere">
+                      <p className="text-sm font-semibold text-text-primary">{incident.title}</p>
+                      <p className="text-sm text-text-secondary">{resolveIncidentSiteName(incident)}</p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className={`inline-flex rounded border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase ${severityBadgeClass[incident.priority]}`}>
+                      <span className={`inline-flex rounded border px-2 py-0.5 text-xs font-semibold capitalize ${severityBadgeClass[incident.priority]}`}>
                         {incident.priority}
                       </span>
-                      <span className={`inline-flex rounded border px-2 py-0.5 font-mono text-[11px] uppercase ${statusPillClass[incident.status]}`}>
+                      <span className={`inline-flex rounded border px-2 py-0.5 text-xs font-semibold capitalize ${statusPillClass[incident.status]}`}>
                         {incident.status}
                       </span>
                     </div>
                   </div>
-                  <p className="mt-1 font-mono text-[11px] text-(--color-muted-text)">Reported {timeLabel}</p>
+                  <p className="mt-1 text-xs tabular-nums text-text-secondary">Reported {timeLabel}</p>
                 </li>
               )
             })}

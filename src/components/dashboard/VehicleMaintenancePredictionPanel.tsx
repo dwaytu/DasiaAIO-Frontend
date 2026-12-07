@@ -48,16 +48,13 @@ export default function VehicleMaintenancePredictionPanel({
   }
 
   return (
-    <section className="command-panel min-w-0 rounded-lg border border-border bg-surface" aria-labelledby={headingId}>
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border-subtle px-4 py-3">
-        <div>
-          <h3 id={headingId} className="text-sm font-semibold text-text-primary">Vehicle maintenance priorities</h3>
-          <p className="mt-1 text-xs text-text-secondary">Recommended follow-up based on service age and mileage records.</p>
-        </div>
+    <section className="command-panel soc-panel-pad min-w-0" aria-labelledby={headingId}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+        <h3 id={headingId} className="soc-section-title">Vehicle maintenance priorities</h3>
         {canOpenMaintenance && <Link to={VEHICLE_MAINTENANCE_URL} className="soc-btn-utility">Open vehicle maintenance</Link>}
       </div>
 
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         {loading && <p role="status" className="text-sm text-text-secondary">Loading maintenance priorities…</p>}
 
         {!loading && error && (
@@ -68,7 +65,7 @@ export default function VehicleMaintenancePredictionPanel({
         )}
 
         {!loading && !error && predictions.length === 0 && (
-          <p className="text-sm text-text-secondary">No vehicle records are available for this maintenance review.</p>
+          <p className="text-sm text-text-secondary">No vehicle records to review.</p>
         )}
 
         {predictions.length > 0 && (
@@ -90,8 +87,8 @@ export default function VehicleMaintenancePredictionPanel({
                       {priority ? item.recommendedAction : 'Check the vehicle’s maintenance record before scheduling follow-up.'}
                     </p>
                     <dl className="mt-3 grid gap-x-3 gap-y-2 text-xs min-[390px]:grid-cols-3">
-                      <div><dt className="text-text-secondary">Service age used</dt><dd className="mt-0.5 font-semibold text-text-primary">{formatInput(item.daysSinceService, item.daysSinceService === 1 ? 'day' : 'days')}</dd></div>
-                      <div><dt className="text-text-secondary">Mileage used</dt><dd className="mt-0.5 font-semibold text-text-primary">{formatInput(item.mileageSinceService, 'km')}</dd></div>
+                      <div><dt className="text-text-secondary">Service age</dt><dd className="mt-0.5 font-semibold text-text-primary">{formatInput(item.daysSinceService, item.daysSinceService === 1 ? 'day' : 'days')}</dd></div>
+                      <div><dt className="text-text-secondary">Mileage</dt><dd className="mt-0.5 font-semibold text-text-primary">{formatInput(item.mileageSinceService, 'km')}</dd></div>
                       <div><dt className="text-text-secondary">Completed services</dt><dd className="mt-0.5 font-semibold text-text-primary">{item.maintenanceHistoryCount > 0 ? numberFormat.format(item.maintenanceHistoryCount) : 'None recorded'}</dd></div>
                     </dl>
                   </li>

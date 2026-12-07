@@ -6,6 +6,7 @@ interface TrendHistory {
   readings: MetricReading[]
   formatValue: (value: number) => string
   explanation: string
+  scale?: readonly [number, number]
 }
 
 interface MetricStatCardProps {
@@ -69,8 +70,7 @@ function TrendHistoryDetails({ label, history, color }: { label: string; history
   const activeIndex = selectedIndex ?? lastIndex
   const reading = readings[activeIndex]
   const values = readings.map(({ value }) => value)
-  const min = Math.min(...values)
-  const max = Math.max(...values)
+  const [min, max] = history.scale ?? [Math.min(...values), Math.max(...values)]
   const points = lastIndex > 0 ? values.map((value, index) => ({
     x: (index / lastIndex) * 100,
     y: max === min ? 14 : 24 - ((value - min) / (max - min)) * 20,

@@ -65,16 +65,13 @@ const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onU
 
   return (
     <section className="command-panel soc-panel-pad" aria-label="Live operations feed">
-      <div className="mb-4 flex items-center justify-between gap-3 border-b border-border-subtle pb-3">
-        <div>
-          <h3 className="text-base font-bold uppercase tracking-wide text-text-primary">Live Operations Feed</h3>
-          <p className="text-xs uppercase tracking-[0.16em] text-text-tertiary">Earliest events on top</p>
-        </div>
+      <div className="mb-3 border-b border-border-subtle pb-3">
+        <h3 className="soc-section-title">Live Operations Feed</h3>
       </div>
 
       <div className="max-h-[26rem] space-y-2 overflow-y-auto pr-1">
         {items.length === 0 ? (
-          <p className="rounded border border-border-subtle bg-surface-elevated p-3 text-sm text-text-secondary">No live operations at this time.</p>
+          <p className="rounded border border-border-subtle bg-surface-elevated p-3 text-sm text-text-secondary">No live events.</p>
         ) : (
           items.map((item, index) => {
             const eventType = item.category === 'mission' || item.category === 'system'
@@ -94,7 +91,7 @@ const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onU
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                   <div className="flex items-center gap-2">
                     <span className="mt-0.5">{categoryIcon[item.category]}</span>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em]">{categoryLabel[item.category]}</p>
+                    <p className="text-xs font-semibold">{categoryLabel[item.category]}</p>
                   </div>
                   <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
                     <EventTimestamp timestamp={item.timestamp} />

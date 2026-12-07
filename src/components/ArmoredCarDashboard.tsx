@@ -13,6 +13,7 @@ import { getSidebarNav } from '../config/navigation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
 import RegisterMetrics from './shared/RegisterMetrics'
 import CompactRecord from './shared/CompactRecord'
+import Pagination from './shared/Pagination'
 
 interface ArmoredCar {
   id: string
@@ -73,10 +74,13 @@ interface ArmoredCarDashboardProps {
   activeView?: string
 }
 
+const TRIPS_PAGE_SIZE = 20
+
 const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogout, onViewChange, activeView }) => {
   const [activeTab, setActiveTab] = useState<'inventory' | 'trips'>('inventory')
   const [cars, setCars] = useState<ArmoredCar[]>([])
   const [trips, setTrips] = useState<Trip[]>([])
+  const [tripPage, setTripPage] = useState(1)
   const [tripsState, setTripsState] = useState<'loading' | 'unavailable' | 'ready'>('loading')
   const [guards, setGuards] = useState<GuardOption[]>([])
   const [driverAssignments, setDriverAssignments] = useState<DriverAssignment[]>([])
@@ -89,6 +93,10 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
   const [selectedDriverByCar, setSelectedDriverByCar] = useState<Record<string, string>>({})
   const [driverActionCarId, setDriverActionCarId] = useState<string>('')
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
+
+  const tripPageCount = Math.ceil(trips.length / TRIPS_PAGE_SIZE)
+  const tripPageStart = (tripPage - 1) * TRIPS_PAGE_SIZE
+  const visibleTrips = trips.slice(tripPageStart, tripPageStart + TRIPS_PAGE_SIZE)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -221,6 +229,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
       )
       if (!signal?.aborted) {
         setTrips(data)
+        setTripPage(page => Math.min(page, Math.max(1, Math.ceil(data.length / TRIPS_PAGE_SIZE))))
         setTripsState('ready')
       }
     } catch (err) {
@@ -448,7 +457,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
               ) : (
                 <>
                 <ul className="space-y-2 lg:hidden" aria-label="Trip history">
-                  {trips.map((trip) => (
+                  {visibleTrips.map((trip) => (
                     <CompactRecord key={trip.id} title={trip.vehicle_number || trip.car_id} status={recordStatus(trip.status)} fields={[
                       { label: 'Assigned bank', value: trip.client_site_name || 'Not recorded' },
                       { label: 'Driver', value: trip.driver_name || 'Not recorded' },
@@ -471,7 +480,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
                       </tr>
                     </thead>
                     <tbody>
-                      {trips.map((trip) => (
+                      {visibleTrips.map((trip) => (
                       <tr key={trip.id} className="border-b border-border-subtle/80 transition-colors hover:bg-surface-hover/50">
                         <td className="px-4 py-3.5 align-middle text-sm text-text-primary">{trip.vehicle_number || trip.car_id}</td>
                         <td className="hidden px-4 py-3.5 align-middle text-sm text-text-primary sm:table-cell">{trip.client_site_name || 'Not recorded'}</td>
@@ -486,6 +495,16 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
                     </tbody>
                   </table>
                 </div>
+                {tripPageCount > 1 && (
+                  <Pagination
+                    label="Trip history pages"
+                    className="mt-3 border-t border-border-subtle pt-3"
+                    page={tripPage}
+                    pageCount={tripPageCount}
+                    onPageChange={setTripPage}
+                    summary={`Showing ${tripPageStart + 1}–${tripPageStart + visibleTrips.length} of ${trips.length} trips`}
+                  />
+                )}
                 </>
               )}
             </div>

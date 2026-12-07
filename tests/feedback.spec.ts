@@ -51,3 +51,41 @@ test('feedback stars are visibly filled after rating and for saved feedback', as
   await expect(savedStars.first()).toHaveClass(/fill-/)
   await expect(savedStars.first()).not.toHaveCSS('fill', 'none')
 })
+
+for (const width of [1440, 320]) {
+  test(`feedback submissions show at most 20 per page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const records = Array.from({ length: 24 }, (_, index) => ({
+      id: `feedback-${index}`,
+      user_id: `user-${index}`,
+      user_name: `Fixture user ${index + 1}`,
+      user_role: 'guard',
+      rating: index < 20 ? 5 : 1,
+      comments: 'Fixture feedback',
+      created_at: '2026-09-21T08:00:00Z',
+    }))
+    let available = records
+    await page.route('**/api/feedback', route => route.fulfill({ json: available }))
+    await openAuthenticatedRoute(page, '/feedback-dashboard')
+
+    const summary = page.getByText('24 submissions · 4.3 / 5 average', { exact: true })
+    const submissions = width === 1440 ? page.getByRole('table') : page.getByRole('list', { name: 'Feedback submissions' })
+    const entries = submissions.getByText(/^Fixture user \d+$/)
+    const pager = page.getByRole('navigation', { name: 'Feedback submission pages' })
+    await expect(entries).toHaveCount(20)
+    await expect(pager.getByRole('button', { name: 'Previous', exact: true })).toBeDisabled()
+    await expect(summary).toBeVisible()
+
+    await pager.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(entries).toHaveCount(4)
+    await expect(entries.first()).toHaveText('Fixture user 21')
+    await expect(pager.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
+    await expect(summary).toBeVisible()
+
+    available = records.slice(0, 20)
+    await page.getByRole('button', { name: 'Check for new feedback' }).click()
+    await expect(entries).toHaveCount(20)
+    await expect(entries.first()).toHaveText('Fixture user 1')
+    await expect(pager).toHaveCount(0)
+  })
+}

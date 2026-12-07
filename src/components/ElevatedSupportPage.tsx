@@ -20,9 +20,11 @@ interface Props {
   onViewChange: (view: string) => void
 }
 
+const ALL_TICKETS = 'all'
+
 export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Props) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [guardId, setGuardId] = useState('')
+  const [ownerId, setOwnerId] = useState(ALL_TICKETS)
   const [guards, setGuards] = useState<GuardTicketOwner[]>([])
   const [error, setError] = useState('')
   const [loadingRoster, setLoadingRoster] = useState(true)
@@ -67,12 +69,13 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
             id="ticket-owner"
             label="View tickets for"
             placeholder="Search by guard name or ID"
-            helperText="Search for a guard to view their tickets."
+            helperText="View the full queue, your own tickets, or tickets from a specific guard."
             emptyMessage="No accounts available."
             noResultsMessage={() => 'No matching guards.'}
-            value={guardId || user.id}
-            onChange={(id) => setGuardId(id === user.id ? '' : id)}
+            value={ownerId}
+            onChange={setOwnerId}
             options={[
+              { id: ALL_TICKETS, value: ALL_TICKETS, label: 'All tickets' },
               { id: user.id, value: user.id, label: 'My tickets' },
               ...guards.map((guard) => ({
                 id: guard.id,
@@ -86,12 +89,16 @@ export default function ElevatedSupportPage({ user, onLogout, onViewChange }: Pr
           {loadingRoster && <p className="text-sm text-text-secondary" role="status">Loading guard roster…</p>}
           {error && (
             <div className="space-y-2">
-              <p className="soc-alert-error text-sm" role="alert">{error} You can still view your tickets.</p>
+              <p className="soc-alert-error text-sm" role="alert">{error} All tickets and My tickets are still available.</p>
               <button type="button" disabled={loadingRoster} className="soc-btn-secondary" onClick={() => setRosterVersion((version) => version + 1)}>Retry guard roster</button>
             </div>
           )}
         </section>
-        <SupportTickets key={guardId || user.id} userId={guardId || user.id} canCreate={!guardId} />
+        <SupportTickets
+          key={ownerId}
+          userId={user.id}
+          staffQueue={{ ownerId: ownerId === ALL_TICKETS ? undefined : ownerId }}
+        />
       </div>
     </OperationalShell>
   )

@@ -64,7 +64,7 @@ interface MissionListEntry {
 
 
 const SCHEDULE_PAGE_SIZE = 10
-const MISSION_HISTORY_PAGE_SIZE = 10
+const MISSION_HISTORY_PAGE_SIZE = 20
 const scheduleDetailTime = new Intl.DateTimeFormat('en-PH', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: MANILA_TIME_ZONE,
 })

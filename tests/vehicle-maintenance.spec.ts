@@ -2,6 +2,47 @@
 
 test.use({ serviceWorkers: 'block', timezoneId: 'Asia/Manila' })
 
+for (const width of [1440, 320]) {
+  test(`Armored Cars trip history shows up to 20 trips per page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(() => {
+      localStorage.setItem('token', 'trip-history-fixture')
+      localStorage.setItem('user', JSON.stringify({
+        id: 'supervisor-1', username: 'Reviewer', role: 'supervisor', legalConsentAccepted: true,
+      }))
+    })
+    const trips = Array.from({ length: 24 }, (_, index) => ({
+      id: `trip-${index + 1}`,
+      vehicle_number: `Fixture vehicle ${index + 1}`,
+      start_time: '2026-11-25T11:55:00Z',
+      status: 'completed',
+    }))
+    await page.route('**/api/**', route => route.fulfill({
+      json: new URL(route.request().url()).pathname === '/api/trips' ? trips : [],
+    }))
+
+    await page.goto('/armored-cars')
+    await page.getByRole('main').getByRole('button', { name: 'Trips', exact: true }).click()
+    const history = page.getByRole(width === 1440 ? 'table' : 'list', { name: 'Trip history', exact: true })
+    const entries = history.getByText(/^Fixture vehicle \d+$/)
+    const pager = page.getByRole('navigation', { name: 'Trip history pages' })
+    const previous = pager.getByRole('button', { name: 'Previous', exact: true })
+    const next = pager.getByRole('button', { name: 'Next', exact: true })
+    await expect(entries).toHaveCount(20)
+    await expect(entries.first()).toHaveText('Fixture vehicle 1')
+    await expect(previous).toBeDisabled()
+
+    await next.click()
+    await expect(entries).toHaveCount(4)
+    await expect(entries.first()).toHaveText('Fixture vehicle 21')
+    await expect(next).toBeDisabled()
+
+    await previous.click()
+    await expect(entries).toHaveCount(20)
+    await expect(entries.first()).toHaveText('Fixture vehicle 1')
+  })
+}
+
 test('vehicle maintenance uses the shared page and the existing vehicle endpoints', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript(() => {

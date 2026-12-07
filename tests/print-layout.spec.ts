@@ -116,13 +116,15 @@ test('analytics keeps the displayed reporting period tied to loaded data', async
   await page.setViewportSize({ width: 390, height: 720 })
   await installSession(page)
   let failShortReport = true
+  const selectedPeriod = { from: '2026-09-17', to: '2026-09-23' }
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname !== '/api/analytics') return fulfillJson(route, [])
-    if (url.searchParams.get('days') === '7' && failShortReport) {
+    const period = Object.fromEntries(url.searchParams)
+    if (period.from === selectedPeriod.from && period.to === selectedPeriod.to && failShortReport) {
       return route.fulfill({ status: 503, json: { error: 'Fixture report unavailable' } })
     }
-    return fulfillJson(route, analyticsResponse)
+    return fulfillJson(route, { ...analyticsResponse, period })
   })
 
   await page.goto('/analytics')
@@ -130,19 +132,25 @@ test('analytics keeps the displayed reporting period tied to loaded data', async
   const exportExcel = page.getByRole('button', { name: 'Export Excel' })
   await expect(print).toBeEnabled()
   await expect(exportExcel).toBeEnabled()
-  await page.getByLabel('Reporting period').selectOption('7')
+  await page.getByLabel('From', { exact: true }).fill(selectedPeriod.to)
+  await page.getByLabel('To', { exact: true }).fill(selectedPeriod.from)
+  await page.getByRole('button', { name: 'Apply dates' }).click()
+  await expect(page.getByRole('alert')).toHaveText('From must be on or before To.')
+  await page.getByLabel('From', { exact: true }).fill(selectedPeriod.from)
+  await page.getByLabel('To', { exact: true }).fill(selectedPeriod.to)
+  await page.getByRole('button', { name: 'Apply dates' }).click()
   await expect(print).toBeDisabled()
   await expect(exportExcel).toBeDisabled()
-  await expect(page.getByText(/Showing the last 30-day report/)).toBeVisible()
+  await expect(page.getByText(/Showing the report for/)).toBeVisible()
   failShortReport = false
   await page.getByRole('button', { name: 'Retry now' }).click()
   await expect(print).toBeEnabled()
   const [download] = await Promise.all([page.waitForEvent('download'), exportExcel.click()])
-  expect(download.suggestedFilename()).toMatch(/^sentinel-analytics-7-days-\d{4}-\d{2}-\d{2}\.xlsx$/)
+  expect(download.suggestedFilename()).toMatch(/^sentinel-analytics-2026-09-17-to-2026-09-23-\d{4}-\d{2}-\d{2}\.xlsx$/)
   const workbook = new ExcelJS.Workbook()
   await workbook.xlsx.readFile((await download.path())!)
   expect(workbook.worksheets.map(({ name }) => name)).toEqual(['Summary', 'Daily attendance', 'Daily evaluations'])
-  expect(workbook.getWorksheet('Summary')?.getCell('A2').value).toContain('Last 7 days')
+  expect(workbook.getWorksheet('Summary')?.getCell('A2').value).toContain('Sep 17, 2026 – Sep 23, 2026 (PHT)')
   const attendance = workbook.getWorksheet('Daily attendance')!
   expect(attendance.getCell('A4').value).toEqual(new Date('2026-09-17'))
   expect(attendance.getCell('F4').value).toBe(0.5)
@@ -150,15 +158,16 @@ test('analytics keeps the displayed reporting period tied to loaded data', async
   expect(attendance.getCell('F5').value).toBeNull()
   expect(workbook.getWorksheet('Daily evaluations')?.getCell('B4').value).toBe(4)
   await page.emulateMedia({ media: 'print' })
-  await expect(page.locator('.analytics-print-heading')).toContainText('Last 7 days')
+  await expect(page.locator('.analytics-print-heading')).toContainText('Sep 17, 2026 – Sep 23, 2026')
   await expect(page.locator('.analytics-print-heading')).toContainText('PHT')
 })
 
 test('analytics print view keeps report content compact and readable', async ({ page }) => {
   await installSession(page)
   await page.route('**/api/**', async (route) => {
-    if (new URL(route.request().url()).pathname === '/api/analytics') {
-      await fulfillJson(route, analyticsResponse)
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/analytics') {
+      await fulfillJson(route, { ...analyticsResponse, period: Object.fromEntries(url.searchParams) })
       return
     }
 

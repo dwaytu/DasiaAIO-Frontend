@@ -7,10 +7,12 @@ import DashboardCard from '../dashboard/ui/DashboardCard'
 import SectionHeader from '../dashboard/ui/SectionHeader'
 import EmptyState from '../shared/EmptyState'
 import LoadingSkeleton from '../shared/LoadingSkeleton'
+import Pagination from '../shared/Pagination'
 
 interface SupportTicket {
   id: string
   guard_id: string
+  requester_name?: string
   subject: string
   message: string
   status: string
@@ -23,6 +25,11 @@ interface TicketListResponse {
   tickets: SupportTicket[]
 }
 
+interface TicketQueueResponse {
+  total: number
+  items: SupportTicket[]
+}
+
 interface CreateTicketResponse {
   message: string
   ticketId: string
@@ -30,8 +37,12 @@ interface CreateTicketResponse {
 
 interface SupportTicketsProps {
   userId: string
-  canCreate?: boolean
+  staffQueue?: { ownerId?: string }
 }
+
+const PAGE_SIZE = 10
+const QUEUE_STATUSES = ['', 'open', 'in_progress', 'resolved', 'closed'] as const
+type TicketUpdate = 'in_progress' | 'resolved'
 
 const CATEGORIES = ['Equipment', 'Schedule', 'Safety', 'General', 'Other'] as const
 type Category = (typeof CATEGORIES)[number]
@@ -109,14 +120,22 @@ function StatusTimeline({ status }: { status: string }) {
   )
 }
 
-const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) => {
+const SupportTickets: FC<SupportTicketsProps> = ({ userId, staffQueue }) => {
+  const isQueue = !!staffQueue
+  const ownerId = staffQueue?.ownerId
+  const canCreate = !ownerId || ownerId === userId
   const [tickets, setTickets] = useState<SupportTicket[]>([])
+  const [statusFilter, setStatusFilter] = useState('')
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [hasLoaded, setHasLoaded] = useState(false)
   const [listRevision, setListRevision] = useState(0)
   const [view, setView] = useState<'list' | 'create' | 'detail'>('list')
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null)
+  const [updatingTicket, setUpdatingTicket] = useState<string | null>(null)
+  const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
   const [category, setCategory] = useState<Category | ''>('')
   const [subject, setSubject] = useState('')
@@ -130,22 +149,40 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
   const detailRef = useRef<HTMLDivElement>(null)
   const categoryRef = useRef<HTMLSelectElement>(null)
   const submitPending = useRef(false)
+  const updateRequest = useRef<AbortController | null>(null)
+
+  const changeQueuePage = useCallback((nextPage: number) => {
+    setPage(nextPage)
+    setTickets([])
+    setError('')
+    setHasLoaded(false)
+    setLoading(true)
+  }, [])
 
   const fetchTickets = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
     try {
       const token = getAuthToken()
-      const data = await fetchJsonOrThrow<TicketListResponse>(
-        `${API_BASE_URL}/api/support-tickets/${userId}`,
-        {
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          signal,
-        },
-        'Unable to load support tickets',
-      )
+      const options = { headers: { Authorization: `Bearer ${token}` }, signal }
+      const endpoint = `${API_BASE_URL}/api/support-tickets`
+      const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) })
+      if (ownerId) query.set('owner_id', ownerId)
+      if (statusFilter) query.set('status', statusFilter)
+      const data = isQueue
+        ? await fetchJsonOrThrow<TicketQueueResponse>(`${endpoint}?${query}`, options, 'Unable to load support tickets')
+        : await fetchJsonOrThrow<TicketListResponse>(`${endpoint}/${encodeURIComponent(userId)}`, options, 'Unable to load support tickets')
       if (signal?.aborted) return
-      if (!Array.isArray(data?.tickets)) throw new Error('The support ticket list is unavailable.')
-      setTickets(data.tickets)
+      const items = data && ('items' in data ? data.items : data.tickets)
+      if (!Array.isArray(items)) throw new Error('The support ticket list is unavailable.')
+      const count = data.total ?? items.length
+      const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE))
+      if (isQueue && page > lastPage) {
+        changeQueuePage(lastPage)
+        return
+      }
+      setTickets(items)
+      setSelectedTicket(current => current && (items.find(ticket => ticket.id === current.id) ?? current))
+      setTotal(count)
       setHasLoaded(true)
       setError('')
     } catch (err) {
@@ -154,13 +191,72 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
     } finally {
       if (!signal?.aborted) setLoading(false)
     }
-  }, [userId])
+  }, [changeQueuePage, isQueue, ownerId, page, statusFilter, userId])
 
   useEffect(() => {
     const controller = new AbortController()
     fetchTickets(controller.signal)
     return () => controller.abort()
   }, [fetchTickets, listRevision])
+
+  useEffect(() => () => updateRequest.current?.abort(), [])
+
+  const updateStatus = async (ticket: SupportTicket, status: TicketUpdate) => {
+    if (!isQueue || loading || updateRequest.current) return
+    const controller = new AbortController()
+    updateRequest.current = controller
+    setUpdatingTicket(ticket.id)
+    setActionNotice(null)
+    try {
+      const updated = await fetchJsonOrThrow<SupportTicket>(
+        `${API_BASE_URL}/api/support-tickets/${encodeURIComponent(ticket.id)}/status`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${getAuthToken()}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+          signal: controller.signal,
+        },
+        'Unable to update the ticket',
+      )
+      if (controller.signal.aborted) return
+      setTickets(current => current.map(item => item.id === ticket.id ? { ...item, ...updated } : item))
+      setSelectedTicket(current => current?.id === ticket.id ? { ...current, ...updated } : current)
+      setActionNotice({ type: 'success', message: status === 'resolved' ? 'Ticket resolved.' : 'Ticket marked in progress.' })
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) (detailRef.current ?? listRef.current)?.focus()
+      })
+    } catch (err) {
+      if (controller.signal.aborted) return
+      setActionNotice({ type: 'error', message: sanitizeErrorMessage(err instanceof Error ? err.message : 'Unable to update the ticket.') })
+    } finally {
+      updateRequest.current = null
+      if (!controller.signal.aborted) {
+        setUpdatingTicket(null)
+        setListRevision(revision => revision + 1)
+      }
+    }
+  }
+
+  const renderActions = (ticket: SupportTicket) => {
+    if (!isQueue) return null
+    const canStart = ['open', 'submitted'].includes(ticket.status)
+    if (!canStart && ticket.status !== 'in_progress') return null
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {canStart && (
+          <button type="button" className="soc-btn-secondary aria-disabled:opacity-60" onClick={() => void updateStatus(ticket, 'in_progress')}
+            aria-label={`Start progress: ${stripCategoryPrefix(ticket.subject)}`} aria-disabled={!!updatingTicket || loading}>
+            Start progress
+          </button>
+        )}
+        <button type="button" className="soc-btn-secondary aria-disabled:opacity-60" onClick={() => void updateStatus(ticket, 'resolved')}
+          aria-label={`Resolve: ${stripCategoryPrefix(ticket.subject)}`} aria-disabled={!!updatingTicket || loading}>
+          Resolve
+        </button>
+        {updatingTicket === ticket.id && <span role="status" className="text-sm text-text-secondary">Updating…</span>}
+      </div>
+    )
+  }
 
   const categoryInvalid = touched.category && !category
   const subjectInvalid = touched.subject && !subject.trim()
@@ -204,6 +300,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
       setTouched({ category: false, subject: false, description: false })
 
       setListRevision((revision) => revision + 1)
+      setPage(1)
       setView('list')
       requestAnimationFrame(() => listRef.current?.focus())
     } catch (err) {
@@ -239,7 +336,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
     <div className="guard-section-frame">
       <SectionHeader
         title="Support Tickets"
-        subtitle={canCreate ? 'Submit and track support requests' : 'Tickets submitted by the selected guard'}
+        subtitle={isQueue && ownerId !== userId ? 'Review support requests and update their status' : 'Submit and track support requests'}
         actions={
           view === 'list' ? canCreate && (
             <button
@@ -261,6 +358,11 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
           )
         }
       />
+
+      {view !== 'create' && actionNotice && (
+        <p className={actionNotice.type === 'error' ? 'soc-alert-error mb-4' : 'soc-alert-success mb-4'}
+          role={actionNotice.type === 'error' ? 'alert' : 'status'}>{actionNotice.message}</p>
+      )}
 
       {view === 'detail' && selectedTicket ? (
         <div ref={detailRef} tabIndex={-1} aria-label="Ticket detail">
@@ -284,6 +386,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
               <p className="whitespace-pre-wrap wrap-anywhere text-sm text-text-secondary">{selectedTicket.message}</p>
 
               <div className="flex flex-wrap gap-4 text-xs text-text-tertiary">
+                {selectedTicket.requester_name && <span>Submitted by {selectedTicket.requester_name}</span>}
                 <span>Created: {formatDate(selectedTicket.created_at)}</span>
                 {selectedTicket.updated_at && selectedTicket.updated_at !== selectedTicket.created_at && (
                   <span>Updated: {formatDate(selectedTicket.updated_at)}</span>
@@ -297,6 +400,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
               )}
 
               <StatusTimeline status={selectedTicket.status} />
+              {renderActions(selectedTicket)}
             </div>
           </DashboardCard>
         </div>
@@ -305,6 +409,19 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
           {submitSuccess && (
             <div className="soc-alert-success mb-4" role="status">
               {submitSuccess}
+            </div>
+          )}
+          {isQueue && (
+            <div className="mb-4 max-w-xs">
+              <label htmlFor="support-ticket-status" className="soc-form-label">Status</label>
+              <select id="support-ticket-status" className="soc-form-control w-full" value={statusFilter}
+                onChange={event => {
+                  setStatusFilter(event.target.value)
+                  setTotal(0)
+                  changeQueuePage(1)
+                }}>
+                {QUEUE_STATUSES.map(status => <option key={status} value={status}>{status ? statusLabel(status) : 'All statuses'}</option>)}
+              </select>
             </div>
           )}
 
@@ -329,7 +446,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
             <EmptyState
               icon={MessageSquare}
               title="No support tickets"
-              subtitle={canCreate ? 'Use New Ticket to ask for help.' : 'This guard has no recorded tickets.'}
+              subtitle={statusFilter ? 'Try a different status.' : isQueue && ownerId !== userId ? 'There are no tickets for this selection.' : 'Use New Ticket to ask for help.'}
             />
           ) : (
             <ul className="space-y-2" aria-label="Support tickets">
@@ -337,11 +454,11 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                 const cat = extractCategory(ticket.subject)
                 const displaySubject = stripCategoryPrefix(ticket.subject)
                 return (
-                  <li key={ticket.id}>
+                  <li key={ticket.id} className={isQueue ? 'rounded-lg border border-border bg-surface' : undefined}>
                     <button
                       type="button"
                       onClick={() => switchToDetail(ticket)}
-                      className="flex w-full items-start gap-3 rounded-lg border border-border bg-surface p-3 text-left transition-colors hover:border-border-elevated hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                      className={`flex w-full items-start gap-3 rounded-lg bg-surface p-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${isQueue ? '' : 'border border-border hover:border-border-elevated'}`}
                     >
                       <span className="min-w-0 flex-1 space-y-2">
                         <span className="flex flex-wrap items-center gap-2">
@@ -356,14 +473,20 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, canCreate = true }) =
                           </span>
                         </span>
                         <span className="block wrap-anywhere text-sm text-text-secondary">{truncateMessage(ticket.message)}</span>
+                        {ticket.requester_name && <span className="block wrap-anywhere text-xs text-text-secondary">Submitted by {ticket.requester_name}</span>}
                         <time className="block text-xs tabular-nums text-text-secondary" dateTime={ticket.created_at}>{formatDate(ticket.created_at)}</time>
                       </span>
                       <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
                     </button>
+                    {isQueue && <div className="px-3 pb-2 empty:hidden">{renderActions(ticket)}</div>}
                   </li>
                 )
               })}
             </ul>
+          )}
+          {isQueue && total > PAGE_SIZE && (
+            <Pagination label="Support ticket pages" page={page} pageCount={Math.ceil(total / PAGE_SIZE)}
+              loading={loading} onPageChange={changeQueuePage} summary={`${total} tickets`} className="mt-4" />
           )}
         </div>
       ) : (

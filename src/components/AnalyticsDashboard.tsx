@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useId, useRef, FC, type ReactNode } from 'react'
+import { useState, useEffect, useCallback, useId, useRef, FC, type FormEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { BarChart3, ClipboardCheck, Printer, ShieldCheck, Target, Truck, UsersRound } from 'lucide-react'
 import { API_BASE_URL } from '../config'
@@ -17,7 +17,7 @@ import { formatCompactNumber } from '../utils/numberFormat'
 import { analyticsWorkbookSheets, calculateAttendanceRate, resolveUnavailable, type AnalyticsData } from '../utils/analyticsPresentation'
 import WorkbookExportButton from './shared/WorkbookExportButton'
 import { downloadWorkbook, workbookDateStamp } from '../utils/spreadsheetWorkbook'
-import { MANILA_TIME_ZONE } from '../utils/scheduleDateTime'
+import { MANILA_TIME_ZONE, toManilaDateInputValue } from '../utils/scheduleDateTime'
 
 interface AnalyticsDashboardProps {
   user: User
@@ -394,11 +394,21 @@ function AvailabilityComparison({ rows }: { rows: AvailabilityRow[] }) {
 
 /* ── Constants & Helpers ──────────────────────────────────── */
 
-const DATE_RANGE_OPTIONS = [
-  { value: '7', label: 'Last 7 days' },
-  { value: '30', label: 'Last 30 days' },
-  { value: '90', label: 'Last 90 days' },
-] as const
+type ReportingPeriod = { from: string; to: string }
+
+function initialReportingPeriod(): ReportingPeriod {
+  const to = toManilaDateInputValue(new Date().toISOString())
+  const start = new Date(`${to}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() - 29)
+  return { from: start.toISOString().slice(0, 10), to }
+}
+
+const reportDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' })
+
+function formatReportingPeriod({ from, to }: ReportingPeriod): string {
+  const start = reportDate.format(new Date(`${from}T00:00:00Z`))
+  return from === to ? start : `${start} – ${reportDate.format(new Date(`${to}T00:00:00Z`))}`
+}
 
 const BASE_POLL_INTERVAL_MS = 30000
 const MAX_POLL_INTERVAL_MS = 300000
@@ -406,13 +416,16 @@ const MAX_POLL_INTERVAL_MS = 300000
 const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onViewChange, activeView }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null)
-  const [displayedDateRange, setDisplayedDateRange] = useState<string | null>(null)
+  const [displayedPeriod, setDisplayedPeriod] = useState<ReportingPeriod | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [failCount, setFailCount] = useState(0)
   const [retryAttempt, setRetryAttempt] = useState(0)
   const [lastRefreshAt, setLastRefreshAt] = useState<number | null>(null)
-  const [dateRange, setDateRange] = useState('30')
+  const [period, setPeriod] = useState(initialReportingPeriod)
+  const [draftPeriod, setDraftPeriod] = useState(period)
+  const [periodError, setPeriodError] = useState('')
+  const isDraft = draftPeriod.from !== period.from || draftPeriod.to !== period.to
 
   const formatTime = useCallback((value: number) => {
     return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -438,7 +451,8 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
 
   const fetchAnalytics = useCallback(async (signal: AbortSignal) => {
     try {
-      const data = await fetchJsonOrThrow<AnalyticsData | null>(`${API_BASE_URL}/api/analytics?days=${encodeURIComponent(dateRange)}`, {
+      const query = new URLSearchParams(period)
+      const data = await fetchJsonOrThrow<(AnalyticsData & { period: ReportingPeriod }) | null>(`${API_BASE_URL}/api/analytics?${query}`, {
         headers: getAuthHeaders(),
         signal,
       }, 'Failed to fetch analytics')
@@ -447,8 +461,11 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
       if (data !== null && (Array.isArray(data) || !data.overview)) {
         throw new Error('Analytics results are unavailable. Try updating the report.')
       }
+      if (data && (data.period?.from !== period.from || data.period?.to !== period.to)) {
+        throw new Error('The analytics service did not return the requested reporting period.')
+      }
       setAnalytics(data)
-      setDisplayedDateRange(data ? dateRange : null)
+      setDisplayedPeriod(data ? data.period : null)
       setLastRefreshAt(data ? Date.now() : null)
       setError('')
       setFailCount(0)
@@ -460,7 +477,29 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [dateRange, toUserFacingError])
+  }, [period, toUserFacingError])
+
+  const applyPeriod = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!draftPeriod.from || !draftPeriod.to) {
+      setPeriodError('Enter both From and To dates.')
+      return
+    }
+    if (![draftPeriod.from, draftPeriod.to].every(date => /^\d{4}-\d{2}-\d{2}$/.test(date))) {
+      setPeriodError('Use a four-digit year for both dates.')
+      return
+    }
+    if (draftPeriod.from > draftPeriod.to) {
+      setPeriodError('From must be on or before To.')
+      return
+    }
+    if (isDraft) {
+      setError('')
+      setLoading(true)
+      setFailCount(0)
+      setPeriod(draftPeriod)
+    }
+  }
 
   const handleRetry = () => {
     setLoading(true)
@@ -494,14 +533,15 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
   const homeView = user.role === 'guard' ? 'overview' : 'dashboard'
   const navItems = getSidebarNav(user.role, { homeView })
 
-  const awaitingPeriod = analytics !== null && dateRange !== displayedDateRange
-  const canOutputReport = analytics !== null && lastRefreshAt !== null && !awaitingPeriod
+  const awaitingPeriod = displayedPeriod !== null && (period.from !== displayedPeriod.from || period.to !== displayedPeriod.to)
+  const displayedPeriodLabel = displayedPeriod ? formatReportingPeriod(displayedPeriod) : null
+  const canOutputReport = analytics !== null && lastRefreshAt !== null && !awaitingPeriod && !isDraft
   const displayedAt = lastRefreshAt === null ? null : formatTime(lastRefreshAt)
 
   const downloadAnalytics = async () => {
-    if (!analytics || !displayedDateRange || lastRefreshAt === null || !canOutputReport) return
+    if (!analytics || !displayedPeriod || !displayedPeriodLabel || lastRefreshAt === null || !canOutputReport) return
     const date = workbookDateStamp(new Date(lastRefreshAt))
-    await downloadWorkbook(`sentinel-analytics-${displayedDateRange}-days-${date}`, analyticsWorkbookSheets(analytics, Number(displayedDateRange), lastRefreshAt, Boolean(error)))
+    await downloadWorkbook(`sentinel-analytics-${displayedPeriod.from}-to-${displayedPeriod.to}-${date}`, analyticsWorkbookSheets(analytics, displayedPeriodLabel, lastRefreshAt, Boolean(error)))
   }
 
   return (
@@ -520,41 +560,48 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
       <div className="space-y-4 sm:space-y-5">
         <div className="analytics-screen-hero space-y-3">
           <section aria-label="Reporting controls" className="rounded-lg border border-border bg-surface p-3 sm:p-4">
-            <label htmlFor="analytics-date-range" className="mb-1 block text-sm font-semibold text-text-primary">Reporting period</label>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <select
-                id="analytics-date-range"
-                aria-describedby="analytics-period-description"
-                value={dateRange}
-                onChange={(event) => {
-                  setError('')
-                  setLoading(true)
-                  setDateRange(event.target.value)
-                }}
-                className="soc-form-control min-h-11 w-full sm:w-44"
-              >
-                {DATE_RANGE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={!canOutputReport}
-                onClick={() => window.print()}
-                className="soc-btn-secondary"
-                aria-label="Print analytics report"
-              >
-                <Printer className="h-4 w-4" aria-hidden="true" />
-                Print report
-              </button>
-              <WorkbookExportButton disabled={!canOutputReport} onExport={downloadAnalytics} className="soc-btn-secondary" />
-              {analytics && !error && !awaitingPeriod && (
-                <div className="basis-full sm:ml-auto sm:basis-auto">
-                  <LiveFreshnessPill updatedAt={lastRefreshAt} label="Analytics feed" />
+            <form onSubmit={applyPeriod} noValidate>
+              <fieldset aria-describedby="analytics-period-description" className="min-w-0">
+                <legend className="mb-2 text-sm font-semibold text-text-primary">Reporting period</legend>
+                <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+                  {(['from', 'to'] as const).map(field => (
+                    <label key={field} className="w-full min-w-0 text-sm font-medium text-text-primary sm:w-44">
+                      {field === 'from' ? 'From' : 'To'}
+                      <input type="date" value={draftPeriod[field]} required
+                        aria-invalid={Boolean(periodError) || undefined}
+                        aria-describedby={periodError ? 'analytics-period-error' : undefined}
+                        onChange={event => {
+                          const value = event.target.value
+                          setDraftPeriod(current => ({ ...current, [field]: value }))
+                          setPeriodError('')
+                        }}
+                        className="soc-form-control mt-1 min-h-11 w-full min-w-0" />
+                    </label>
+                  ))}
+                  <button type="submit" disabled={!isDraft} className="soc-btn-primary">Apply dates</button>
+                  <button
+                    type="button"
+                    disabled={!canOutputReport}
+                    onClick={() => window.print()}
+                    className="soc-btn-secondary"
+                    aria-label="Print analytics report"
+                  >
+                    <Printer className="h-4 w-4" aria-hidden="true" />
+                    Print report
+                  </button>
+                  <WorkbookExportButton disabled={!canOutputReport} onExport={downloadAnalytics} className="soc-btn-secondary" />
+                  {analytics && !error && !awaitingPeriod && (
+                    <div className="basis-full sm:ml-auto sm:basis-auto">
+                      <LiveFreshnessPill updatedAt={lastRefreshAt} label="Analytics feed" />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-            <p id="analytics-period-description" className="mt-2 text-sm text-text-secondary">The period applies to attendance and evaluations.</p>
+                <p id="analytics-period-description" className="mt-2 text-sm text-text-secondary">
+                  Both dates are included, in Philippine time. Applies to attendance and evaluations.
+                </p>
+                {periodError && <p id="analytics-period-error" role="alert" className="mt-2 text-sm text-danger-text">{periodError}</p>}
+              </fieldset>
+            </form>
           </section>
 
           {error && (
@@ -564,7 +611,7 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
                   {!analytics && <p className="font-semibold">Failed to load analytics data</p>}
                   <p className="text-sm">
                     {error}
-                    {analytics && ` Showing the last ${displayedDateRange}-day report, loaded at ${displayedAt}.`}
+                    {analytics && ` Showing the report for ${displayedPeriodLabel}, loaded at ${displayedAt}.`}
                   </p>
                 </div>
                 <button type="button" onClick={handleRetry} className="soc-btn-secondary">
@@ -576,13 +623,13 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
 
           {!error && awaitingPeriod && (
             <p className="rounded-md border border-info-border bg-info-bg px-3 py-2 text-sm text-info-text" role="status">
-              Loading the last {dateRange} days. The report below covers the last {displayedDateRange} days.
+              Loading {formatReportingPeriod(period)}. The report below covers {displayedPeriodLabel}.
             </p>
           )}
         </div>
 
-        {analytics && displayedDateRange && lastRefreshAt !== null ? (
-          <AnalyticsReport data={analytics} period={displayedDateRange} updatedAt={lastRefreshAt} stale={Boolean(error)} />
+        {analytics && displayedPeriodLabel && lastRefreshAt !== null ? (
+          <AnalyticsReport data={analytics} period={displayedPeriodLabel} updatedAt={lastRefreshAt} stale={Boolean(error)} />
         ) : loading ? (
           <LoadingSkeleton variant="kpi" />
         ) : !error ? (
@@ -723,7 +770,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
     {
       label: 'Guards evaluated',
       value: formatCompactNumber(evaluations.guards_evaluated),
-      detail: `Last ${evaluations.period_days} days`,
+      detail: period,
       tone: 'success',
     },
     {
@@ -745,7 +792,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
         <p className="soc-label">SENTINEL Operational Analytics</p>
         <h2 className="soc-page-title">Analytics Report</h2>
         <dl className="analytics-print-meta">
-          <div><dt>Period</dt><dd>Last {period} days</dd></div>
+          <div><dt>Period</dt><dd>{period} (PHT)</dd></div>
           <div><dt>Data loaded</dt><dd>{new Date(updatedAt).toLocaleString('en-PH', { timeZone: MANILA_TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' })} PHT</dd></div>
         </dl>
         {stale && <p className="analytics-print-note">Latest refresh failed. This report uses the last loaded data.</p>}
@@ -798,7 +845,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
       <section aria-labelledby="analytics-attendance" className="space-y-3">
         <div>
           <h2 id="analytics-attendance" className="soc-section-title">Guard attendance</h2>
-          <p className="text-sm text-text-secondary">Last {period} days</p>
+          <p className="text-sm text-text-secondary">{period}</p>
         </div>
         <div className="analytics-report-grid grid gap-3 xl:grid-cols-2">
           <DashboardCard title="Guard Attendance Breakdown">
@@ -857,7 +904,7 @@ function AnalyticsReport({ data, period, updatedAt, stale }: { data: AnalyticsDa
       <section aria-labelledby="analytics-evaluations" className="space-y-3">
         <div>
           <h2 id="analytics-evaluations" className="soc-section-title">Guard evaluations</h2>
-          <p className="text-sm text-text-secondary">Last {period} days</p>
+          <p className="text-sm text-text-secondary">{period}</p>
         </div>
         {evaluations && <OperationalSummaryBand items={evaluationSummary} />}
         <div className="analytics-report-grid grid gap-3 xl:grid-cols-2">

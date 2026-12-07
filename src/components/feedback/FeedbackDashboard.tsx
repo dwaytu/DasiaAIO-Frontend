@@ -9,6 +9,7 @@ import type { User } from '../../context/AuthContext'
 import OperationalShell from '../layout/OperationalShell'
 import EmptyState from '../shared/EmptyState'
 import CompactRecord from '../shared/CompactRecord'
+import Pagination from '../shared/Pagination'
 
 type FeedbackRecord = {
   id: string
@@ -28,6 +29,7 @@ type FeedbackDashboardProps = {
 }
 
 const STAR_VALUES = [1, 2, 3, 4, 5] as const
+const PAGE_SIZE = 20
 
 function formatDateTime(value: string): string {
   const parsed = new Date(value)
@@ -94,6 +96,7 @@ const feedbackRole = (record: FeedbackRecord) => (
 const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewChange, activeView }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [records, setRecords] = useState<FeedbackRecord[]>([])
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [updatedAt, setUpdatedAt] = useState<number | null>(null)
@@ -130,6 +133,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
       if (!Array.isArray(payload) || !payload.every((record) => typeof record?.id === 'string' || typeof record?.id === 'number')) throw new Error('Feedback records are unavailable.')
       if (!signal?.aborted) {
         setRecords(payload)
+        setPage(current => Math.min(current, Math.max(1, Math.ceil(payload.length / PAGE_SIZE))))
         setUpdatedAt(Date.now())
       }
     } catch (fetchError) {
@@ -153,6 +157,9 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
   }, [loadFeedback, revision])
 
   const totalSubmissions = records.length
+  const pageCount = Math.ceil(totalSubmissions / PAGE_SIZE)
+  const pageStart = (page - 1) * PAGE_SIZE
+  const visibleRecords = records.slice(pageStart, pageStart + PAGE_SIZE)
   const validRatings = records.filter(({ rating }) => Number.isFinite(rating) && rating >= 1 && rating <= 5)
   const averageRating = validRatings.length ? validRatings.reduce((sum, { rating }) => sum + rating, 0) / validRatings.length : null
 
@@ -218,7 +225,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
         {records.length > 0 ? (
           <section className="command-panel overflow-hidden p-0">
             <ul className="space-y-2 p-3 lg:hidden" aria-label="Feedback submissions">
-              {records.map((record) => (
+              {visibleRecords.map((record) => (
                 <CompactRecord key={record.id} title={record.user_name || 'Unknown user'} status={feedbackRole(record)} fields={[
                   { label: 'Rating', value: Number.isFinite(record.rating) ? `${record.rating}/5` : 'Not recorded' },
                   { label: 'Submitted', value: formatDateTime(record.created_at) },
@@ -239,7 +246,7 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
                   </tr>
                 </thead>
                 <tbody>
-                  {records.map((record) => (
+                  {visibleRecords.map((record) => (
                     <tr key={record.id} className="border-b border-border-subtle align-top last:border-b-0">
                       <td className="px-4 py-3 text-sm text-text-primary">{record.user_name || 'Unknown user'}</td>
                       <td className="px-4 py-3 text-sm">
@@ -261,6 +268,17 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
                 </tbody>
               </table>
             </div>
+            {pageCount > 1 && (
+              <Pagination
+                label="Feedback submission pages"
+                className="border-t border-border-subtle px-4 py-3"
+                page={page}
+                pageCount={pageCount}
+                loading={loading}
+                onPageChange={setPage}
+                summary={`Showing ${pageStart + 1}–${pageStart + visibleRecords.length} of ${totalSubmissions} submissions`}
+              />
+            )}
           </section>
         ) : null}
       </section>

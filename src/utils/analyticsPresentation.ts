@@ -113,8 +113,8 @@ export function calculateAttendanceRate(attended: number, noShows: number): numb
   return assessed > 0 ? Math.round(attended * 1000 / assessed) / 10 : null
 }
 
-export function analyticsWorkbookSheets(data: AnalyticsData, periodDays: number, loadedAt: number, stale: boolean): WorkbookSheet[] {
-  const context = 'Last ' + periodDays + ' days for attendance and evaluations | Data loaded ' + new Date(loadedAt).toISOString() + ' (UTC)' + (stale ? ' | Latest refresh failed' : '')
+export function analyticsWorkbookSheets(data: AnalyticsData, periodLabel: string, loadedAt: number, stale: boolean): WorkbookSheet[] {
+  const context = periodLabel + ' (PHT) for attendance and evaluations | Data loaded ' + new Date(loadedAt).toISOString() + ' (UTC)' + (stale ? ' | Latest refresh failed' : '')
   const summaryRows: (string | number | undefined)[][] = []
 
   const addMetrics = (section: string, metrics: Record<string, number | undefined>) => {

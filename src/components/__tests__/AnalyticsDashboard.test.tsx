@@ -17,7 +17,8 @@ jest.mock('../../config/navigation', () => ({
 }))
 
 jest.mock('../../utils/api', () => ({
-  fetchJsonOrThrow: jest.fn(async () => ({
+  fetchJsonOrThrow: jest.fn(async (url: string) => ({
+    period: Object.fromEntries(new URL(url || 'http://localhost:5000').searchParams),
     overview: {
       total_guards: 2,
       active_guards: 1,
@@ -130,7 +131,7 @@ describe('AnalyticsDashboard', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(screen.getByText('Missions this month')).toBeInTheDocument()
     expect(screen.getByText('Active custody')).toBeInTheDocument()
-    expect(screen.getByLabelText('Reporting period')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Reporting period' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Print analytics report' })).toBeEnabled()
     expect(screen.getByText('Resource Availability')).toBeInTheDocument()
     expect(document.querySelector('.analytics-print-heading')).toHaveTextContent('SENTINEL Operational Analytics')
@@ -179,7 +180,8 @@ describe('AnalyticsDashboard', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Analytics could not be refreshed.')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
     expect(screen.getByRole('heading', { name: 'Analytics' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Reporting period')).toBeEnabled()
+    expect(screen.getByLabelText('From')).toBeEnabled()
+    expect(screen.getByLabelText('To')).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Print analytics report' })).toBeDisabled()
     expect(screen.queryByText(/running on port 5000/i)).not.toBeInTheDocument()
   })
@@ -191,14 +193,15 @@ describe('AnalyticsDashboard', () => {
       resource_utilization: Record<string, number>
       attendance_analytics: Record<string, number>
     }
-    jest.mocked(fetchJsonOrThrow).mockResolvedValueOnce({
+    jest.mocked(fetchJsonOrThrow).mockImplementationOnce(async url => ({
       ...data,
+      period: Object.fromEntries(new URL(String(url)).searchParams),
       overview: { ...data.overview, total_missions: 0, total_vehicles: 0, deployed_vehicles: 0 },
       resource_utilization: { ...data.resource_utilization, vehicles_deployed: 0, vehicles_available: 0, vehicles_unavailable: 0 },
       attendance_analytics: { ...data.attendance_analytics, unresolved_shifts: 0 },
       evaluation_analytics: undefined,
       evaluation_trend: undefined,
-    })
+    }))
 
     render(
       <AnalyticsDashboard

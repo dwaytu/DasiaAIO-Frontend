@@ -244,12 +244,12 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, staffQueue }) => {
     return (
       <div className="flex flex-wrap items-center gap-2">
         {canStart && (
-          <button type="button" className="soc-btn-secondary aria-disabled:opacity-60" onClick={() => void updateStatus(ticket, 'in_progress')}
+          <button type="button" className="soc-btn-primary aria-disabled:opacity-60" onClick={() => void updateStatus(ticket, 'in_progress')}
             aria-label={`Start progress: ${stripCategoryPrefix(ticket.subject)}`} aria-disabled={!!updatingTicket || loading}>
             Start progress
           </button>
         )}
-        <button type="button" className="soc-btn-secondary aria-disabled:opacity-60" onClick={() => void updateStatus(ticket, 'resolved')}
+        <button type="button" className="soc-btn soc-btn-success aria-disabled:opacity-60" onClick={() => void updateStatus(ticket, 'resolved')}
           aria-label={`Resolve: ${stripCategoryPrefix(ticket.subject)}`} aria-disabled={!!updatingTicket || loading}>
           Resolve
         </button>

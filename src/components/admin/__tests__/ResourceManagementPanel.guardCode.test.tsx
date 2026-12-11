@@ -133,6 +133,27 @@ describe('ResourceManagementPanel guard IDs', () => {
     expect(onDeleteUser).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['active', 'Active'],
+    ['inactive', 'Inactive'],
+    [null, 'Unavailable'],
+  ])('displays account status %s in guard details', async (status, label) => {
+    render(
+      <ResourceManagementPanel
+        users={[{ ...users[0], status }]}
+        onDeleteUser={jest.fn()}
+        canManageGuardAccounts
+        canDeleteGuardAccounts
+        isSupervisorViewer={false}
+      />,
+    )
+
+    const roster = screen.getByRole('list', { name: 'Registered guard personnel' })
+    await userEvent.setup().click(within(roster).getByRole('button', { name: /View details for BANDIGAN/i }))
+    const dialog = screen.getByRole('dialog', { name: /Guard details: BANDIGAN/i })
+    expect(within(dialog).getByText('Account status').parentElement).toHaveTextContent(label)
+  })
+
   it('requires an explicit confirmation before removing a guard', async () => {
     const user = userEvent.setup()
     const onDeleteUser = jest.fn()

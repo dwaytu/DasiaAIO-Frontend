@@ -59,7 +59,7 @@ interface MissionListEntry {
   vehicle_fleet_number?: string
   vehicle_plate_number?: string
   driver_name?: string
-  status?: string
+  status?: string | null
 }
 
 

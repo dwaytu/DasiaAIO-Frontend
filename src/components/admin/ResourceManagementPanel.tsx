@@ -276,6 +276,8 @@ const GuardsTab: FC<{
   const [editUser, setEditUser] = useState<any>(null)
   const [passwordUser, setPasswordUser] = useState<any>(null)
   const [selectedGuard, setSelectedGuard] = useState<any>(null)
+  const accountStatus = typeof selectedGuard?.status === 'string' ? selectedGuard.status.trim() : ''
+  const accountStatusLabel = accountStatus ? accountStatus[0].toUpperCase() + accountStatus.slice(1) : 'Unavailable'
   const [guardPendingRemoval, setGuardPendingRemoval] = useState<any>(null)
   const [newUser, setNewUser] = useState<UserCreationFormState>({
     fullName: '',
@@ -913,7 +915,7 @@ const GuardsTab: FC<{
               ['Phone', selectedGuard.phone_number || 'Not provided'],
               ['License', selectedGuard.license_number || 'Not provided'],
               ['License expiry', selectedGuard.license_expiry_date ? new Date(selectedGuard.license_expiry_date).toLocaleDateString() : 'Not provided'],
-              ['Account status', selectedGuard.status || 'Not provided'],
+              ['Account status', accountStatusLabel],
             ].map(([label, value]) => <div key={label} className="rounded border border-border-subtle bg-surface-elevated p-3"><dt className="text-xs font-semibold text-text-tertiary">{label}</dt><dd className="mt-1 break-words font-medium text-text-primary">{value}</dd></div>)}
           </dl>
           <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-4">

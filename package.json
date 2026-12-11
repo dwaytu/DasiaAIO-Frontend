@@ -70,5 +70,10 @@
     "typescript": "^5.9.3",
     "undici": "^8.0.1",
     "vite": "^7.3.7"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5"
+    }
   }
 }

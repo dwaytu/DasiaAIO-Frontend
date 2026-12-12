@@ -2,6 +2,7 @@ import { AlertTriangle, Check, CheckCircle2, MapPin, X } from 'lucide-react'
 import { FC, useEffect, useRef, useState } from 'react'
 import type { Incident } from '../../hooks/useIncidents'
 import { isEmergencyAudioBeaconEnabled, playTacticalSosChime } from '../../utils/tacticalAudio'
+import { registerBlockingOverlay, restoreOverlayFocus, trapOverlayTab } from '../../utils/blockingOverlay'
 
 // Do not replay an alarm for an incident an operator is merely revisiting.
 // One minute covers normal polling and rendering delay while keeping the alert
@@ -17,6 +18,8 @@ interface SosAlertDialogProps {
 
 const SosAlertDialog: FC<SosAlertDialogProps> = ({ incident, onUpdateStatus, onDismiss, onFocusMap }) => {
   const dismissButtonRef = useRef<HTMLButtonElement>(null)
+  const backdropRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
   const [processing, setProcessing] = useState<'acknowledge' | 'resolve' | ''>('')
   const [error, setError] = useState('')
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
@@ -24,7 +27,22 @@ const SosAlertDialog: FC<SosAlertDialogProps> = ({ incident, onUpdateStatus, onD
   const responseTime = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:${String(elapsedSeconds % 60).padStart(2, '0')}`
 
   useEffect(() => {
+    const backdrop = backdropRef.current
+    const panel = panelRef.current
+    if (!backdrop || !panel) return
+    const trigger = document.activeElement
     dismissButtonRef.current?.focus()
+    const overlay = registerBlockingOverlay(backdrop)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (overlay.isTopmost()) trapOverlayTab(event, panel)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      const wasTopmost = overlay.isTopmost()
+      overlay.release()
+      if (wasTopmost) restoreOverlayFocus(trigger)
+    }
   }, [incident.id])
 
   useEffect(() => {
@@ -74,13 +92,19 @@ const SosAlertDialog: FC<SosAlertDialogProps> = ({ incident, onUpdateStatus, onD
 
   return (
     <div
+      ref={backdropRef}
       className="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/75 p-4 pt-6 backdrop-blur-[var(--modal-backdrop-blur)] animate-fade-in sm:items-center"
       role="presentation"
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !processing) onDismiss()
+        if (event.key === 'Escape' && !processing && !event.defaultPrevented) {
+          event.preventDefault()
+          onDismiss()
+        }
       }}
     >
       <section
+        ref={panelRef}
+        tabIndex={-1}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="sos-alert-title"
@@ -151,11 +175,11 @@ const SosAlertDialog: FC<SosAlertDialogProps> = ({ incident, onUpdateStatus, onD
           <button
             type="button"
             onClick={() => void handleStatusUpdate('investigating')}
-            disabled={Boolean(processing)}
+            disabled={Boolean(processing) || incident.status === 'investigating'}
             className="soc-btn soc-btn-warning min-h-11 px-4"
           >
             <Check className="h-4 w-4" aria-hidden="true" />
-            {processing === 'acknowledge' ? 'Acknowledging...' : 'Acknowledge'}
+            {processing === 'acknowledge' ? 'Acknowledging...' : incident.status === 'investigating' ? 'Acknowledged' : 'Acknowledge'}
           </button>
           <button
             type="button"

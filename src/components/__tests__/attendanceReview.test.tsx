@@ -1,10 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import AttendanceReviewAction from '../dashboard/AttendanceReviewAction'
 import TodaysShiftOperations from '../dashboard/TodaysShiftOperations'
-import { fetchJsonOrThrow } from '../../utils/api'
+import { fetchJsonOrThrow, HttpResponseError } from '../../utils/api'
 
 jest.mock('../../config', () => ({ API_BASE_URL: 'https://example.test' }))
-jest.mock('../../utils/api', () => ({ fetchJsonOrThrow: jest.fn(), getAuthHeaders: jest.fn() }))
+jest.mock('../../utils/api', () => ({
+  ...jest.requireActual('../../utils/api'),
+  fetchJsonOrThrow: jest.fn(),
+  getAuthHeaders: jest.fn(),
+}))
 
 const request = jest.mocked(fetchJsonOrThrow)
 const evidence = {
@@ -44,6 +48,40 @@ it('shows original evidence, converts Manila verified times, and reuses the requ
   })
   expect(retry[1]?.body).toBe(first[1]?.body)
   expect(action).toHaveFocus()
+})
+
+it('preserves the review draft and blocks saving until failed evidence reload is recovered', async () => {
+  request.mockResolvedValueOnce(evidence)
+    .mockRejectedValueOnce(new HttpResponseError('Attendance evidence changed.', 409))
+    .mockRejectedValueOnce(new Error('Could not load attendance evidence.'))
+    .mockResolvedValueOnce({ ...evidence, version: 'version-2' })
+    .mockResolvedValueOnce(evidence)
+  const onSaved = jest.fn()
+  render(<AttendanceReviewAction shiftId="shift-one" guardName="Island Guard" onSaved={onSaved} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Review attendance for Island Guard' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Review attendance' }))
+  fireEvent.change(await dialog.findByLabelText('Outcome'), { target: { value: 'partial_shift_worked' } })
+  const draftReason = 'Confirmed the departure in the site log.'
+  fireEvent.change(dialog.getByLabelText('Review reason'), { target: { value: draftReason } })
+  const save = dialog.getByRole('button', { name: 'Save decision' })
+  fireEvent.click(save)
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Attendance evidence changed')
+  expect(save).toBeDisabled()
+  fireEvent.click(dialog.getByRole('button', { name: 'Reload evidence' }))
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Could not load attendance evidence.')
+  expect(dialog.getByLabelText('Review reason')).toHaveValue(draftReason)
+  expect(save).toBeDisabled()
+  fireEvent.click(save)
+  expect(request).toHaveBeenCalledTimes(3)
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Reload evidence' }))
+  await waitFor(() => expect(save).toBeEnabled())
+  fireEvent.click(save)
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(String(request.mock.calls[4][1]?.body))).toMatchObject({
+    expectedVersion: 'version-2',
+    reason: draftReason,
+  })
 })
 
 it('shows action access and the shared status for reviewable shifts in Today’s Shifts', () => {

@@ -1,5 +1,35 @@
 import { expect, test } from '@playwright/test'
 
+test('the first invalid support submission shows all errors and focuses the first field', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 840 })
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'support-form-fixture')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'fixture-staff', username: 'staff', role: 'supervisor', legalConsentAccepted: true,
+    }))
+  })
+  let submissions = 0
+  await page.route('**/api/**', async (route) => {
+    if (!new URL(route.request().url()).pathname.startsWith('/api/support-tickets')) {
+      await route.fulfill({ json: [] })
+      return
+    }
+    if (route.request().method() === 'POST') submissions += 1
+    await route.fulfill({ json: { items: [], total: 0 } })
+  })
+
+  await page.goto('/support')
+  await page.getByRole('button', { name: 'New Ticket' }).click()
+  const category = page.getByLabel('Category')
+  await expect(category).toBeFocused()
+  await page.getByRole('button', { name: 'Submit Ticket' }).click()
+  await expect(category).toBeFocused()
+  await expect(category).toHaveAccessibleDescription('Please select a category.')
+  await expect(page.getByLabel('Subject')).toHaveAccessibleDescription('Subject is required.')
+  await expect(page.getByLabel('Description')).toHaveAccessibleDescription('Description must be at least 10 characters.')
+  expect(submissions).toBe(0)
+})
+
 for (const { width, theme } of [{ width: 1440, theme: 'dark' }, { width: 320, theme: 'light' }]) {
   test(`staff can find and act on support tickets at ${width}px in ${theme} mode`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 })

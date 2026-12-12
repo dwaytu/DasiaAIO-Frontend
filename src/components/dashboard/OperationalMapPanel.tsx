@@ -6,7 +6,7 @@ import L from 'leaflet'
 import { Activity, CalendarClock, Compass, MapPin, Pencil, Shield, Trash2, X } from 'lucide-react'
 import { Circle, CircleMarker, MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
-import { type ActiveGuard, type ClientSiteInput, type ClientSiteSetupInput, type GeofenceZoneInput, type GuardMovementTrail, type MapTrackingPoint, useOperationalMapData } from '../../hooks/useOperationalMapData'
+import { type ActiveGuard, type ClientSiteInput, type ClientSiteSetupInput, type GuardMovementTrail, type MapTrackingPoint, useOperationalMapData } from '../../hooks/useOperationalMapData'
 import { getPersonRecencyMinutes, getTrackingAccuracyMode } from '../../utils/trackingPolicy'
 import { useTheme } from '../../context/ThemeProvider'
 import { useAuth } from '../../hooks/useAuth'
@@ -275,8 +275,6 @@ const OperationalMapPanel: FC = () => {
     createClientSiteWithGeofence,
     updateClientSite,
     deleteClientSite,
-    createGeofenceZone,
-    updateGeofenceZone,
     fetchGuardPath,
     fetchActiveGuards,
     isElevatedUser,
@@ -850,6 +848,7 @@ const OperationalMapPanel: FC = () => {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (saving) return
     setFormError('')
     setSiteActionMessage('')
 
@@ -871,29 +870,16 @@ const OperationalMapPanel: FC = () => {
       return
     }
 
-    const checkInArea: GeofenceZoneInput = {
-      zoneType: 'radius',
-      radiusKm: siteCheckInRadiusKm,
-      isActive: true,
+    const setupInput: ClientSiteSetupInput = {
+      ...siteForm,
+      geofenceRadiusKm: siteCheckInRadiusKm,
     }
 
     try {
       setSaving(true)
       if (editingSiteId) {
-        await updateClientSite(editingSiteId, siteForm)
-        const existingRadiusZone = geofenceZones.find(
-          (zone) => zone.siteId === editingSiteId && zone.zoneType === 'radius',
-        )
-        if (existingRadiusZone) {
-          await updateGeofenceZone(existingRadiusZone.id, checkInArea)
-        } else {
-          await createGeofenceZone(editingSiteId, checkInArea)
-        }
+        await updateClientSite(editingSiteId, setupInput)
       } else {
-        const setupInput: ClientSiteSetupInput = {
-          ...siteForm,
-          geofenceRadiusKm: siteCheckInRadiusKm,
-        }
         await createClientSiteWithGeofence(setupInput)
       }
       setSiteForm(INITIAL_FORM)

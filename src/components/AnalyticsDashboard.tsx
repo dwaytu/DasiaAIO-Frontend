@@ -396,6 +396,27 @@ function AvailabilityComparison({ rows }: { rows: AvailabilityRow[] }) {
 
 type ReportingPeriod = { from: string; to: string }
 
+function isReportSection(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function hasReportSections(report: AnalyticsData): boolean {
+  const evaluations = report.evaluation_analytics
+  return [
+    report.overview,
+    report.resource_utilization,
+    report.mission_stats,
+    report.attendance_analytics,
+    report.performance_metrics,
+  ].every(isReportSection) && Array.isArray(report.attendance_trend) &&
+    (evaluations == null || (
+      isReportSection(evaluations) &&
+      Array.isArray(evaluations.rating_distribution) &&
+      (!(evaluations.total_evaluations > 0) || Number.isFinite(evaluations.average_rating))
+    )) &&
+    (report.evaluation_trend == null || Array.isArray(report.evaluation_trend))
+}
+
 function initialReportingPeriod(): ReportingPeriod {
   const to = toManilaDateInputValue(new Date().toISOString())
   const start = new Date(`${to}T00:00:00Z`)
@@ -458,7 +479,7 @@ const AnalyticsDashboard: FC<AnalyticsDashboardProps> = ({ user, onLogout, onVie
       }, 'Failed to fetch analytics')
 
       if (signal.aborted) return
-      if (data !== null && (Array.isArray(data) || !data.overview)) {
+      if (data !== null && !hasReportSections(data)) {
         throw new Error('Analytics results are unavailable. Try updating the report.')
       }
       if (data && (data.period?.from !== period.from || data.period?.to !== period.to)) {

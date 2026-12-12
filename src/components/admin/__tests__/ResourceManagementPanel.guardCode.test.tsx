@@ -136,7 +136,9 @@ describe('ResourceManagementPanel guard IDs', () => {
   it.each([
     ['active', 'Active'],
     ['inactive', 'Inactive'],
-    [null, 'Unavailable'],
+    [null, 'Active (legacy default)'],
+    [undefined, 'Active (legacy default)'],
+    ['', 'Unknown'],
   ])('displays account status %s in guard details', async (status, label) => {
     render(
       <ResourceManagementPanel

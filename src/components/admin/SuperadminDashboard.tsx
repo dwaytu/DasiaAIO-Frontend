@@ -25,7 +25,7 @@ import RejectApprovalDialog from '../shared/RejectApprovalDialog'
 import { CalendarPlus, ClipboardX, CalendarX2, Pencil, Target } from 'lucide-react'
 import OperationalShell from '../layout/OperationalShell'
 import { ROUTES, VIEW_TO_ROUTE } from '../../router/routes'
-import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
+import { fetchJsonOrThrow, getAuthHeaders, HttpResponseError } from '../../utils/api'
 import { formatVehicleIdentifier } from '../../utils/vehicleIdentifier'
 import ShiftStatusBadge from '../dashboard/ShiftStatusBadge'
 import Pagination from '../shared/Pagination'
@@ -315,6 +315,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const [assignmentResourcesError, setAssignmentResourcesError] = useState('')
   const [pendingApprovals, setPendingApprovals] = useState<PendingApprovalUser[]>([])
   const [approvalLoadError, setApprovalLoadError] = useState('')
+  const [approvalNotice, setApprovalNotice] = useState('')
   const [selectedApproval, setSelectedApproval] = useState<PendingApprovalUser | null>(null)
   const [rejectionApproval, setRejectionApproval] = useState<PendingApprovalUser | null>(null)
   const [approvalsLoading, setApprovalsLoading] = useState<boolean>(false)
@@ -1025,6 +1026,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
   const handleApprovalAction = async (targetUserId: string, action: 'approve' | 'reject', reason?: string): Promise<boolean> => {
     try {
       setProcessingApprovalId(targetUserId)
+      setApprovalNotice('')
       await fetchJsonOrThrow<any>(`${API_BASE_URL}/api/users/${targetUserId}/approval`, {
         method: 'PUT',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -1042,6 +1044,16 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
       setError('')
       return true
     } catch (err) {
+      if (err instanceof HttpResponseError && err.status === 404) {
+        const message = 'This guard account is no longer pending approval.'
+        setRejectionApproval((current) => current?.id === targetUserId ? null : current)
+        setSelectedApproval((current) => current?.id === targetUserId ? null : current)
+        setPendingApprovals((current) => current.filter(({ id }) => id !== targetUserId))
+        setApprovalNotice(message)
+        addNotification('info', 'Approval Queue Changed', message)
+        await fetchPendingApprovals()
+        return false
+      }
       const message = `Unable to ${action} this guard account. Try again.`
       setError(message)
       addNotification('error', 'Approval Action Failed', message)
@@ -1458,6 +1470,7 @@ const SuperadminDashboard: FC<SuperadminDashboardProps> = ({ user, onLogout, onV
                   <h2 id="approval-list-title" className="soc-section-title">Pending Guard Registrations</h2>
                   {!approvalLoadError && <p className="text-sm tabular-nums text-text-secondary">{pendingApprovals.length} waiting</p>}
                 </div>
+                {approvalNotice && <p role="status" className="mb-3 text-sm text-text-secondary">{approvalNotice}</p>}
                 {approvalLoadError && (
                   <div className="mb-3 rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning-text">
                     <p role="alert">Approvals could not refresh. {approvalLoadError}</p>

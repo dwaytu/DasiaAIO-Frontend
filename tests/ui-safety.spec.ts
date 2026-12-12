@@ -602,6 +602,38 @@ test('approval queue distinguishes failed, empty and actionable mobile records',
   await expect(details).toBeFocused()
 })
 
+test('a decision from another reviewer clears stale approval dialogs and reloads the queue', async ({ page }) => {
+  const applicant = {
+    id: 'fixture-stale-registration', full_name: 'Stale Fixture Guard', email: 'stale@example.test',
+    username: 'fixture-stale', role: 'guard', approval_status: 'pending', verified: true,
+    created_at: '2026-11-29T04:00:00Z',
+  }
+  let pending = true
+  let decisions = 0
+  await openWorkspace(page, 'admin', '/approvals', 'light', async (page) => {
+    await page.route('**/api/users/pending-approvals', (route) => route.fulfill({ json: { users: pending ? [applicant] : [] } }))
+    await page.route('**/api/users/fixture-stale-registration/approval', async (route) => {
+      expect(route.request().method()).toBe('PUT')
+      decisions += 1
+      pending = false
+      await route.fulfill({ status: 404, json: { error: 'Pending guard registration not found' } })
+    })
+  })
+
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  const details = page.getByRole('dialog', { name: 'Approval Details' })
+  await details.getByRole('button', { name: 'Reject', exact: true }).click()
+  const reject = page.getByRole('dialog', { name: 'REJECT REQUEST' })
+  await reject.getByRole('textbox', { name: /Reason for rejection/ }).fill('The duty records were checked.')
+  await reject.getByRole('button', { name: 'Reject request', exact: true }).click()
+
+  await expect(reject).toBeHidden()
+  await expect(details).toBeHidden()
+  await expect(page.getByRole('status').filter({ hasText: 'This guard account is no longer pending approval.' }).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No pending approvals' })).toBeVisible()
+  expect(decisions).toBe(1)
+})
+
 test('trip actions fit the mobile card and details restores focus', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 720 })
   const trip = {

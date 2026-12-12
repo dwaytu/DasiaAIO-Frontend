@@ -52,6 +52,59 @@ test('feedback stars are visibly filled after rating and for saved feedback', as
   await expect(savedStars.first()).not.toHaveCSS('fill', 'none')
 })
 
+test('feedback keeps the draft when a successful HTTP response lacks a save confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 880 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  let submissions = 0
+  await page.route('**/api/feedback', async route => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ rating: 4, comments: 'A feedback draft.' })
+    submissions += 1
+    if (submissions === 1) return route.fulfill({ json: {} })
+    return route.fulfill({ json: { id: 'saved-feedback' } })
+  })
+
+  await openAuthenticatedRoute(page, '/feedback')
+  const rating = page.getByRole('radio', { name: 'Rate 4 out of 5' })
+  await page.locator('label').filter({ has: rating }).click()
+  const comments = page.getByRole('textbox', { name: 'Comments (optional)' })
+  await comments.fill('A feedback draft.')
+  const submit = page.getByRole('button', { name: 'Submit Feedback' })
+  await submit.click()
+
+  await expect(page.getByRole('alert')).toContainText('Could not confirm that feedback was saved.')
+  await expect(page.getByRole('heading', { name: 'Feedback Received' })).toHaveCount(0)
+  await expect(comments).toHaveValue('A feedback draft.')
+  await expect(rating).toBeChecked()
+  expect(submissions).toBe(1)
+  await submit.click()
+  await expect(page.getByRole('heading', { name: 'Feedback Received' })).toBeVisible()
+  expect(submissions).toBe(2)
+})
+
+for (const width of [1440, 768]) {
+  test(`feedback reports keep partial records readable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ colorScheme: width === 1440 ? 'dark' : 'light' })
+    await page.route('**/api/feedback', route => route.fulfill({ json: [{
+      id: 'partial-feedback',
+      user_role: null,
+      rating: null,
+      comments: null,
+      created_at: null,
+    }] }))
+
+    await openAuthenticatedRoute(page, '/feedback-dashboard')
+    const records = width === 1440 ? page.getByRole('table') : page.getByRole('list', { name: 'Feedback submissions' })
+    await expect(records.getByText('Unknown user')).toBeVisible()
+    await expect(records.getByText('Unknown', { exact: true })).toBeVisible()
+    await expect(records.getByText('Not recorded')).toBeVisible()
+    await expect(records.getByText('No comment provided.')).toBeVisible()
+    await expect(records.getByText('Unknown date')).toBeVisible()
+    await expect(page.getByText('No ratings yet')).toBeVisible()
+  })
+}
+
 for (const width of [1440, 320]) {
   test(`feedback submissions show at most 20 per page at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })

@@ -78,12 +78,14 @@ jest.mock('../../../context/OperationalEventContext', () => ({
 }))
 
 const mockOperationalMapData = useOperationalMapData as jest.MockedFunction<typeof useOperationalMapData>
+const saveSiteSettings = jest.fn()
 
 describe('OperationalMapPanel tactical layers and asset inspector', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
     mockSetView.mockClear()
+    saveSiteSettings.mockReset()
     mockOperationalMapData.mockReturnValue({
       clientSites: [
         { id: 'site-1', name: 'Central Post', latitude: 7.44, longitude: 125.8, isActive: true },
@@ -115,10 +117,8 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
       error: '',
       lastUpdated: 'just now',
       createClientSiteWithGeofence: jest.fn(),
-      updateClientSite: jest.fn(),
+      updateClientSite: saveSiteSettings,
       deleteClientSite: jest.fn(),
-      createGeofenceZone: jest.fn(),
-      updateGeofenceZone: jest.fn(),
       fetchGuardPath: jest.fn().mockResolvedValue({ points: [], roadSegments: null }),
       fetchActiveGuards: jest.fn(() => new Promise(() => undefined)),
       isElevatedUser: true,
@@ -140,6 +140,33 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
     expect(mockSetView).not.toHaveBeenCalledWith([1, 2], expect.anything(), expect.anything())
     expect(consumeMapFocus(mockMapUser)).toBeUndefined()
     expect(sessionStorage.getItem(legacyKey)).toBeNull()
+  })
+
+  it('sends site details and radius together and keeps the draft if the combined save fails', async () => {
+    const user = userEvent.setup()
+    saveSiteSettings.mockRejectedValueOnce(new Error('Site settings unavailable.')).mockResolvedValueOnce(undefined)
+    render(<OperationalMapPanel />)
+    const settings = screen.getByText('Site settings', { exact: true })
+    Object.assign(settings.closest('details')!, { scrollIntoView: jest.fn() })
+    await user.click(settings)
+    await user.click(screen.getByRole('button', { name: 'Edit client site Central Post' }))
+    const address = screen.getByLabelText('Address or landmark')
+    const area = screen.getByLabelText('Guard check-in area')
+    await user.type(address, 'Fictional landmark')
+    await user.selectOptions(area, '0.5')
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    await user.click(save)
+    expect(await screen.findByText('Site settings unavailable.')).toBeVisible()
+    expect(address).toHaveValue('Fictional landmark')
+    expect(area).toHaveValue('0.5')
+    expect(saveSiteSettings).toHaveBeenCalledTimes(1)
+
+    await user.click(save)
+    expect(await screen.findByText('Client site updated.')).toBeVisible()
+    expect(saveSiteSettings.mock.calls).toEqual(Array.from({ length: 2 }, () => ['site-1', {
+      name: 'Central Post', address: 'Fictional landmark', latitude: 7.44,
+      longitude: 125.8, isActive: true, geofenceRadiusKm: 0.5,
+    }]))
   })
 
   it('centers the open map in response to a focus event', () => {
@@ -178,7 +205,7 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
   it('does not report coverage as available when live tracking access is unavailable', () => {
     mockOperationalMapData.mockReturnValue({
       clientSites: [], trackingPoints: [], geofenceAlerts: [], geofenceZones: [], loading: false, error: '', lastUpdated: '',
-      createClientSiteWithGeofence: jest.fn(), updateClientSite: jest.fn(), deleteClientSite: jest.fn(), createGeofenceZone: jest.fn(), updateGeofenceZone: jest.fn(),
+      createClientSiteWithGeofence: jest.fn(), updateClientSite: jest.fn(), deleteClientSite: jest.fn(),
       fetchGuardPath: jest.fn().mockResolvedValue([]), fetchActiveGuards: jest.fn(() => new Promise(() => undefined)), isElevatedUser: false, hasTrackingAccess: false,
     } as unknown as ReturnType<typeof useOperationalMapData>)
 
@@ -218,8 +245,6 @@ describe('OperationalMapPanel tactical layers and asset inspector', () => {
       createClientSiteWithGeofence: jest.fn(),
       updateClientSite: jest.fn(),
       deleteClientSite: jest.fn(),
-      createGeofenceZone: jest.fn(),
-      updateGeofenceZone: jest.fn(),
       fetchGuardPath: jest.fn().mockResolvedValue([]),
       fetchActiveGuards: jest.fn(() => new Promise(() => undefined)),
       isElevatedUser: true,

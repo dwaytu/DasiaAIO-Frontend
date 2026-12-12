@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { API_BASE_URL, ENABLE_TRACKING_WS } from '../config'
-import { AUTH_ACCESS_TOKEN_CHANGED_EVENT, fetchJsonOrThrow, getAuthHeaders, getAuthToken, refreshAuthSessionIfNeeded } from '../utils/api'
+import { AUTH_ACCESS_TOKEN_CHANGED_EVENT, fetchJsonOrThrow, getAuthHeaders, getAuthToken, HttpResponseError, refreshAuthSessionIfNeeded } from '../utils/api'
 import { withoutSampleCheckpoints } from '../utils/trackingTimeline'
 import {
   canProduceTrackingHeartbeat,
@@ -159,13 +159,6 @@ export interface GuardHeartbeatInput {
   status?: string
 }
 
-export interface GeofenceZoneInput {
-  zoneType: 'radius' | 'polygon'
-  radiusKm?: number
-  polygonPoints?: GeofencePoint[]
-  isActive?: boolean
-}
-
 interface UseOperationalMapDataResult {
   clientSites: MapClientSite[]
   trackingPoints: MapTrackingPoint[]
@@ -179,10 +172,8 @@ interface UseOperationalMapDataResult {
   lastUpdated: string
   createClientSite: (input: ClientSiteInput) => Promise<void>
   createClientSiteWithGeofence: (input: ClientSiteSetupInput) => Promise<void>
-  updateClientSite: (siteId: string, input: ClientSiteInput) => Promise<void>
+  updateClientSite: (siteId: string, input: ClientSiteInput | ClientSiteSetupInput) => Promise<void>
   deleteClientSite: (siteId: string) => Promise<void>
-  createGeofenceZone: (siteId: string, input: GeofenceZoneInput) => Promise<void>
-  updateGeofenceZone: (zoneId: string, input: GeofenceZoneInput) => Promise<void>
   deleteGeofenceZone: (zoneId: string) => Promise<void>
   sendGuardHeartbeat: (input: GuardHeartbeatInput) => Promise<void>
   fetchGuardHistory: (guardId: string, limit?: number) => Promise<GuardHistoryPoint[]>
@@ -354,18 +345,28 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
     await load()
   }, [isElevatedUser, load])
 
-  const updateClientSite = useCallback(async (siteId: string, input: ClientSiteInput) => {
+  const updateClientSite = useCallback(async (siteId: string, input: ClientSiteInput | ClientSiteSetupInput) => {
     if (!isElevatedUser) return
 
-    await fetchJsonOrThrow<any>(
-      `${API_BASE_URL}/api/tracking/client-sites/${siteId}`,
-      {
-        method: 'PUT',
-        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(input),
-      },
-      'Failed to update client site',
-    )
+    const includeGeofence = 'geofenceRadiusKm' in input
+    const path = `/api/tracking/client-sites/${encodeURIComponent(siteId)}${includeGeofence ? '/with-geofence' : ''}`
+    const failureMessage = includeGeofence
+      ? 'Could not confirm the site and check-in area update. Your changes are still here. Try again.'
+      : 'Failed to update client site'
+    try {
+      await fetchJsonOrThrow(
+        `${API_BASE_URL}${path}`,
+        {
+          method: 'PUT',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(input),
+        },
+        failureMessage,
+      )
+    } catch (error) {
+      if (includeGeofence && error instanceof HttpResponseError && error.status >= 500) throw new Error(failureMessage)
+      throw error
+    }
     await load()
   }, [isElevatedUser, load])
 
@@ -394,36 +395,6 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
         body: JSON.stringify(input),
       },
       'Failed to create client site and check-in area',
-    )
-    await load()
-  }, [isElevatedUser, load])
-
-  const createGeofenceZone = useCallback(async (siteId: string, input: GeofenceZoneInput) => {
-    if (!isElevatedUser) return
-
-    await fetchJsonOrThrow<any>(
-      `${API_BASE_URL}/api/tracking/client-sites/${siteId}/geofences`,
-      {
-        method: 'POST',
-        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(input),
-      },
-      'Failed to create geofence zone',
-    )
-    await load()
-  }, [isElevatedUser, load])
-
-  const updateGeofenceZone = useCallback(async (zoneId: string, input: GeofenceZoneInput) => {
-    if (!isElevatedUser) return
-
-    await fetchJsonOrThrow<any>(
-      `${API_BASE_URL}/api/tracking/geofences/${zoneId}`,
-      {
-        method: 'PUT',
-        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(input),
-      },
-      'Failed to update geofence zone',
     )
     await load()
   }, [isElevatedUser, load])
@@ -689,8 +660,6 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
       createClientSiteWithGeofence,
       updateClientSite,
       deleteClientSite,
-      createGeofenceZone,
-      updateGeofenceZone,
       deleteGeofenceZone,
       sendGuardHeartbeat,
       fetchGuardHistory,
@@ -713,8 +682,6 @@ export function useOperationalMapData(): UseOperationalMapDataResult {
       createClientSiteWithGeofence,
       updateClientSite,
       deleteClientSite,
-      createGeofenceZone,
-      updateGeofenceZone,
       deleteGeofenceZone,
       sendGuardHeartbeat,
       fetchGuardHistory,

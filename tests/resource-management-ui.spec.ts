@@ -60,8 +60,10 @@ for (const theme of ['dark', 'light']) {
       const download = page.waitForEvent('download')
       await page.getByRole('button', { name: 'Export Excel' }).click()
       expect((await request).method()).toBe('GET')
+      const exported = await download
+      expect(exported.suggestedFilename()).toMatch(new RegExp(`^sentinel-mdr-${exportKinds[index].replace(/_/g, '-')}-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.xlsx$`))
       const workbook = new ExcelJS.Workbook()
-      await workbook.xlsx.readFile((await (await download).path())!)
+      await workbook.xlsx.readFile((await exported.path())!)
       expect(workbook.getWorksheet(name)?.getCell('A4').value).toBe('Fixture reference')
     }
 

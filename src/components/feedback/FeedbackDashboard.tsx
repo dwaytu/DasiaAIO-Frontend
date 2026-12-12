@@ -13,10 +13,9 @@ import Pagination from '../shared/Pagination'
 
 type FeedbackRecord = {
   id: string
-  user_id: string
   user_name: string
   user_role: string
-  rating: number
+  rating: number | null
   comments: string
   created_at: string
 }
@@ -132,7 +131,15 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
       const payload = await response.json()
       if (!Array.isArray(payload) || !payload.every((record) => typeof record?.id === 'string' || typeof record?.id === 'number')) throw new Error('Feedback records are unavailable.')
       if (!signal?.aborted) {
-        setRecords(payload)
+        const normalizedRecords: FeedbackRecord[] = payload.map((record) => ({
+          id: String(record.id),
+          user_name: typeof record.user_name === 'string' ? record.user_name.trim() : '',
+          user_role: typeof record.user_role === 'string' ? record.user_role.trim() : '',
+          rating: typeof record.rating === 'number' && record.rating >= 1 && record.rating <= 5 ? record.rating : null,
+          comments: typeof record.comments === 'string' ? record.comments.trim() : '',
+          created_at: typeof record.created_at === 'string' ? record.created_at : '',
+        }))
+        setRecords(normalizedRecords)
         setPage(current => Math.min(current, Math.max(1, Math.ceil(payload.length / PAGE_SIZE))))
         setUpdatedAt(Date.now())
       }
@@ -160,8 +167,8 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
   const pageCount = Math.ceil(totalSubmissions / PAGE_SIZE)
   const pageStart = (page - 1) * PAGE_SIZE
   const visibleRecords = records.slice(pageStart, pageStart + PAGE_SIZE)
-  const validRatings = records.filter(({ rating }) => Number.isFinite(rating) && rating >= 1 && rating <= 5)
-  const averageRating = validRatings.length ? validRatings.reduce((sum, { rating }) => sum + rating, 0) / validRatings.length : null
+  const validRatings = records.map(({ rating }) => rating).filter((rating) => rating !== null)
+  const averageRating = validRatings.length ? validRatings.reduce((sum, rating) => sum + rating, 0) / validRatings.length : null
 
   return (
     <OperationalShell
@@ -227,10 +234,10 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
             <ul className="space-y-2 p-3 lg:hidden" aria-label="Feedback submissions">
               {visibleRecords.map((record) => (
                 <CompactRecord key={record.id} title={record.user_name || 'Unknown user'} status={feedbackRole(record)} fields={[
-                  { label: 'Rating', value: Number.isFinite(record.rating) ? `${record.rating}/5` : 'Not recorded' },
+                  { label: 'Rating', value: record.rating === null ? 'Not recorded' : `${record.rating}/5` },
                   { label: 'Submitted', value: formatDateTime(record.created_at) },
                 ]}>
-                  <p className="whitespace-pre-wrap wrap-anywhere text-sm text-text-secondary">{record.comments?.trim() || 'No comment provided.'}</p>
+                  <p className="whitespace-pre-wrap wrap-anywhere text-sm text-text-secondary">{record.comments || 'No comment provided.'}</p>
                 </CompactRecord>
               ))}
             </ul>
@@ -253,11 +260,11 @@ const FeedbackDashboard: FC<FeedbackDashboardProps> = ({ user, onLogout, onViewC
                         {feedbackRole(record)}
                       </td>
                       <td className="px-4 py-3 text-sm text-text-primary">
-                        <RatingStars rating={record.rating} />
+                        {record.rating === null ? 'Not recorded' : <RatingStars rating={record.rating} />}
                       </td>
                       <td className="px-4 py-3 text-sm text-text-secondary">
-                        {record.comments?.trim() ? (
-                          <p className="max-w-xl whitespace-pre-wrap wrap-anywhere">{record.comments.trim()}</p>
+                        {record.comments ? (
+                          <p className="max-w-xl whitespace-pre-wrap wrap-anywhere">{record.comments}</p>
                         ) : (
                           <p className="italic text-text-tertiary">No comment provided.</p>
                         )}

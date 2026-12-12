@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useId, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
-import { registerBlockingOverlay } from '../../utils/blockingOverlay'
+import { getOverlayFocusables, registerBlockingOverlay, restoreOverlayFocus, trapOverlayTab } from '../../utils/blockingOverlay'
 
 type SentinelModalSize = 'sm' | 'md' | 'lg'
 
@@ -25,9 +25,6 @@ const SIZE_CLASS: Record<SentinelModalSize, string> = {
   lg: 'max-w-2xl',
 }
 
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
 const SentinelModal = ({
   open,
   onClose,
@@ -46,7 +43,6 @@ const SentinelModal = ({
   const panelRef = useRef<HTMLDivElement | null>(null)
   const backdropRef = useRef<HTMLDivElement | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
-  const previousActiveElementRef = useRef<HTMLElement | null>(null)
   const onCloseRef = useRef(onClose)
   useEffect(() => {
     onCloseRef.current = () => {
@@ -58,24 +54,17 @@ const SentinelModal = ({
 
   useEffect(() => {
     const backdrop = backdropRef.current
-    if (!open || !backdrop) return
+    const panel = panelRef.current
+    if (!open || !backdrop || !panel) return
 
-    const getFocusableElements = () => {
-      if (!panelRef.current) return []
-      return Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (element) => !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
-          (element.checkVisibility?.({ visibilityProperty: true }) ?? true),
-      )
-    }
-
-    previousActiveElementRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousActiveElement = document.activeElement
     const initialFocus = initialFocusRef?.current ?? closeButtonRef.current
     initialFocus?.focus()
     if (document.activeElement !== initialFocus) {
-      getFocusableElements()[0]?.focus()
+      getOverlayFocusables(panel)[0]?.focus()
     }
-    if (!panelRef.current?.contains(document.activeElement)) {
-      panelRef.current?.focus()
+    if (!panel.contains(document.activeElement)) {
+      panel.focus()
     }
     const overlay = registerBlockingOverlay(backdrop)
 
@@ -88,29 +77,7 @@ const SentinelModal = ({
         return
       }
 
-      if (event.key !== 'Tab') return
-
-      const focusableElements = getFocusableElements()
-      if (focusableElements.length === 0) {
-        event.preventDefault()
-        panelRef.current?.focus()
-        return
-      }
-
-      const firstElement = focusableElements[0]
-      const lastElement = focusableElements[focusableElements.length - 1]
-
-      if (!focusableElements.includes(document.activeElement as HTMLElement)) {
-        event.preventDefault()
-        const nextElement = event.shiftKey ? lastElement : firstElement
-        nextElement.focus()
-      } else if (event.shiftKey && document.activeElement === firstElement) {
-        event.preventDefault()
-        lastElement.focus()
-      } else if (!event.shiftKey && document.activeElement === lastElement) {
-        event.preventDefault()
-        firstElement.focus()
-      }
+      trapOverlayTab(event, panel)
     }
 
     window.addEventListener('keydown', handleKeyDown)
@@ -119,12 +86,7 @@ const SentinelModal = ({
       window.removeEventListener('keydown', handleKeyDown)
       const wasTopmost = overlay.isTopmost()
       overlay.release()
-      if (!wasTopmost) return
-      const trigger = previousActiveElementRef.current
-      const target = trigger && trigger !== document.body && trigger.isConnected && !trigger.closest('[inert], [hidden], [aria-hidden="true"]') && (trigger.checkVisibility?.({ visibilityProperty: true }) ?? true)
-        ? trigger
-        : document.getElementById('maincontent')
-      if (!target?.closest('[inert]')) target?.focus()
+      if (wasTopmost) restoreOverlayFocus(previousActiveElement)
     }
   }, [dismissible, initialFocusRef, open])
 

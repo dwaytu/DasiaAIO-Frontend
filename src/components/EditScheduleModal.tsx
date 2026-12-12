@@ -1,7 +1,7 @@
 import { useState, useEffect, FC } from 'react'
 import { API_BASE_URL } from '../config'
 import { logError } from '../utils/logger'
-import { getAuthHeaders } from '../utils/api'
+import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import SentinelModal from './shared/SentinelModal'
 import {
   manilaScheduleToUtc,
@@ -20,11 +20,10 @@ interface Shift {
   status: string
 }
 
-interface User {
+interface ApprovedGuard {
   id: string
   username: string
   full_name?: string
-  role: string
 }
 
 interface ClientSiteOption {
@@ -41,7 +40,10 @@ interface EditScheduleModalProps {
 }
 
 const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave, onDelete }) => {
-  const [guards, setGuards] = useState<User[]>([])
+  const [guards, setGuards] = useState<ApprovedGuard[]>([])
+  const [guardsLoading, setGuardsLoading] = useState(true)
+  const [guardsError, setGuardsError] = useState(false)
+  const [guardLoadAttempt, setGuardLoadAttempt] = useState(0)
   const [clientSites, setClientSites] = useState<ClientSiteOption[]>([])
   const [formData, setFormData] = useState({
     guardId: shift?.guard_id || '',
@@ -52,6 +54,8 @@ const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave,
   })
   const [loading, setLoading] = useState(false)
   const [clientSitesLoading, setClientSitesLoading] = useState(false)
+  const [clientSitesError, setClientSitesError] = useState(false)
+  const [siteLoadAttempt, setSiteLoadAttempt] = useState(0)
   const [error, setError] = useState('')
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -71,31 +75,40 @@ const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave,
 
   useEffect(() => {
     const controller = new AbortController()
-    void fetchGuards(controller.signal)
     void fetchClientSites(controller.signal)
     return () => controller.abort()
-  }, [])
+  }, [siteLoadAttempt])
 
-  const fetchGuards = async (signal: AbortSignal) => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/users`, {
-        headers: getAuthHeaders(),
-        signal
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    setGuardsError(false)
+    setGuardsLoading(true)
+
+    void fetchJsonOrThrow<ApprovedGuard[]>(`${API_BASE_URL}/api/guards`, {
+      headers: getAuthHeaders(),
+      signal,
+    }, 'Could not load approved guards')
+      .then((data) => {
+        if (!Array.isArray(data)) throw new Error('Invalid approved guard roster')
+        if (!signal.aborted) setGuards(data)
+      })
+      .catch((err) => {
+        if (signal.aborted) return
+        logError('Error fetching approved guards:', err)
+        setGuardsError(true)
+      })
+      .finally(() => {
+        if (!signal.aborted) setGuardsLoading(false)
       })
 
-      if (!response.ok) throw new Error('Failed to fetch guards')
-
-      const data = await response.json()
-      if (signal.aborted) return
-      setGuards(data.users.filter((u: User) => u.role === 'guard' || u.role === 'user'))
-    } catch (err) {
-      if (!signal.aborted) logError('Error fetching guards:', err)
-    }
-  }
+    return () => controller.abort()
+  }, [guardLoadAttempt])
 
   const fetchClientSites = async (signal: AbortSignal) => {
     try {
       setClientSitesLoading(true)
+      setClientSitesError(false)
       const response = await fetch(`${API_BASE_URL}/api/tracking/client-sites`, {
         headers: getAuthHeaders(),
         signal,
@@ -103,21 +116,25 @@ const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave,
 
       if (!response.ok) throw new Error('Failed to fetch client sites')
 
-      const data = await response.json() as { sites?: ClientSiteOption[] }
-      const sites = Array.isArray(data.sites) ? data.sites : []
+      const data = await response.json() as { sites?: ClientSiteOption[] } | null
+      if (!Array.isArray(data?.sites)) throw new Error('Invalid client sites')
+      const sites = data.sites
       const activeSites = sites.filter((site) => site.isActive !== false)
       if (signal.aborted) return
       setClientSites(activeSites.length > 0 ? activeSites : sites)
     } catch (err) {
       if (signal.aborted) return
       logError('Error fetching client sites:', err)
-      setClientSites([])
+      setClientSitesError(true)
     } finally {
       if (!signal.aborted) setClientSitesLoading(false)
     }
   }
 
   if (!shift) return null
+
+  const guardIsEligible = guards.some((guard) => guard.id === formData.guardId)
+  const canSave = !loading && !guardsLoading && !guardsError && guardIsEligible
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target
@@ -129,6 +146,7 @@ const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave,
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canSave) return
     setLoading(true)
     setError('')
 
@@ -228,15 +246,42 @@ const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave,
             value={formData.guardId}
             onChange={handleChange}
             required
+            disabled={guardsLoading || guardsError || guards.length === 0}
+            aria-describedby="edit-schedule-guard-help"
             className="soc-form-control w-full"
           >
-            <option value="">Select a guard</option>
+            <option value="">{guardsLoading ? 'Loading approved guards…' : 'Select a guard'}</option>
+            {formData.guardId === shift.guard_id && !guardIsEligible && (
+              <option value={shift.guard_id} disabled>
+                {shift.guard_name || shift.guard_username || 'Current guard'} (current)
+              </option>
+            )}
             {guards.map(guard => (
               <option key={guard.id} value={guard.id}>
                 {guard.full_name || guard.username} (@{guard.username})
               </option>
             ))}
           </select>
+          <div id="edit-schedule-guard-help" className="mt-1 text-xs text-text-secondary">
+            {guardsError ? (
+              <>
+                <p role="alert">Could not load approved guards.</p>
+                <button
+                  type="button"
+                  className="soc-btn-secondary mt-2"
+                  onClick={() => setGuardLoadAttempt((attempt) => attempt + 1)}
+                >
+                  Retry approved guards
+                </button>
+              </>
+            ) : guardsLoading ? (
+              <p role="status">Loading approved guards…</p>
+            ) : guards.length === 0 ? (
+              <p>No approved guards are available. Ask an administrator to check the guard roster.</p>
+            ) : !guardIsEligible && formData.guardId ? (
+              <p>The current guard is unavailable for scheduling. Select an approved guard to save your changes.</p>
+            ) : null}
+          </div>
         </div>
 
         <div>
@@ -249,6 +294,7 @@ const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave,
             required
             className="soc-form-control w-full"
             disabled={clientSitesLoading || (clientSites.length === 0 && !formData.clientSite)}
+            aria-describedby="edit-schedule-site-help"
           >
             <option value="">
               {clientSitesLoading ? 'Loading client sites...' : 'Select client site'}
@@ -264,11 +310,18 @@ const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave,
               </option>
             ) : null}
           </select>
-          {clientSites.length === 0 && !clientSitesLoading ? (
-            <p className="mt-1 text-xs text-text-tertiary">
-              No client sites found. Create one first in Operations Map or Resource Management.
-            </p>
-          ) : null}
+          <div id="edit-schedule-site-help" className="mt-1 text-xs text-text-secondary">
+            {clientSitesError ? (
+              <>
+                <p role="alert">Could not load client sites.</p>
+                <button type="button" className="soc-btn-secondary mt-2" onClick={() => setSiteLoadAttempt((attempt) => attempt + 1)}>
+                  Retry client sites
+                </button>
+              </>
+            ) : clientSites.length === 0 && !clientSitesLoading ? (
+              <p>No client sites found. Create one first in Operations Map or Resource Management.</p>
+            ) : null}
+          </div>
         </div>
 
         <div>
@@ -316,7 +369,7 @@ const EditScheduleModal: FC<EditScheduleModalProps> = ({ shift, onClose, onSave,
           <button
             type="submit"
             className="soc-btn-primary"
-            disabled={loading}
+            disabled={!canSave}
           >
             {loading ? 'Saving...' : 'Save Changes'}
           </button>

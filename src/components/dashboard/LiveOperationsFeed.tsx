@@ -1,7 +1,9 @@
 import { FC } from 'react'
-import { Check, CheckCircle2, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useOperationalEvent } from '../../context/OperationalEventContext'
+import type { Incident, IncidentActionState } from '../../hooks/useIncidents'
 import EventTimestamp from './EventTimestamp'
+import IncidentStatusActions from './IncidentStatusActions'
 
 export type FeedCategory = 'guard' | 'mission' | 'equipment' | 'system'
 
@@ -10,11 +12,13 @@ export interface LiveFeedItem {
   category: FeedCategory
   timestamp?: string
   description: string
+  incidentStatus?: Incident['status']
 }
 
 interface LiveOperationsFeedProps {
   items: LiveFeedItem[]
   onDismiss?: (itemId: string) => void
+  incidentActions?: Record<string, IncidentActionState>
   onUpdateIncidentStatus?: (incidentId: string, status: 'investigating' | 'resolved') => Promise<void>
 }
 
@@ -60,7 +64,7 @@ const categoryIcon: Record<FeedCategory, JSX.Element> = {
   ),
 }
 
-const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onUpdateIncidentStatus }) => {
+const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, incidentActions, onUpdateIncidentStatus }) => {
   const { selectedEventId, selectEvent } = useOperationalEvent()
 
   return (
@@ -115,30 +119,8 @@ const LiveOperationsFeed: FC<LiveOperationsFeedProps> = ({ items, onDismiss, onU
                 </button>
 
                 {isIncidentItem && incidentId && onUpdateIncidentStatus && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void onUpdateIncidentStatus(incidentId, 'investigating')
-                      }}
-                      className="soc-btn-primary min-h-11 px-3 text-xs"
-                      aria-label={`Acknowledge ${item.description}`}
-                    >
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                      Acknowledge
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void onUpdateIncidentStatus(incidentId, 'resolved')
-                      }}
-                      className="soc-btn-secondary min-h-11 px-3 text-xs"
-                      aria-label={`Resolve ${item.description}`}
-                    >
-                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                      Resolve
-                    </button>
-                  </div>
+                  <IncidentStatusActions label={item.description} status={item.incidentStatus} action={incidentActions?.[incidentId]}
+                    onUpdate={(status) => onUpdateIncidentStatus(incidentId, status)} />
                 )}
 
               </article>

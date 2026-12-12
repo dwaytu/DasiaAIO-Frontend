@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import GuardPostChecks from '../guards/GuardPostChecks'
 import PostCheckOperations from '../dashboard/PostCheckOperations'
-import { fetchJsonOrThrow } from '../../utils/api'
+import { fetchJsonOrThrow, HttpResponseError } from '../../utils/api'
 import type { PostCheck } from '../../utils/postChecks'
 
 jest.mock('../../config', () => ({ API_BASE_URL: 'https://example.test' }))
 jest.mock('../../utils/api', () => ({
+  HttpResponseError: jest.requireActual('../../utils/api').HttpResponseError,
   fetchJsonOrThrow: jest.fn(),
   getAuthHeaders: (headers: Record<string, string>) => ({ ...headers, Authorization: 'Bearer test-token' }),
 }))
@@ -78,6 +79,26 @@ it('keeps an offline prompt and records a late receipt only after reconnection a
   expect(await screen.findByText(/Late response received/)).toBeVisible()
   expect(fetchPostChecks).toHaveBeenCalledWith('https://example.test/api/post-checks/check-1/respond', expect.objectContaining({ method: 'POST' }), expect.any(String))
   expect(screen.queryByRole('button', { name: 'Respond to post check' })).not.toBeInTheDocument()
+})
+
+it('confirms a guard reply from the matching saved check when the response is lost', async () => {
+  const otherReceipt = { ...LATE_RESPONSE, id: 'unrelated-check' }
+  let checks = [CHECK, otherReceipt]
+  fetchPostChecks.mockImplementation(async (input) => {
+    if (String(input).endsWith('/respond')) throw new Error('Connection dropped.')
+    return { checks }
+  })
+
+  render(<GuardPostChecks online showWhenIdle={false} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Respond to post check' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connection dropped.')
+
+  checks = [LATE_RESPONSE, otherReceipt]
+  fireEvent.focus(window)
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(screen.getByText(/Late response received/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Respond to post check' })).not.toBeInTheDocument()
+  expect(fetchPostChecks.mock.calls.filter(([url]) => String(url).endsWith('/respond'))).toHaveLength(1)
 })
 
 it('keeps late responses in the follow-up queue and sends supervisor resolution without pilot settings access', async () => {
@@ -213,4 +234,55 @@ it('shows pending checks to supervisors without exposing the manual send action'
   fireEvent.click(await screen.findByText('Pilot shifts and exceptions'))
   expect(screen.getByText(/Post check pending\. Response due/)).toBeVisible()
   expect(screen.queryByRole('button', { name: /Send post check now/ })).not.toBeInTheDocument()
+})
+
+it('confirms the saved manual post check after a dropped reply and stays confirmed after the guard responds', async () => {
+  jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-28T00:15:00Z'))
+  let checks: PostCheck[] = []
+  fetchPostChecks.mockImplementation(async (input, init) => {
+    if (String(input).endsWith('/trigger')) {
+      const { requestId } = JSON.parse(String(init?.body)) as { requestId: string }
+      checks = [{ ...CHECK, id: requestId }]
+      throw new Error('Connection dropped.')
+    }
+    return { ...MANAGEMENT_DATA, checks, canConfigure: true }
+  })
+
+  render(<PostCheckOperations />)
+  fireEvent.click(await screen.findByText('Pilot shifts and exceptions'))
+  fireEvent.click(screen.getByRole('button', { name: 'Send post check now for Guard One' }))
+  expect(await screen.findByText('Post check sent to Guard One.')).toBeVisible()
+  expect(screen.getByText(/Post check pending\. Response due/)).toBeVisible()
+  checks = checks.map((check) => ({ ...check, respondedAt: '2026-11-28T00:16:00Z' }))
+  fireEvent(document, new Event('visibilitychange'))
+  expect(await screen.findByRole('button', { name: 'Send post check now for Guard One' })).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByText('Post check sent to Guard One.')).toBeVisible()
+  expect(fetchPostChecks.mock.calls.filter(([url]) => String(url).endsWith('/trigger'))).toHaveLength(1)
+})
+
+it('keeps a stale follow-up draft, blocks another save and refreshes the queue', async () => {
+  let checks: PostCheck[] = [LATE_RESPONSE]
+  fetchPostChecks.mockImplementation(async (input) => {
+    if (String(input).endsWith('/resolve')) {
+      checks = [{ ...LATE_RESPONSE, resolvedAt: '2026-11-28T00:23:00Z' }]
+      throw new HttpResponseError('This follow-up was already recorded.', 409)
+    }
+    return { ...MANAGEMENT_DATA, checks }
+  })
+  render(<PostCheckOperations />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Record follow-up for Guard One' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Record follow-up' }))
+  fireEvent.change(dialog.getByLabelText('Contact method'), { target: { value: 'phone' } })
+  fireEvent.change(dialog.getByLabelText('Outcome'), { target: { value: 'confirmed_present' } })
+  fireEvent.change(dialog.getByLabelText('Notes (optional)'), { target: { value: 'Keep this draft.' } })
+  const save = dialog.getByRole('button', { name: 'Save follow-up' })
+  fireEvent.click(save)
+  expect(await dialog.findByRole('alert')).toHaveTextContent('already recorded')
+  expect(save).toBeDisabled()
+  expect(dialog.getByLabelText('Notes (optional)')).toHaveValue('Keep this draft.')
+  fireEvent.click(dialog.getByRole('button', { name: 'Close dialog' }))
+  expect(await screen.findByText('Follow-up queue (0)')).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(fetchPostChecks.mock.calls.filter(([url]) => String(url).endsWith('/resolve'))).toHaveLength(1)
 })

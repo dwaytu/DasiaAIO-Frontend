@@ -1,9 +1,10 @@
 import { FC } from 'react'
+import type { Incident } from '../../hooks/useIncidents'
 
 export interface OpsAlert {
   id: string
   incidentId?: string
-  incidentStatus?: string
+  incidentStatus?: Incident['status']
   severity: 'critical' | 'warning' | 'info'
   title: string
   detail: string

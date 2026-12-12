@@ -139,6 +139,11 @@ const FeedbackForm: FC<FeedbackFormProps> = ({ user, onLogout, onViewChange, act
         throw new Error(message)
       }
 
+      const saved = await response.json().catch(() => null) as { id?: unknown } | null
+      if (typeof saved?.id !== 'string' || !saved.id.trim()) {
+        throw new Error('Could not confirm that feedback was saved. Try again.')
+      }
+
       setHasSubmitted(true)
       setSubmittedFromCurrentForm(true)
     } catch (error) {

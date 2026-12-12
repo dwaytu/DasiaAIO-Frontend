@@ -276,8 +276,12 @@ const GuardsTab: FC<{
   const [editUser, setEditUser] = useState<any>(null)
   const [passwordUser, setPasswordUser] = useState<any>(null)
   const [selectedGuard, setSelectedGuard] = useState<any>(null)
-  const accountStatus = typeof selectedGuard?.status === 'string' ? selectedGuard.status.trim() : ''
-  const accountStatusLabel = accountStatus ? accountStatus[0].toUpperCase() + accountStatus.slice(1) : 'Unavailable'
+  const hasExplicitAccountStatus = typeof selectedGuard?.status === 'string' && selectedGuard.status.trim().length > 0
+  const accountStatus = hasExplicitAccountStatus ? selectedGuard.status.trim() : ''
+  // Authentication treats a NULL status as active for legacy user records.
+  const accountStatusLabel = !hasExplicitAccountStatus
+    ? selectedGuard?.status == null ? 'Active (legacy default)' : 'Unknown'
+    : accountStatus[0].toUpperCase() + accountStatus.slice(1).toLowerCase()
   const [guardPendingRemoval, setGuardPendingRemoval] = useState<any>(null)
   const [newUser, setNewUser] = useState<UserCreationFormState>({
     fullName: '',

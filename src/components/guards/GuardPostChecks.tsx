@@ -12,7 +12,7 @@ interface GuardPostChecksProps {
 export default function GuardPostChecks({ online, showWhenIdle, onPendingChange }: GuardPostChecksProps) {
   const [checks, setChecks] = useState<PostCheck[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [responseError, setResponseError] = useState('')
+  const [responseError, setResponseError] = useState<{ checkId: string; message: string } | null>(null)
   const [responseReceipt, setResponseReceipt] = useState<PostCheck | null>(null)
   const [sendingId, setSendingId] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -59,7 +59,7 @@ export default function GuardPostChecks({ online, showWhenIdle, onPendingChange 
     const request = new AbortController()
     activeResponse.current = request
     setSendingId(check.id)
-    setResponseError('')
+    setResponseError(null)
     try {
       const result = await requestPostChecks<PostCheck>(`/${encodeURIComponent(check.id)}/respond`, 'Response could not be confirmed. Try again when connected.', {
         method: 'POST',
@@ -71,7 +71,10 @@ export default function GuardPostChecks({ online, showWhenIdle, onPendingChange 
       setLoadFailed(false)
     } catch (error) {
       if (!request.signal.aborted) {
-        setResponseError(error instanceof Error ? error.message : 'Response could not be confirmed. Try again when connected.')
+        setResponseError({
+          checkId: check.id,
+          message: error instanceof Error ? error.message : 'Response could not be confirmed. Try again when connected.',
+        })
       }
     } finally {
       activeResponse.current = null
@@ -85,7 +88,10 @@ export default function GuardPostChecks({ online, showWhenIdle, onPendingChange 
   const openChecks = checks?.filter((check) => !check.respondedAt && !check.cancelledAt && !check.resolvedAt) ?? []
   const hasPendingCheck = openChecks.length > 0
   useEffect(() => { onPendingChange?.(hasPendingCheck) }, [hasPendingCheck, onPendingChange])
-  const latestResponse = responseReceipt ?? checks?.filter((check) => check.respondedAt)
+  const recoveredResponse = responseError && checks?.find(
+    (check) => check.id === responseError.checkId && check.respondedAt,
+  )
+  const latestResponse = recoveredResponse ?? responseReceipt ?? checks?.filter((check) => check.respondedAt)
     .sort((left, right) => Date.parse(right.respondedAt!) - Date.parse(left.respondedAt!))[0]
   if (checks?.length === 0 && online && !loadFailed && !responseError) return null
   if (!showWhenIdle && openChecks.length === 0 && !responseReceipt && !responseError) return null
@@ -101,7 +107,7 @@ export default function GuardPostChecks({ online, showWhenIdle, onPendingChange 
         {openChecks.length > 0 && <p className="sr-only">{openChecks.length === 1 ? 'A post check is waiting.' : `${openChecks.length} post checks are waiting.`}</p>}
         {latestResponse && <p>{isLatePostCheck(latestResponse) ? 'Late response received' : 'Response received'} {formatPostCheckDate(latestResponse.respondedAt)}.</p>}
       </div>
-      {responseError && <p role="alert" className="text-sm text-danger-text">{responseError}</p>}
+      {responseError && !recoveredResponse && <p role="alert" className="text-sm text-danger-text">{responseError.message}</p>}
       {openChecks.length > 0 && (
         <ul className="divide-y divide-warning-border">
           {openChecks.map((check) => (

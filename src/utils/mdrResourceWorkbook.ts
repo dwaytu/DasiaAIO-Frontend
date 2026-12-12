@@ -51,7 +51,7 @@ export function resourceWorkbookSheet(kind: ResourceWorkbookKind, records: Resou
 
 export function downloadResourceWorkbook(kind: ResourceWorkbookKind, records: ResourceWorkbookRecord[]) {
   return downloadWorkbook(
-    `sentinel-mdr-${kind.replace(/_/g, '-')}-${workbookDateStamp()}.xlsx`,
+    `sentinel-mdr-${kind.replace(/_/g, '-')}-${workbookDateStamp()}`,
     [resourceWorkbookSheet(kind, records)],
   )
 }

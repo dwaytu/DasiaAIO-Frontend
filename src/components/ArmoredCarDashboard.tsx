@@ -4,6 +4,7 @@ import type { User } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
 import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
 import { logError } from '../utils/logger'
+import { isTripInProgress } from '../utils/tripManagement'
 import { Link } from 'react-router'
 import { ROUTES, VEHICLE_MAINTENANCE_URL } from '../router/routes'
 import OperationalShell from './layout/OperationalShell'
@@ -295,7 +296,7 @@ const ArmoredCarDashboard: React.FC<ArmoredCarDashboardProps> = ({ user, onLogou
   const availableCars = cars.filter((c) => c.status === 'available').length
   const allocatedCars = cars.filter((c) => c.status === 'allocated').length
   const maintenanceCars = cars.filter((c) => c.status === 'maintenance').length
-  const activeTrips = trips.filter((t) => t.status === 'in_transit').length
+  const activeTrips = trips.filter((trip) => isTripInProgress(trip.status)).length
   const inventoryMetric = (value: number) => loading ? 'Loading' : readWarning ? 'Unavailable' : value
 
   return (

@@ -143,7 +143,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, staffQueue }) => {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState('')
-  const [touched, setTouched] = useState({ category: false, subject: false, description: false })
+  const [showValidation, setShowValidation] = useState(false)
 
   const listRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLDivElement>(null)
@@ -258,13 +258,13 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, staffQueue }) => {
     )
   }
 
-  const categoryInvalid = touched.category && !category
-  const subjectInvalid = touched.subject && !subject.trim()
-  const descriptionInvalid = touched.description && description.trim().length < 10
+  const categoryInvalid = showValidation && !category
+  const subjectInvalid = showValidation && !subject.trim()
+  const descriptionInvalid = showValidation && description.trim().length < 10
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    setTouched({ category: true, subject: true, description: true })
+    setShowValidation(true)
 
     if (!canCreate || submitPending.current) return
     if (!category || !subject.trim() || description.trim().length < 10) {
@@ -297,7 +297,7 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, staffQueue }) => {
       setCategory('')
       setSubject('')
       setDescription('')
-      setTouched({ category: false, subject: false, description: false })
+      setShowValidation(false)
 
       setListRevision((revision) => revision + 1)
       setPage(1)
@@ -508,7 +508,6 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, staffQueue }) => {
                   ref={categoryRef}
                   value={category}
                   onChange={(e) => setCategory(e.target.value as Category)}
-                  onBlur={() => setTouched((p) => ({ ...p, category: true }))}
                   aria-required="true"
                   aria-invalid={categoryInvalid || undefined}
                   aria-describedby={categoryInvalid ? 'category-error' : undefined}
@@ -533,7 +532,6 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, staffQueue }) => {
                   type="text"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  onBlur={() => setTouched((p) => ({ ...p, subject: true }))}
                   aria-required="true"
                   aria-invalid={subjectInvalid || undefined}
                   aria-describedby={subjectInvalid ? 'subject-error' : undefined}
@@ -553,7 +551,6 @@ const SupportTickets: FC<SupportTicketsProps> = ({ userId, staffQueue }) => {
                   rows={4}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  onBlur={() => setTouched((p) => ({ ...p, description: true }))}
                   aria-required="true"
                   aria-invalid={descriptionInvalid || undefined}
                   aria-describedby={descriptionInvalid ? 'description-error' : undefined}

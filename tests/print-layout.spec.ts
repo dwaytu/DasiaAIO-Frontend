@@ -112,6 +112,31 @@ async function fulfillJson(route: Route, body: unknown) {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
 }
 
+test('analytics keeps printing disabled when a matching report is incomplete and can retry', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await installSession(page)
+  let isIncomplete = true
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url())
+    if (url.pathname !== '/api/analytics') return fulfillJson(route, [])
+    const period = Object.fromEntries(url.searchParams)
+    return fulfillJson(route, isIncomplete ? { overview: analyticsResponse.overview, period } : { ...analyticsResponse, period })
+  })
+
+  await page.goto('/analytics')
+  await expect(page.getByText('Failed to load analytics data')).toBeVisible()
+  const exportExcel = page.getByRole('button', { name: 'Export Excel' })
+  await expect(exportExcel).toBeDisabled()
+  const print = page.getByRole('button', { name: 'Print analytics report' })
+  await expect(print).toBeDisabled()
+  isIncomplete = false
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Operational snapshot' })).toBeVisible()
+  await expect(print).toBeEnabled()
+  await expect(exportExcel).toBeEnabled()
+})
+
 test('analytics keeps the displayed reporting period tied to loaded data', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 720 })
   await installSession(page)

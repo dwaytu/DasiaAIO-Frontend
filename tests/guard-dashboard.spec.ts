@@ -138,12 +138,12 @@ async function dismissLocationConsentIfPresent(page: Page): Promise<void> {
   await expect(consentDialog).not.toBeVisible()
 }
 
-async function bootstrapGuard(page: Page, mockApi = mockGuardDashboardApi, theme = 'dark'): Promise<void> {
-  await page.addInitScript(({ user, theme }) => {
-    localStorage.setItem('token', 'test-token')
+async function bootstrapGuard(page: Page, mockApi = mockGuardDashboardApi, theme = 'dark', token = 'test-token'): Promise<void> {
+  await page.addInitScript(({ user, theme, token }) => {
+    localStorage.setItem('token', token)
     localStorage.setItem('user', JSON.stringify(user))
     localStorage.setItem('sentinel-theme', theme)
-  }, { user: guardUser, theme })
+  }, { user: guardUser, theme, token })
 
   await page.route('**/api/**', mockApi)
   await page.goto('/')
@@ -151,6 +151,111 @@ async function bootstrapGuard(page: Page, mockApi = mockGuardDashboardApi, theme
   await dismissLocationConsentIfPresent(page)
   await expect(page.locator('main, [role="main"]')).toBeVisible()
 }
+
+test('guard incident report confirms submission after closing the dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  let submissions = 0
+  await bootstrapGuard(page, async route => {
+    if (new URL(route.request().url()).pathname === '/api/incidents' && route.request().method() === 'POST') {
+      submissions += 1
+      await route.fulfill({ status: 201, json: { incidentId: 'fixture-incident' } })
+      return
+    }
+    await mockGuardDashboardApi(route)
+  })
+
+  const report = page.getByRole('button', { name: 'Report Incident' })
+  await report.click()
+  const dialog = page.getByRole('dialog', { name: 'Report Incident' })
+  await dialog.getByLabel('What happened?').fill('Fixture report from the assigned post.')
+  await dialog.getByRole('button', { name: 'Submit Report' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Incident report submitted.', { exact: true })).toBeVisible()
+  await expect(report).toBeFocused()
+  expect(submissions).toBe(1)
+})
+
+test('guard incident dialog keeps keyboard focus on the report and restores it on Escape', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.route('https://fonts.googleapis.com/**', route => route.abort())
+  await bootstrapGuard(page)
+
+  const trigger = page.getByRole('button', { name: 'Report Incident' })
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Report Incident' })
+  const description = dialog.getByLabel('What happened?')
+  const cancel = dialog.getByRole('button', { name: 'Cancel' })
+  await expect(description).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(cancel).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(description).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(trigger).toBeFocused()
+  await expect(page.getByRole('button', { name: /Emergency SOS/i })).toBeInViewport()
+})
+
+test('guard resends only their own failed offline actions using the current session', async ({ browser }) => {
+  // Inspect re-queued entries before the production worker can consume them.
+  const page = await browser.newPage({ serviceWorkers: 'block' })
+  try {
+    const makeToken = (sub: string, exp: number) => `fixture.${Buffer.from(JSON.stringify({ sub, exp })).toString('base64url')}.fixture`
+    const now = Math.floor(Date.now() / 1000)
+    const active = makeToken(guardUser.id, now + 3600)
+    const expired = makeToken(guardUser.id, now - 3600)
+    const other = makeToken('other-guard', now - 3600)
+    await page.route('https://fonts.googleapis.com/**', route => route.abort())
+    await bootstrapGuard(page, mockGuardDashboardApi, 'light', active)
+
+    await page.evaluate(async (owners) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('sentinel-offline', 1)
+        request.onupgradeneeded = () => request.result.createObjectStore('action-queue', { keyPath: 'id', autoIncrement: true })
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction('action-queue', 'readwrite')
+          const store = tx.objectStore('action-queue')
+          for (const token of owners) {
+            store.add({
+              url: '/api/incidents',
+              method: 'POST',
+              headers: { Authorization: `Bearer ${token}` },
+              attempts: 5,
+              maxAttempts: 5,
+              lastError: 'HTTP 401',
+            })
+          }
+          tx.oncomplete = () => { db.close(); resolve() }
+          tx.onerror = () => { db.close(); reject(tx.error) }
+        }
+      })
+    }, [expired, other])
+
+    await expect(page.getByText('1 saved action could not send.')).toBeVisible({ timeout: 8000 })
+    await page.getByRole('button', { name: 'Resend failed actions' }).click()
+    await expect(page.getByText('Resending 1 saved action.')).toBeVisible()
+
+    const queued = await page.evaluate(() => new Promise<{ attempts: number; headers: Record<string, string> }[]>((resolve, reject) => {
+      const request = indexedDB.open('sentinel-offline', 1)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const records = db.transaction('action-queue').objectStore('action-queue').getAll()
+        records.onsuccess = () => { db.close(); resolve(records.result) }
+        records.onerror = () => { db.close(); reject(records.error) }
+      }
+    }))
+    expect(queued.map(({ attempts, headers }) => ({ attempts, bearer: headers.Authorization }))).toEqual([
+      { attempts: 0, bearer: `Bearer ${active}` },
+      { attempts: 5, bearer: `Bearer ${other}` },
+    ])
+  } finally {
+    await page.close()
+  }
+})
 
 for (const theme of ['light', 'dark']) {
   test.describe(`320px guard workflow in ${theme}`, () => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FC } from 'reac
 import { CheckCircle2, Clock3, PackageCheck, Plus, RefreshCw, Wrench, X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { API_BASE_URL } from '../config'
-import { fetchJsonOrThrow, getAuthHeaders } from '../utils/api'
+import { fetchJsonOrThrow, getAuthHeaders, HttpResponseError } from '../utils/api'
 import OperationalShell from './layout/OperationalShell'
 import { getSidebarNav } from '../config/navigation'
 import OperationalPageHeader from './shared/OperationalPageHeader'
@@ -153,7 +153,7 @@ function getStatusBadgeColor(status: string): string {
 }
 
 function canCompleteRecord(status: string): boolean {
-  return ['scheduled', 'pending', 'in_progress'].includes(status.toLowerCase())
+  return ['scheduled', 'pending', 'in_progress'].includes(status.trim().toLowerCase())
 }
 
 const FirearmMaintenance: FC<Props> = ({ user, onLogout, onViewChange, activeView }) => {
@@ -287,6 +287,8 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
 
   const availableAssets = assets.filter(({ status }) => status.trim().toLowerCase() === 'available')
   const schedulableAssets = showVehicles ? assets : availableAssets
+  const completionStillOpen = completionTarget !== null
+    && maintenances.some(({ id, status }) => id === completionTarget.id && canCompleteRecord(status))
   const maintenanceSummary = useMemo(() => {
     const countStatus = (status: string) => maintenances.filter((item) => item.status.toLowerCase() === status).length
 
@@ -309,7 +311,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
 
   const handleSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (writePending.current) return
+    if (writePending.current || !dataAvailable) return
     setError('')
     setSuccess('')
 
@@ -347,6 +349,11 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
       await loadData(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : `Unable to schedule ${assetName} maintenance`)
+      if (!showVehicles && err instanceof HttpResponseError && err.status === 409) {
+        setScheduleForm((form) => ({ ...form, assetId: '' }))
+        await loadData(true)
+        scheduleAssetInput.current?.focus()
+      }
     } finally {
       writePending.current = false
       setSubmitting(null)
@@ -363,7 +370,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
 
   const handleComplete = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!completionTarget || writePending.current) return
+    if (!completionTarget || !completionStillOpen || !dataAvailable || writePending.current) return
 
     setError('')
     setSuccess('')
@@ -385,11 +392,15 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
       )
       setCompletionTarget(null)
       setCompletionForm(EMPTY_COMPLETION)
-      setSuccess(showVehicles ? 'Armored car maintenance completed.' : 'Firearm maintenance completed and the firearm is available again.')
+      setSuccess(`${assetHeading} maintenance completed.`)
       await loadData(true)
       recordsHeading.current?.focus()
     } catch (err) {
       setError(err instanceof Error ? err.message : `Unable to complete ${assetName} maintenance`)
+      if (!showVehicles && err instanceof HttpResponseError && err.status === 409) {
+        await loadData(true)
+        completionHeading.current?.focus()
+      }
     } finally {
       writePending.current = false
       setSubmitting(null)
@@ -527,7 +538,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
               <input value={scheduleForm.notes} onChange={(event) => setScheduleForm({ ...scheduleForm, notes: event.target.value })} placeholder="Optional" className="mt-1 min-h-10 w-full rounded border border-border bg-surface px-3 text-text-primary" />
             </label> : null}
             <div className="flex justify-end md:col-span-2">
-              <button type="submit" disabled={submitting !== null || schedulableAssets.length === 0} className="soc-btn-primary inline-flex min-h-10 items-center gap-2 px-4 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="submit" disabled={!dataAvailable || submitting !== null || schedulableAssets.length === 0} className="soc-btn-primary inline-flex min-h-10 items-center gap-2 px-4 disabled:cursor-not-allowed disabled:opacity-60">
                 <CheckCircle2 size={16} aria-hidden="true" />
                 {submitting === 'schedule' ? 'Scheduling...' : 'Schedule maintenance'}
               </button>
@@ -546,12 +557,16 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
             </div>
             <button type="button" disabled={submitting !== null} onClick={() => {
               setCompletionTarget(null)
-              completionTrigger.current?.focus()
+              setError('')
+              const trigger = completionTrigger.current
+              if (trigger?.isConnected) trigger.focus()
+              else recordsHeading.current?.focus()
             }} className="soc-btn-secondary" title="Cancel completion">
               <X size={16} aria-hidden="true" /> Cancel
             </button>
           </div>
           <form onSubmit={handleComplete} className="grid gap-4 md:grid-cols-3">
+            {!completionStillOpen && <p className="text-sm text-warning-text md:col-span-3">This record is closed. Cancel to return to the latest records.</p>}
             {showVehicles ? (
               <p className="text-sm text-text-secondary md:col-span-3">Confirm that this service is complete.</p>
             ) : <>
@@ -566,7 +581,7 @@ function MaintenanceRecords({ user, showVehicles }: { user: Props['user']; showV
             </label>
             </>}
             <div className="flex justify-end md:col-span-3">
-              <button type="submit" disabled={submitting !== null} className="soc-btn-primary inline-flex min-h-10 items-center gap-2 px-4 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="submit" disabled={!dataAvailable || !completionStillOpen || submitting !== null} className="soc-btn-primary inline-flex min-h-10 items-center gap-2 px-4 disabled:cursor-not-allowed disabled:opacity-60">
                 <CheckCircle2 size={16} aria-hidden="true" />
                 {submitting === 'complete' ? 'Completing...' : 'Complete maintenance'}
               </button>

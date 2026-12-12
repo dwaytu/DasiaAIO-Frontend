@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { API_BASE_URL } from '../../config'
-import { fetchJsonOrThrow, getAuthHeaders } from '../../utils/api'
+import { fetchJsonOrThrow, getAuthHeaders, HttpResponseError } from '../../utils/api'
 import { MANILA_TIME_ZONE } from '../../utils/scheduleDateTime'
 import { reliefTime, shiftStatusLabel } from '../../utils/shiftRelief'
 import SentinelModal from '../shared/SentinelModal'
@@ -76,6 +76,7 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
   const [verifiedIn, setVerifiedIn] = useState('')
   const [verifiedOut, setVerifiedOut] = useState('')
   const [loading, setLoading] = useState(true)
+  const [evidenceLoadFailed, setEvidenceLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [reasonError, setReasonError] = useState('')
@@ -100,6 +101,7 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
       .then((data) => {
         if (request.signal.aborted) return
         setDetail(data)
+        setEvidenceLoadFailed(false)
         setOutcome((current) => data.allowedOutcomes.includes(current) ? current : data.review?.outcome || '')
         if (revision === 0) {
           setVerifiedIn(formatInput(data.review?.verifiedCheckIn))
@@ -107,7 +109,9 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
         }
       })
       .catch((cause) => {
-        if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load attendance evidence.')
+        if (request.signal.aborted) return
+        setEvidenceLoadFailed(true)
+        setError(cause instanceof Error ? cause.message : 'Could not load attendance evidence.')
       })
       .finally(() => { if (!request.signal.aborted) setLoading(false) })
     return () => request.abort()
@@ -115,7 +119,7 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!detail || loading || activeSave.current || !detail.allowedOutcomes.includes(outcome)) return
+    if (!detail || loading || evidenceLoadFailed || activeSave.current || !detail.allowedOutcomes.includes(outcome)) return
     setError('')
     if (!reason.trim()) {
       setReasonError('Enter a short reason with the evidence you used.')
@@ -155,7 +159,13 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
       onSaved()
       onClose()
     } catch (cause) {
-      if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not save the attendance decision.')
+      if (request.signal.aborted) return
+      if (cause instanceof HttpResponseError && cause.status === 409) {
+        setEvidenceLoadFailed(true)
+        setError('Attendance evidence changed. Reload evidence before saving.')
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Could not save the attendance decision.')
+      }
     } finally {
       activeSave.current = null
       if (!request.signal.aborted) setSaving(false)
@@ -267,11 +277,21 @@ function AttendanceReviewDialog({ shiftId, onClose, onSaved }: {
                   )}
                 </fieldset>
                 <div className="flex flex-wrap gap-2">
-                  <button type="submit" disabled={loading || saving} className="soc-btn soc-btn-primary min-h-11 px-3">{saving ? 'Saving decision…' : 'Save decision'}</button>
+                  <button type="submit" disabled={loading || saving || evidenceLoadFailed} className="soc-btn soc-btn-primary min-h-11 px-3">{saving ? 'Saving decision…' : 'Save decision'}</button>
                   <button type="button" disabled={saving} onClick={onClose} className="soc-btn soc-btn-neutral min-h-11 px-3">Cancel</button>
                 </div>
               </form>
-            ) : <p className="text-sm text-text-secondary">This shift is no longer eligible for an attendance review.</p>}
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm text-text-secondary">This shift is no longer eligible for an attendance review.</p>
+                {reason && (
+                  <label className="block text-sm text-text-primary">
+                    Review reason
+                    <textarea readOnly rows={3} className="soc-form-control mt-1 w-full" value={reason} />
+                  </label>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>

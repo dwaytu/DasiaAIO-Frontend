@@ -5,6 +5,125 @@ const ExcelJS: typeof import('exceljs') = createRequire(import.meta.url)('excelj
 
 test.use({ serviceWorkers: 'block' })
 
+test('MDR admins can review a batch with final decisions reserved for superadmins', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'admin-mdr-fixture')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'admin-1', role: 'admin', username: 'Fixture admin', legalConsentAccepted: true,
+    }))
+  })
+  const path = '/api/mdr/batches/admin-review-fixture'
+  await page.route('**/api/**', async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case path:
+        return route.fulfill({ json: {
+          id: 'admin-review-fixture', filename: 'admin-review.xlsx', report_month: '2026-12', uploaded_by: 'Fixture admin',
+          status: 'reviewing', notes: 'resource_workbook', total_rows: 1, matched_rows: 1, created_at: '2026-12-01T00:00:00Z',
+        } })
+      case `${path}/review`:
+        return route.fulfill({ json: { items: [], total: 0 } })
+      default:
+        return route.fulfill({ json: [] })
+    }
+  })
+
+  await page.goto('/mdr-import/admin-review-fixture')
+  await expect(page.getByText(/Review the proposed changes below/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save approved records' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Reject Batch' })).toHaveCount(0)
+})
+
+test('MDR verifies a lost commit receipt without submitting the batch twice', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'spreadsheet-fixture')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'superadmin-1', role: 'superadmin', username: 'Reviewer', legalConsentAccepted: true,
+    }))
+  })
+  const path = '/api/mdr/batches/commit-fixture'
+  let status = 'reviewing'
+  let statusAvailable = true
+  let commits = 0
+  await page.route('**/api/**', async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case path:
+        if (!statusAvailable) return route.fulfill({ status: 503, json: {} })
+        return route.fulfill({ json: {
+          id: 'commit-fixture', filename: 'fixture.xlsx', report_month: '2026-12', uploaded_by: 'Fixture reviewer',
+          status, notes: 'resource_workbook', total_rows: 1, matched_rows: 1, created_at: '2026-12-01T00:00:00Z',
+        } })
+      case `${path}/review`:
+        return route.fulfill({ json: { items: [], total: 0 } })
+      case `${path}/commit`:
+        commits += 1
+        status = 'committed'
+        statusAvailable = false
+        return route.abort()
+      default:
+        return route.fulfill({ json: [] })
+    }
+  })
+
+  await page.goto('/mdr-import/commit-fixture')
+  const save = page.getByRole('button', { name: 'Save approved records' })
+  await save.click()
+  const unknown = page.getByRole('dialog', { name: 'Could not confirm whether the batch was saved' })
+  await expect(unknown).toBeVisible()
+  await unknown.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(save).toBeDisabled()
+  statusAvailable = true
+  await page.getByRole('button', { name: 'Check batch status' }).click()
+  const success = page.getByRole('dialog', { name: 'Resource updates saved' })
+  await expect(success.getByText('1 resource record updated.')).toBeVisible()
+  await success.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(save).toBeDisabled()
+  expect(commits).toBe(1)
+})
+
+test('MDR validates a row decision and keeps rejected batches read-only', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'mdr-row-fixture')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'admin-1', role: 'admin', username: 'Fixture reviewer', legalConsentAccepted: true,
+    }))
+  })
+  const path = '/api/mdr/batches/row-fixture'
+  let status = 'reviewing'
+  let writes = 0
+  await page.route('**/api/**', async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case path:
+        return route.fulfill({ json: {
+          id: 'row-fixture', filename: 'row-fixture.xlsx', report_month: '2026-12', uploaded_by: 'Reviewer',
+          status, total_rows: 1, error_rows: 1, created_at: '2026-12-01T00:00:00Z',
+        } })
+      case `${path}/review`:
+        return route.fulfill({ json: { items: [{
+          id: 'row-4', sheet_name: 'ROSTER', row_number: 4, match_status: 'error',
+        }], total: 1 } })
+      case '/api/mdr/staging/row-4/resolve':
+        writes += 1
+        return route.fulfill({ json: { status: 'resolved' } })
+      default:
+        return route.fulfill({ json: [] })
+    }
+  })
+  await page.goto('/mdr-import/row-fixture')
+  const row = page.getByRole('row').filter({ hasText: 'ROSTER #4' })
+  await row.getByLabel('Resolution for ROSTER row 4').selectOption('ignored')
+  await row.getByRole('button', { name: 'Apply Decision' }).click()
+  await expect(row.getByLabel('Resolution note for ROSTER row 4')).toBeFocused()
+  await expect(page.getByText('Enter a resolution note for ROSTER row 4.')).toBeVisible()
+  expect(writes).toBe(0)
+
+  status = 'rejected'
+  await page.reload()
+  await expect(row.getByText('Batch closed for changes')).toBeVisible()
+  await expect(row.getByRole('combobox')).toHaveCount(0)
+  await expect(row.getByRole('button', { name: 'Apply Decision' })).toHaveCount(0)
+})
+
 const mdrCsv = [
   'SENTINEL MDR RESOURCE EXPORT',
   '',

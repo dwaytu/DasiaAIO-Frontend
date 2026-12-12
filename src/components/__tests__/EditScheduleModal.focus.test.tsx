@@ -4,7 +4,10 @@ import userEvent from '@testing-library/user-event'
 import EditScheduleModal from '../EditScheduleModal'
 
 jest.mock('../../config', () => ({ API_BASE_URL: 'http://localhost:5000' }))
-jest.mock('../../utils/api', () => ({ getAuthHeaders: () => ({}) }))
+jest.mock('../../utils/api', () => ({
+  getAuthHeaders: () => ({}),
+  fetchJsonOrThrow: async () => [],
+}))
 
 const shift = {
   id: 'shift-1', guard_id: '', guard_username: '', client_site: 'North Gate',
@@ -17,9 +20,9 @@ function Host() {
 }
 
 it('returns focus to the invoking schedule button after cancellation', async () => {
-  jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => ({
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async () => ({
     ok: true,
-    json: async () => String(input).includes('/api/users') ? { users: [] } : { sites: [] },
+    json: async () => ({ sites: [] }),
   }) as Response)
   const user = userEvent.setup()
   render(<Host />)

@@ -1,16 +1,19 @@
 import { FC } from 'react'
-import { Check, CheckCircle2, Siren } from 'lucide-react'
+import { Siren } from 'lucide-react'
+import type { IncidentActionState } from '../../hooks/useIncidents'
 import { OpsAlert } from './OpsAlertFeed'
 import { useOperationalEvent } from '../../context/OperationalEventContext'
 import EventTimestamp from './EventTimestamp'
 import EmptyState from '../shared/EmptyState'
 import LoadingSkeleton from '../shared/LoadingSkeleton'
 import StatusBadge from './ui/StatusBadge'
+import IncidentStatusActions from './IncidentStatusActions'
 
 interface IncidentAlertFeedProps {
   alerts: OpsAlert[]
   loading?: boolean
   error?: string
+  incidentActions?: Record<string, IncidentActionState>
   onUpdateStatus?: (incidentId: string, status: 'investigating' | 'resolved') => Promise<void>
 }
 
@@ -26,7 +29,7 @@ const severityBorder: Record<OpsAlert['severity'], string> = {
   info: 'border-l-info',
 }
 
-const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false, error, onUpdateStatus }) => {
+const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false, error, incidentActions, onUpdateStatus }) => {
   const { selectedEventId, selectEvent } = useOperationalEvent()
   const criticalCount = alerts.filter((a) => a.severity === 'critical').length
 
@@ -54,6 +57,7 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false
               : 0
             const isOverdue = ageMinutes > 15
             const investigating = alert.incidentStatus === 'investigating'
+            const incidentId = alert.incidentId
 
             return (
               <article
@@ -76,32 +80,9 @@ const IncidentAlertFeed: FC<IncidentAlertFeedProps> = ({ alerts, loading = false
                 </button>
                 <p className="wrap-anywhere text-sm text-text-secondary">{alert.detail}</p>
 
-                {alert.incidentId && onUpdateStatus && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void onUpdateStatus(alert.incidentId!, 'investigating')
-                      }}
-                      className="soc-btn-primary min-h-11 px-3"
-                      disabled={investigating}
-                      aria-label={`Acknowledge ${alert.title}`}
-                    >
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                      {investigating ? 'Acknowledged' : 'Acknowledge'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void onUpdateStatus(alert.incidentId!, 'resolved')
-                      }}
-                      className={`${investigating ? 'soc-btn-primary' : 'soc-btn-secondary'} min-h-11 px-3`}
-                      aria-label={`Resolve ${alert.title}`}
-                    >
-                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                      Resolve
-                    </button>
-                  </div>
+                {incidentId && onUpdateStatus && (
+                  <IncidentStatusActions label={alert.title} status={alert.incidentStatus} action={incidentActions?.[incidentId]}
+                    onUpdate={(status) => onUpdateStatus(incidentId, status)} />
                 )}
               </article>
             )

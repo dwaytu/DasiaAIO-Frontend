@@ -32,12 +32,19 @@ interface IncidentListResponse {
   total?: number
 }
 
+export interface IncidentActionState {
+  pending?: boolean
+  error?: string
+}
+
 export function useIncidents(loadOnMount = true) {
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [receivedAt, setReceivedAt] = useState<number | null>(null)
   const [activeTotal, setActiveTotal] = useState<number | undefined>()
+  const [incidentActions, setIncidentActions] = useState<Record<string, IncidentActionState>>({})
+  const pendingWrites = useRef(new Set<string>())
   const hasLoadedOnceRef = useRef(false)
   const pendingRead = useRef<{ promise: Promise<void>; signal?: AbortSignal } | null>(null)
 
@@ -102,19 +109,36 @@ export function useIncidents(loadOnMount = true) {
   }, [refreshAfterWrite])
 
   const updateStatus = useCallback(async (id: string, status: Incident['status']): Promise<void> => {
-    await fetchJsonOrThrow<void>(
-      `${API_BASE_URL}/api/incidents/${id}/status`,
-      {
-        method: 'PATCH',
-        headers: {
-          ...getAuthHeaders(),
-          'Content-Type': 'application/json',
+    if (pendingWrites.current.has(id)) throw new Error('An update for this incident is already in progress.')
+    pendingWrites.current.add(id)
+    setIncidentActions((current) => ({ ...current, [id]: { pending: true } }))
+    try {
+      await fetchJsonOrThrow<void>(
+        `${API_BASE_URL}/api/incidents/${id}/status`,
+        {
+          method: 'PATCH',
+          headers: {
+            ...getAuthHeaders(),
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ status }),
         },
-        body: JSON.stringify({ status }),
-      },
-      'Failed to update incident status',
-    )
-    await refreshAfterWrite()
+        'Failed to update incident status. Try again.',
+      )
+      setIncidents((current) => current.map((incident) => incident.id === id ? { ...incident, status } : incident))
+      await refreshAfterWrite()
+      setIncidentActions((current) => {
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
+    } catch (err) {
+      const error = err instanceof Error ? err.message : 'Failed to update incident status. Try again.'
+      setIncidentActions((current) => ({ ...current, [id]: { error } }))
+      throw err
+    } finally {
+      pendingWrites.current.delete(id)
+    }
   }, [refreshAfterWrite])
 
   useEffect(() => {
@@ -129,7 +153,7 @@ export function useIncidents(loadOnMount = true) {
   ).length
 
   return {
-    incidents, activeCount, loading, error, receivedAt,
+    incidents, activeCount, loading, error, receivedAt, incidentActions,
     lastUpdated: receivedAt === null ? '' : new Date(receivedAt).toLocaleTimeString(),
     refresh, reportIncident, updateStatus,
   }

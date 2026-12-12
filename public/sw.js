@@ -76,7 +76,7 @@ async function removeActionById(id) {
   });
 }
 
-async function markActionFailure(item, errorMessage) {
+async function markActionFailure(item, errorMessage, needsSession = false) {
   const db = await openQueue();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -88,8 +88,8 @@ async function markActionFailure(item, errorMessage) {
         resolve();
         return;
       }
-      const attempts = (Number.isFinite(current.attempts) ? current.attempts : 0) + 1;
       const maxAttempts = Number.isFinite(current.maxAttempts) ? current.maxAttempts : DEFAULT_MAX_ATTEMPTS;
+      const attempts = needsSession ? maxAttempts : (Number.isFinite(current.attempts) ? current.attempts : 0) + 1;
       const delayMs = computeBackoffMs(attempts);
       const nextRetryAt = new Date(Date.now() + delayMs).toISOString();
       const nextRecord = {
@@ -236,6 +236,10 @@ async function replayQueue() {
         headers: { 'Content-Type': 'application/json', ...item.headers },
         body: item.body !== undefined ? JSON.stringify(item.body) : undefined,
       });
+      if (response.status === 401) {
+        await markActionFailure(item, 'HTTP 401', true);
+        continue;
+      }
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }

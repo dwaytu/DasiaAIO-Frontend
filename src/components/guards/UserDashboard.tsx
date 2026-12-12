@@ -6,7 +6,8 @@ import type { User as AppUser } from '../../context/AuthContext'
 import { logError } from '../../utils/logger'
 import { getGuardDemoFirearmAllocations } from '../../utils/demoFirearmAllocations'
 import { sanitizeErrorMessage } from '../../utils/sanitize'
-import { fetchJsonOrThrow, getAuthToken, isOfflineRequestError } from '../../utils/api'
+import { fetchJsonOrThrow, getAuthToken, isOfflineRequestError, refreshAuthSessionIfNeeded } from '../../utils/api'
+import { getAuthTokenSubject } from '../../utils/jwtPayload'
 import { resolveDeviceLocation } from '../../utils/location'
 import { heartbeatRejectionMessage, sendLocationHeartbeat } from '../../utils/locationHeartbeat'
 import { MANILA_TIME_ZONE } from '../../utils/scheduleDateTime'
@@ -182,6 +183,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
   const helpTriggerRef = useRef<HTMLElement | null>(null)
   const helpDetailsRef = useRef<HTMLDetailsElement>(null)
   const incidentDescriptionRef = useRef<HTMLTextAreaElement | null>(null)
+  const incidentDialogRef = useRef<HTMLElement | null>(null)
   const incidentTriggerRef = useRef<HTMLElement | null>(null)
   const incidentSubmittingRef = useRef(false)
 
@@ -332,7 +334,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
     let disposed = false
     const poll = async () => {
       try {
-        const health = await getQueueHealth()
+        const health = await getQueueHealth(getAuthToken())
         if (!disposed) {
           setPendingCount(health.pendingCount)
           setFailedOfflineCount(health.failedCount)
@@ -346,13 +348,20 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
 
   const handleRetryFailedQueueActions = useCallback(async () => {
     try {
-      const recovered = await retryFailedActions()
+      const subject = getAuthTokenSubject(getAuthToken())
+      if (!subject || !(await refreshAuthSessionIfNeeded())) {
+        setActionStatus('Sign in again with the same account to resend saved actions.')
+        return
+      }
+      const accessToken = getAuthToken()
+      if (getAuthTokenSubject(accessToken) !== subject) return
+      const recovered = await retryFailedActions(accessToken)
       if (recovered > 0) {
-        setActionStatus(`${recovered} failed queued action${recovered > 1 ? 's' : ''} reset for retry.`)
+        setActionStatus(recovered === 1 ? 'Resending 1 saved action.' : `Resending ${recovered} saved actions.`)
       } else {
         setActionStatus('No failed queued actions to retry.')
       }
-      const health = await getQueueHealth()
+      const health = await getQueueHealth(getAuthToken())
       setPendingCount(health.pendingCount)
       setFailedOfflineCount(health.failedCount)
     } catch (error) {
@@ -733,10 +742,24 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
 
     const frameId = window.requestAnimationFrame(() => incidentDescriptionRef.current?.focus())
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
       if (event.key === 'Escape' && !incidentSubmittingRef.current) {
         event.preventDefault()
         setIncidentModalOpen(false)
         return
+      }
+      if (event.key !== 'Tab') return
+
+      const dialog = incidentDialogRef.current
+      if (!dialog) return
+      const controls = Array.from(dialog.querySelectorAll<HTMLElement>('textarea:not([disabled]), button:not([disabled])'))
+      const active = document.activeElement
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      if (!(active instanceof HTMLElement && controls.includes(active)) || active === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        const next = event.shiftKey ? last : first
+        next?.focus()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -783,7 +806,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
         'Failed to submit incident report',
       )
 
-      setIncidentStatus('Incident report submitted.')
+      setActionStatus('Incident report submitted.')
       setIncidentForm({ description: '', priority: 'high' })
       setIncidentModalOpen(false)
       try { navigator.vibrate?.(40) } catch { /* Vibration is optional device feedback. */ }
@@ -797,7 +820,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
             headers: token ? { Authorization: `Bearer ${token}` } : undefined,
             body: payload,
           })
-          setIncidentStatus('Saved \u2014 will send when back online.')
+          setActionStatus('Incident report saved. It will send when you reconnect.')
           setIncidentForm({ description: '', priority: 'high' })
           setIncidentModalOpen(false)
           try { navigator.vibrate?.(40) } catch { /* Vibration is optional device feedback. */ }
@@ -1021,10 +1044,10 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
             <div className="rounded border border-danger-border bg-danger-bg p-3 text-danger-text text-sm" role="status" aria-live="polite">
               <p className="font-semibold">
                 {failedOfflineCount === 1
-                  ? '1 queued action reached max retry attempts.'
-                  : `${failedOfflineCount} queued actions reached max retry attempts.`}
+                  ? '1 saved action could not send.'
+                  : `${failedOfflineCount} saved actions could not send.`}
               </p>
-              <p className="mt-1 text-xs">Resend when you have a stable connection.</p>
+              <p className="mt-1 text-xs">Reconnect and resend. If it still fails, sign in again with the same account.</p>
               <button
                 type="button"
                 onClick={() => {
@@ -1466,6 +1489,7 @@ const UserDashboard: FC<UserDashboardProps> = ({ user, onLogout, onViewChange, a
       {incidentModalOpen ? (
         <div className="guard-workspace-overlay flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" role="presentation">
           <section
+            ref={incidentDialogRef}
             role="dialog"
             aria-labelledby="incident-report-title"
             className="soc-modal-surface max-h-full w-full max-w-xl overflow-y-auto rounded-t-xl border border-border bg-surface p-5 shadow-xl sm:rounded-xl"

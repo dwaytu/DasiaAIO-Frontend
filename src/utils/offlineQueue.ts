@@ -8,6 +8,8 @@
  *   await enqueueOfflineAction({ url: '/api/attendance/check-in', method: 'POST', body: payload })
  */
 
+import { getAuthTokenSubject } from './jwtPayload'
+
 export interface OfflineAction {
   url: string
   method: string
@@ -70,6 +72,11 @@ export async function requestOfflineReplay(): Promise<void> {
 export interface OfflineQueueHealth {
   pendingCount: number
   failedCount: number
+}
+
+function getActionSubject(action: Pick<OfflineAction, 'headers'>): string | null {
+  const bearer = action.headers?.Authorization?.match(/^Bearer (.+)$/i)
+  return bearer ? getAuthTokenSubject(bearer[1]) : null
 }
 
 type OfflineActionIdentity = Pick<OfflineActionInput, 'url' | 'method' | 'body'>
@@ -148,7 +155,7 @@ export async function enqueueOfflineAction(action: OfflineActionInput): Promise<
       }
 
       const queuedAction = cursor.value as OfflineAction
-      if (areOfflineActionsEquivalent(queuedAction, action)) {
+      if (getActionSubject(queuedAction) === getActionSubject(action) && areOfflineActionsEquivalent(queuedAction, action)) {
         resolve(true)
         return
       }
@@ -203,7 +210,9 @@ export async function getPendingCount(): Promise<number> {
   })
 }
 
-export async function getQueueHealth(): Promise<OfflineQueueHealth> {
+export async function getQueueHealth(accessToken: string): Promise<OfflineQueueHealth> {
+  const subject = getAuthTokenSubject(accessToken)
+  if (!subject) return { pendingCount: 0, failedCount: 0 }
   const db = await openQueue()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly')
@@ -218,6 +227,10 @@ export async function getQueueHealth(): Promise<OfflineQueueHealth> {
         return
       }
       const value = cursor.value as OfflineAction
+      if (getActionSubject(value) !== subject) {
+        cursor.continue()
+        return
+      }
       pendingCount += 1
       if ((value.attempts || 0) >= (value.maxAttempts || DEFAULT_MAX_ATTEMPTS)) {
         failedCount += 1
@@ -228,25 +241,28 @@ export async function getQueueHealth(): Promise<OfflineQueueHealth> {
   })
 }
 
-export async function retryFailedActions(): Promise<number> {
+export async function retryFailedActions(accessToken: string): Promise<number> {
+  const subject = getAuthTokenSubject(accessToken)
+  if (!subject) return 0
   const db = await openQueue()
   const recovered = await new Promise<number>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     const store = tx.objectStore(STORE_NAME)
     const req = store.openCursor()
     let updated = 0
+    tx.oncomplete = () => resolve(updated)
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
 
     req.onsuccess = (event) => {
       const cursor = (event.target as IDBRequest<IDBCursorWithValue | null>).result
-      if (!cursor) {
-        resolve(updated)
-        return
-      }
+      if (!cursor) return
 
       const value = cursor.value as OfflineAction
-      if ((value.attempts || 0) >= (value.maxAttempts || DEFAULT_MAX_ATTEMPTS)) {
+      if (getActionSubject(value) === subject && (value.attempts || 0) >= (value.maxAttempts || DEFAULT_MAX_ATTEMPTS)) {
         const resetValue: OfflineAction = {
           ...value,
+          headers: { ...value.headers, Authorization: `Bearer ${accessToken}` },
           attempts: 0,
           nextRetryAt: new Date().toISOString(),
           lastError: undefined,

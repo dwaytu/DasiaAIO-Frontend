@@ -2,7 +2,7 @@ import Pagination from '../shared/Pagination'
 import { FC, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
-import { fetchJsonOrThrow, getAuthHeaders, parseResponseBody } from '../../utils/api'
+import { fetchJsonOrThrow, fetchWithTimeout, getAuthHeaders, parseResponseBody } from '../../utils/api'
 import { RESOURCE_WORKBOOKS, ResourceWorkbookRow } from '../../utils/mdrResourceWorkbook'
 import SentinelModal from '../shared/SentinelModal'
 
@@ -206,9 +206,10 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
   const [isRejecting, setIsRejecting] = useState(false)
   const [commitBlockDetail, setCommitBlockDetail] = useState<CommitBlockedPayload | null>(null)
   const [commitNotice, setCommitNotice] = useState<CommitNotice | null>(null)
+  const [unconfirmedCommitId, setUnconfirmedCommitId] = useState<string | null>(null)
 
-  const canCommit = userRole === 'superadmin'
-  const canReject = userRole === 'superadmin' || userRole === 'admin'
+  const canFinalize = userRole === 'superadmin'
+  const canResolveRows = batch?.status === 'staging' || batch?.status === 'reviewing'
 
   useEffect(() => {
     let cancelled = false
@@ -344,7 +345,16 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
   }
 
   const handleResolveRow = async (row: MdrStagingRow) => {
+    if (!batch || !canResolveRows || resolvingRowId || isCommitting || isRejecting || unconfirmedCommitId === batch.id) return
+
     const draft = drafts[row.id] ?? buildDefaultDraft(row)
+    const resolutionNote = draft.resolutionNote.trim()
+    if (row.match_status === 'error' && !resolutionNote) {
+      setActionMessage('')
+      setActionError(`Enter a resolution note for ${row.sheet_name} row ${row.row_number}.`)
+      document.getElementById(`mdr-resolution-note-${row.id}`)?.focus()
+      return
+    }
 
     setResolvingRowId(row.id)
     setActionMessage('')
@@ -364,7 +374,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
             matchedGuardId: draft.matchedGuardId || null,
             matchedFirearmId: draft.matchedFirearmId || null,
             matchedClientId: draft.matchedClientId || null,
-            resolutionNote: draft.resolutionNote.trim() || null,
+            resolutionNote: resolutionNote || null,
           }),
         },
         'Unable to resolve staging row.',
@@ -381,8 +391,68 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
     }
   }
 
+  const confirmBatchCommit = (savedBatch: MdrImportBatch, summary?: Record<string, number>) => {
+    setUnconfirmedCommitId(null)
+    setBatch({ ...savedBatch, status: 'committed' })
+    if (savedBatch.notes === 'resource_workbook') {
+      const count = toNumber(savedBatch.matched_rows)
+      const message = `${count} resource ${count === 1 ? 'record updated' : 'records updated'}.`
+      setActionMessage(message)
+      setCommitNotice({ kind: 'success', title: 'Resource updates saved', message })
+    } else {
+      const blockedGuards = summaryCount(summary ?? {}, 'guardRecordsBlocked', 'guard_records_blocked')
+      const blockedFirearms = summaryCount(summary ?? {}, 'firearmRecordsBlocked', 'firearm_records_blocked')
+      const guardsCreated = summaryCount(summary ?? {}, 'guardsCreated', 'guards_created')
+      const guardsUpdated = summaryCount(summary ?? {}, 'guardsUpdated', 'guards_updated')
+      const message = summary
+        ? 'The MDR batch is now committed and its valid guard, license, firearm, and assignment data was written to the database.'
+        : 'The MDR batch is now committed.'
+      setActionMessage(summary ? `Batch commit succeeded. Guard blocks: ${blockedGuards} | Firearm blocks: ${blockedFirearms}.` : 'Batch commit succeeded.')
+      setCommitNotice({
+        kind: 'success',
+        title: 'Batch committed successfully',
+        message,
+        details: summary ? `Guards created: ${guardsCreated} | Guards updated: ${guardsUpdated} | Guard records blocked: ${blockedGuards} | Firearm records blocked: ${blockedFirearms}` : undefined,
+      })
+    }
+    onBatchUpdated?.()
+    setRefreshSeed((current) => current + 1)
+  }
+
+  const checkCommitStatus = async (id: string) => {
+    try {
+      const latest = await fetchJsonOrThrow<MdrImportBatch>(
+        `${API_BASE_URL}/api/mdr/batches/${encodeURIComponent(id)}`,
+        { headers: getAuthHeaders(), cache: 'no-store' },
+        'Could not check whether the MDR batch was saved.',
+      )
+      if (latest?.id !== id || typeof latest.status !== 'string') throw new Error('MDR batch status was unavailable.')
+      if (latest.status === 'committed') {
+        confirmBatchCommit(latest)
+        return
+      }
+      setBatch(latest)
+      setUnconfirmedCommitId(null)
+      setCommitNotice({
+        kind: 'error',
+        title: 'Batch has no confirmed commit',
+        message: latest.status === 'rejected'
+          ? 'This batch was rejected.'
+          : 'The server has not recorded a commit. Review the batch before saving again.',
+      })
+      setRefreshSeed((current) => current + 1)
+    } catch {
+      setUnconfirmedCommitId(id)
+      setCommitNotice({
+        kind: 'error',
+        title: 'Could not confirm whether the batch was saved',
+        message: 'Reconnect and use Check batch status to see whether the records were saved.',
+      })
+    }
+  }
+
   const runBatchAction = async (action: 'commit' | 'reject') => {
-    if (!batch) return
+    if (!canFinalize || !batch || !canResolveRows || resolvingRowId || isCommitting || isRejecting || unconfirmedCommitId === batch.id) return
 
     setActionError('')
     setActionMessage('')
@@ -399,12 +469,16 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
 
     try {
       if (action === 'commit') {
-        const response = await fetch(`${API_BASE_URL}/api/mdr/batches/${encodeURIComponent(batch.id)}/commit`, {
+        const response = await fetchWithTimeout(`${API_BASE_URL}/api/mdr/batches/${encodeURIComponent(batch.id)}/commit`, {
           method: 'POST',
           headers: getAuthHeaders(),
-        })
+        }, 30_000)
 
         const body = await parseResponseBody(response)
+        if (response.status >= 500) {
+          await checkCommitStatus(batch.id)
+          return
+        }
         if (!response.ok) {
           const blockedPayload = body as CommitBlockedPayload
           if (response.status === 409 && blockedPayload?.status === 'blocked') {
@@ -437,36 +511,12 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
           return
         }
 
-        const commitResponse = body as BatchActionResponse
-        if (batch.notes === 'resource_workbook') {
-          const count = toNumber(batch.matched_rows)
-          const message = `${count} resource ${count === 1 ? 'record updated' : 'records updated'}.`
-          setActionMessage(message)
-          setCommitNotice({ kind: 'success', title: 'Resource updates saved', message })
-        } else if (commitResponse.summary) {
-          const blockedGuards = summaryCount(commitResponse.summary, 'guardRecordsBlocked', 'guard_records_blocked')
-          const blockedFirearms = summaryCount(commitResponse.summary, 'firearmRecordsBlocked', 'firearm_records_blocked')
-          const guardsCreated = summaryCount(commitResponse.summary, 'guardsCreated', 'guards_created')
-          const guardsUpdated = summaryCount(commitResponse.summary, 'guardsUpdated', 'guards_updated')
-          setActionMessage(
-            `Batch commit succeeded. Guard blocks: ${blockedGuards} | Firearm blocks: ${blockedFirearms}.`,
-          )
-          setCommitNotice({
-            kind: 'success',
-            title: 'Batch committed successfully',
-            message: 'The MDR batch is now committed and its valid guard, license, firearm, and assignment data was written to the database.',
-            details: `Guards created: ${guardsCreated} | Guards updated: ${guardsUpdated} | Guard records blocked: ${blockedGuards} | Firearm records blocked: ${blockedFirearms}`,
-          })
+        const commitResponse = body as BatchActionResponse | null
+        if (commitResponse?.status === 'committed') {
+          confirmBatchCommit(batch, commitResponse.summary)
         } else {
-          setActionMessage('Batch commit succeeded.')
-          setCommitNotice({
-            kind: 'success',
-            title: 'Batch committed successfully',
-            message: 'The MDR batch is now committed and its valid data was written to the database.',
-          })
+          await checkCommitStatus(batch.id)
         }
-        onBatchUpdated?.()
-        setRefreshSeed((current) => current + 1)
         return
       }
 
@@ -483,15 +533,10 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
       onBatchUpdated?.()
       setRefreshSeed((current) => current + 1)
     } catch (batchError) {
-      const message = batchError instanceof Error ? batchError.message : `Unable to ${action} MDR batch.`
-      setActionError(message)
       if (action === 'commit') {
-        setCommitNotice({
-          kind: 'error',
-          title: 'Batch commit failed',
-          message: 'No database changes were confirmed. Check the connection and try again.',
-          details: message,
-        })
+        await checkCommitStatus(batch.id)
+      } else {
+        setActionError(batchError instanceof Error ? batchError.message : `Unable to ${action} MDR batch.`)
       }
     } finally {
       if (action === 'commit') {
@@ -651,11 +696,12 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
                   const guardCleaningNotes = cleaningNotes(row, ['guardName', 'contactNumber', 'licenseNumber', 'licenseExpiry'])
                   const firearmCleaningNotes = cleaningNotes(row, ['serialNumber', 'firearmMake', 'firearmKind', 'caliber', 'firearmValidity'])
                   const guardQualityNotes = qualityNotes(row, ['guardName'])
-                  const isResolvable =
+                  const needsResolution =
                     row.match_status === 'ambiguous' ||
                     row.match_status === 'pending' ||
                     row.match_status === 'error'
                   const isErrorRow = row.match_status === 'error'
+                  const rowLabel = `${row.sheet_name} row ${row.row_number}`
 
                   return (
                     <tr key={row.id} className="border-b border-border text-sm text-text-primary align-top">
@@ -708,9 +754,10 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
                         </span>
                       </td>
                       <td className="px-3 py-3">
-                        {isResolvable ? (
+                        {needsResolution && canResolveRows ? (
                           <div className="space-y-2">
                             <select
+                              aria-label={`Resolution for ${rowLabel}`}
                               className="w-full rounded border border-border bg-surface px-2 py-2 text-xs text-text-primary"
                               value={draft.matchStatus}
                               onChange={(event) => {
@@ -727,6 +774,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
                             {draft.matchStatus !== 'ignored' ? (
                               <>
                                 <select
+                                  aria-label={`Matched guard for ${rowLabel}`}
                                   className="w-full rounded border border-border bg-surface px-2 py-2 text-xs text-text-primary"
                                   value={draft.matchedGuardId}
                                   onChange={(event) => {
@@ -742,6 +790,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
                                 </select>
 
                                 <select
+                                  aria-label={`Matched firearm for ${rowLabel}`}
                                   className="w-full rounded border border-border bg-surface px-2 py-2 text-xs text-text-primary"
                                   value={draft.matchedFirearmId}
                                   onChange={(event) => {
@@ -757,6 +806,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
                                 </select>
 
                                 <select
+                                  aria-label={`Matched client for ${rowLabel}`}
                                   className="w-full rounded border border-border bg-surface px-2 py-2 text-xs text-text-primary"
                                   value={draft.matchedClientId}
                                   onChange={(event) => {
@@ -775,6 +825,9 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
 
                             {isErrorRow ? (
                               <textarea
+                                id={`mdr-resolution-note-${row.id}`}
+                                aria-label={`Resolution note for ${rowLabel}`}
+                                aria-required="true"
                                 className="min-h-20 w-full rounded border border-border bg-surface px-2 py-2 text-xs text-text-primary"
                                 value={draft.resolutionNote}
                                 onChange={(event) => {
@@ -791,7 +844,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
                               onClick={() => {
                                 void handleResolveRow(row)
                               }}
-                              disabled={resolvingRowId === row.id}
+                              disabled={Boolean(resolvingRowId) || isCommitting || isRejecting || unconfirmedCommitId === batch.id}
                             >
                               {resolvingRowId === row.id
                                 ? 'Saving...'
@@ -801,7 +854,7 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
                             </button>
                           </div>
                         ) : (
-                          <div className="text-xs text-text-secondary">No action required</div>
+                          <div className="text-xs text-text-secondary">{needsResolution ? 'Batch closed for changes' : 'No action required'}</div>
                         )}
                       </td>
                     </tr>
@@ -814,27 +867,39 @@ const MdrBatchReview: FC<MdrBatchReviewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Pagination label="MDR review pages" page={page} pageCount={totalPages} onPageChange={setPage} />
             <div className="flex flex-wrap items-center gap-2">
-              {canCommit ? (
+              {canFinalize ? (
                 <button
                   type="button"
                   className="soc-btn min-h-11"
                   onClick={() => {
                     void runBatchAction('commit')
                   }}
-                  disabled={isCommitting || batch.status === 'committed' || (resourceBatch && (!batch.matched_rows || batch.status !== 'reviewing'))}
+                  disabled={Boolean(resolvingRowId) || isCommitting || isRejecting || unconfirmedCommitId === batch.id || !canResolveRows || (resourceBatch && (!batch.matched_rows || batch.status !== 'reviewing'))}
                 >
                   {isCommitting ? 'Saving records...' : 'Save approved records'}
                 </button>
               ) : null}
+              {canFinalize && unconfirmedCommitId === batch.id ? (
+                <button type="button" className="soc-btn-neutral min-h-11" disabled={isCommitting} onClick={async () => {
+                  setIsCommitting(true)
+                  try {
+                    await checkCommitStatus(batch.id)
+                  } finally {
+                    setIsCommitting(false)
+                  }
+                }}>
+                  Check batch status
+                </button>
+              ) : null}
 
-              {canReject ? (
+              {canFinalize ? (
                 <button
                   type="button"
                   className="soc-btn min-h-11"
                   onClick={() => {
                     void runBatchAction('reject')
                   }}
-                  disabled={isRejecting || batch.status === 'rejected' || batch.status === 'committed'}
+                  disabled={Boolean(resolvingRowId) || isCommitting || isRejecting || unconfirmedCommitId === batch.id || !canResolveRows}
                 >
                   {isRejecting ? 'Rejecting...' : 'Reject Batch'}
                 </button>

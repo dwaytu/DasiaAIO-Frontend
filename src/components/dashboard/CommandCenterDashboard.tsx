@@ -237,6 +237,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
       items.push({
         id: `incident-${incident.id}`,
         category: incident.status === 'resolved' ? 'system' : 'mission',
+        incidentStatus: incident.status,
         timestamp: incident.created_at,
         description: `${incident.title} reported at ${resolveIncidentSiteName(incident, displayShifts)}.`,
       })
@@ -467,7 +468,7 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
         <section className="space-y-3" aria-label="Command action queue">
           {urgentAlerts.length > 0 && (
             <div id="command-urgent-alerts" tabIndex={-1} className="scroll-mt-4">
-              <IncidentAlertFeed alerts={urgentAlerts} onUpdateStatus={handleIncidentStatusUpdate} />
+              <IncidentAlertFeed alerts={urgentAlerts} incidentActions={incidentsState.incidentActions} onUpdateStatus={handleIncidentStatusUpdate} />
             </div>
           )}
           <AttentionQueue
@@ -609,10 +610,12 @@ const CommandCenterDashboard: FC<CommandCenterDashboardProps> = ({ onNavigate })
           <LiveOperationsFeed
             items={visibleLiveOperationsItems}
             onDismiss={handleDismissFeedItem}
+            incidentActions={incidentsState.incidentActions}
             onUpdateIncidentStatus={handleIncidentStatusUpdate}
           />
           <IncidentAlertFeed
             alerts={chronologicalIncidentAlerts}
+            incidentActions={incidentsState.incidentActions}
             onUpdateStatus={handleIncidentStatusUpdate}
             loading={incidentsState.loading}
             error={incidentsState.error}

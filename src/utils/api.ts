@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../config'
 import { detectRuntimePlatform } from './platform'
 import { sanitizeErrorMessage } from './sanitize'
+import { decodeJwtPayload } from './jwtPayload'
 
 let authExpiryNotified = false
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
@@ -48,14 +49,6 @@ type CapacitorWindow = Window & {
       SecureStoragePlugin?: SecureStoragePlugin
     }
   }
-}
-
-type JwtPayload = {
-  exp?: number
-  sub?: string
-  session_family?: string
-  jti?: string
-  credential_epoch?: number
 }
 
 type BrowserSession = { accessToken: string; refreshToken: string }
@@ -218,6 +211,12 @@ class NetworkRequestError extends Error {
   }
 }
 
+export class HttpResponseError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message)
+  }
+}
+
 export function isOfflineRequestError(error: unknown): boolean {
   const name = error instanceof Error ? error.name : ''
   const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase()
@@ -321,33 +320,6 @@ function requestUrlString(input: RequestInfo | URL): string {
 
 function isRefreshEndpoint(url: string): boolean {
   return url.includes('/api/refresh') || url.includes('/api/auth/refresh')
-}
-
-function decodeBase64UrlSegment(segment: string): string | null {
-  if (!segment) return null
-
-  try {
-    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/')
-    const padding = (4 - (normalized.length % 4)) % 4
-    const base64 = normalized.padEnd(normalized.length + padding, '=')
-    return atob(base64)
-  } catch {
-    return null
-  }
-}
-
-function decodeJwtPayload(token: string): JwtPayload | null {
-  const parts = token.split('.')
-  if (parts.length < 2) return null
-
-  const payload = decodeBase64UrlSegment(parts[1])
-  if (!payload) return null
-
-  try {
-    return JSON.parse(payload) as JwtPayload
-  } catch {
-    return null
-  }
 }
 
 function isProtectedApiEndpoint(url: string): boolean {
@@ -658,7 +630,7 @@ export async function fetchJsonOrThrow<T>(
 
           const retryMessage = await getApiErrorMessage(retryResponse, fallbackError)
           if (!isAuthExpired(retryResponse, retryMessage)) {
-            throw new Error(retryMessage)
+            throw new HttpResponseError(retryMessage, retryResponse.status)
           }
         }
       }
@@ -668,7 +640,7 @@ export async function fetchJsonOrThrow<T>(
       throw new Error('Session expired. Please log in again.')
     }
 
-    throw new Error(message)
+    throw new HttpResponseError(message, response.status)
   }
 
   return readResult(response)

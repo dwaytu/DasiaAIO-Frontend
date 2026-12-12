@@ -11,17 +11,19 @@ for (const width of [1440, 320]) {
         id: 'supervisor-1', username: 'Reviewer', role: 'supervisor', legalConsentAccepted: true,
       }))
     })
+    const statuses = ['in_progress', 'in_transit', 'active', 'scheduled']
     const trips = Array.from({ length: 24 }, (_, index) => ({
       id: `trip-${index + 1}`,
       vehicle_number: `Fixture vehicle ${index + 1}`,
       start_time: '2026-11-25T11:55:00Z',
-      status: 'completed',
+      status: statuses[index] ?? 'completed',
     }))
     await page.route('**/api/**', route => route.fulfill({
       json: new URL(route.request().url()).pathname === '/api/trips' ? trips : [],
     }))
 
     await page.goto('/armored-cars')
+    await expect(page.getByText('Active trips', { exact: true }).locator('..')).toContainText(/Active trips\s*3/)
     await page.getByRole('main').getByRole('button', { name: 'Trips', exact: true }).click()
     const history = page.getByRole(width === 1440 ? 'table' : 'list', { name: 'Trip history', exact: true })
     const entries = history.getByText(/^Fixture vehicle \d+$/)
@@ -138,4 +140,73 @@ test('vehicle maintenance uses the shared page and the existing vehicle endpoint
   await tabs.getByRole('link', { name: 'Firearms' }).click()
   await expect(main.getByText('Available firearms', { exact: true })).toBeVisible()
   await expect(main.getByText('No firearm maintenance records found.')).toBeVisible()
+})
+
+test('maintenance conflicts refresh the records and preserve the operator’s draft', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'maintenance-conflict-fixture')
+    localStorage.setItem('user', JSON.stringify({
+      id: 'supervisor-1', username: 'Reviewer', role: 'supervisor', legalConsentAccepted: true,
+    }))
+  })
+  let recordStatus: 'pending' | 'completed' | null = null
+  let scheduleRequests = 0
+  let completionRequests = 0
+  await page.route('**/api/**', async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case '/api/firearms':
+        return route.fulfill({ json: [
+          { id: 'asset-1', serialNumber: 'QA-1', model: 'Fixture', status: recordStatus === 'pending' ? 'maintenance' : 'available' },
+          { id: 'asset-2', serialNumber: 'QA-2', model: 'Fixture', status: 'available' },
+        ] })
+      case '/api/firearm-maintenance':
+        return route.fulfill({ json: { maintenances: recordStatus ? [{
+          id: 'service-1', firearmId: 'asset-1', maintenanceType: 'Inspection',
+          description: 'Service from another session', scheduledDate: '2027-01-10T04:00:00Z',
+          status: recordStatus,
+        }] : [] } })
+      case '/api/firearm-maintenance/schedule':
+        scheduleRequests += 1
+        recordStatus = 'pending'
+        return route.fulfill({ status: 409, json: { message: 'This firearm is no longer available for scheduling.' } })
+      case '/api/firearm-maintenance/service-1/complete':
+        completionRequests += 1
+        recordStatus = 'completed'
+        return route.fulfill({ status: 409, json: { message: 'This maintenance record is already closed.' } })
+      default:
+        return route.fulfill({ json: [] })
+    }
+  })
+
+  await page.goto('/maintenance')
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Schedule maintenance', exact: true }).click()
+  const asset = main.getByRole('combobox', { name: 'Firearm', exact: true })
+  await asset.selectOption('asset-1')
+  await main.getByRole('textbox', { name: 'Maintenance type' }).fill('Inspection')
+  await main.getByLabel('Scheduled date and time').fill('2027-01-10T12:00')
+  const description = main.getByRole('textbox', { name: 'Description' })
+  await description.fill('Preserve this schedule draft')
+  await main.getByRole('button', { name: 'Schedule maintenance', exact: true }).click()
+  await expect(main.getByRole('alert')).toContainText('no longer available')
+  await expect(asset.getByRole('option')).toHaveText(['Select an available firearm', 'QA-2 - Fixture'])
+  await expect(asset).toBeFocused()
+  await expect(description).toHaveValue('Preserve this schedule draft')
+  await asset.selectOption('asset-2')
+  await main.getByRole('button', { name: 'Close form', exact: true }).click()
+
+  const record = main.getByRole('list', { name: 'Maintenance records' }).getByRole('listitem').filter({ hasText: 'Service from another session' })
+  await record.getByRole('button', { name: 'Complete', exact: true }).click()
+  const notes = main.getByRole('textbox', { name: 'Completion notes' })
+  await notes.fill('Preserve these completion notes')
+  const complete = main.getByRole('button', { name: 'Complete maintenance', exact: true })
+  await complete.click()
+  await expect(main.getByRole('alert')).toContainText('already closed')
+  await expect(complete).toBeDisabled()
+  await expect(notes).toHaveValue('Preserve these completion notes')
+  await main.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(record.getByText('completed', { exact: true })).toBeVisible()
+  expect(scheduleRequests).toBe(1)
+  expect(completionRequests).toBe(1)
 })

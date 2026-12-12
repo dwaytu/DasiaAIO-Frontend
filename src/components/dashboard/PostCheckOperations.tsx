@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { HttpResponseError } from '../../utils/api'
 import { formatPostCheckDate, isLatePostCheck, requestPostChecks, type PostCheck } from '../../utils/postChecks'
 import SentinelModal from '../shared/SentinelModal'
 
@@ -94,10 +95,11 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
   const [busy, setBusy] = useState(false)
   const [selectedCheck, setSelectedCheck] = useState<PostCheck | null>(null)
   const [followUp, setFollowUp] = useState(EMPTY_FOLLOW_UP)
+  const [followUpConflict, setFollowUpConflict] = useState(false)
   const [siteDraft, setSiteDraft] = useState<PilotSite | null>(null)
   const [exception, setException] = useState(EMPTY_EXCEPTION)
   const [sendingAssignment, setSendingAssignment] = useState<string | null>(null)
-  const [manualError, setManualError] = useState<{ assignment: string; message: string } | null>(null)
+  const [manualError, setManualError] = useState<{ assignment: string; requestId: string; message: string } | null>(null)
   const mutation = useRef<AbortController | null>(null)
   const read = useRef<AbortController | null>(null)
   const manualRequests = useRef(new Map<string, string>())
@@ -138,7 +140,7 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
     }
   }, [refreshKey])
 
-  async function save<T>(path: string, init: RequestInit, message: string, onSuccess?: (response: T) => void, onError: (message: string) => void = setSaveError) {
+  async function save<T>(path: string, init: RequestInit, message: string, onSuccess?: (response: T) => void, onError: (message: string, status?: number) => void = setSaveError) {
     if (mutation.current) return
     const request = new AbortController()
     mutation.current = request
@@ -153,7 +155,12 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
       onSuccess?.(result)
       setRefreshKey((previous) => previous + 1)
     } catch (error) {
-      if (!request.signal.aborted) onError(error instanceof Error ? error.message : 'Could not save post check changes.')
+      if (!request.signal.aborted) {
+        onError(
+          error instanceof Error ? error.message : 'Could not save post check changes.',
+          error instanceof HttpResponseError ? error.status : undefined,
+        )
+      }
     } finally {
       mutation.current = null
       if (!request.signal.aborted) setBusy(false)
@@ -162,11 +169,17 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
 
   function submitFollowUp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selectedCheck) return
+    if (!selectedCheck || followUpUnavailable) return
     void save(`/${encodeURIComponent(selectedCheck.id)}/resolve`, {
       method: 'PUT',
       body: JSON.stringify({ ...followUp, notes: followUp.notes.trim() || undefined }),
-    }, 'Follow-up recorded.', () => setSelectedCheck(null))
+    }, 'Follow-up recorded.', () => setSelectedCheck(null), (message, status) => {
+      setSaveError(message)
+      if (status === 409) {
+        setFollowUpConflict(true)
+        setRefreshKey((previous) => previous + 1)
+      }
+    })
   }
 
   function submitSite(event: FormEvent<HTMLFormElement>) {
@@ -211,16 +224,19 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
       manualRequests.current.delete(assignment)
       setData((current) => current && { ...current, checks: [check, ...current.checks.filter((entry) => entry.id !== check.id)] })
     }, (message) => {
-      setManualError({ assignment, message })
+      setManualError({ assignment, requestId, message })
       setRefreshKey((previous) => previous + 1)
     })
     setSendingAssignment(null)
   }
 
   const now = Date.now()
+  const recoveredCheck = manualError && data?.checks.find((check) => check.id === manualError.requestId)
+  const receipt = feedback || (recoveredCheck ? `Post check sent to ${recoveredCheck.guardName}.` : '')
   const pendingChecks = data?.checks.filter((check) => !check.respondedAt && !check.missedAt && !check.cancelledAt && !check.resolvedAt) ?? []
   const queue = data?.checks.filter((check) => check.missedAt && !check.cancelledAt && !check.resolvedAt)
     .sort((first, second) => Date.parse(first.missedAt!) - Date.parse(second.missedAt!)) ?? []
+  const followUpUnavailable = followUpConflict || (selectedCheck !== null && !queue.some((check) => check.id === selectedCheck.id))
   const history = data?.checks.filter((check) => check.resolvedAt)
     .sort((first, second) => Date.parse(second.resolvedAt!) - Date.parse(first.resolvedAt!)) ?? []
   const shifts = new Map(data?.shifts.map((shift) => [shift.id, shift]))
@@ -240,7 +256,7 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
       </div>
       {loadError && <div className="space-y-2"><p role="alert" className="text-sm text-warning-text">{loadError} {data && 'Showing the last successful results.'}</p><button type="button" className="soc-btn-secondary" disabled={busy} onClick={() => setRefreshKey((previous) => previous + 1)}>Retry post checks</button></div>}
       {saveError && !selectedCheck && <p role="alert" className="text-sm text-danger-text">{saveError}</p>}
-      {feedback && <p role="status" className="text-sm text-success-text">{feedback}</p>}
+      {receipt && <p role="status" className="text-sm text-success-text">{receipt}</p>}
       {!data && !loadError && <p role="status" className="text-sm text-text-secondary">Loading post checks…</p>}
       {data && (
         <>
@@ -261,6 +277,7 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
                       <button type="button" className="soc-btn-primary min-h-11 px-3" disabled={busy} onClick={() => {
                         setSaveError('')
                         setFollowUp(EMPTY_FOLLOW_UP)
+                        setFollowUpConflict(false)
                         setSelectedCheck(check)
                       }}>Record follow-up<span className="sr-only"> for {check.guardName}</span></button>
                     </div>
@@ -349,7 +366,7 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
                             {sendingAssignment === assignment ? 'Sending post check…' : 'Send post check now'}<span className="sr-only"> for {shift.guardName}</span>
                           </button>
                         ) : null}
-                        {manualError?.assignment === assignment && !pendingCheck && <p role="alert" className="pt-2 text-sm text-danger-text">{manualError.message}</p>}
+                        {manualError?.assignment === assignment && !pendingCheck && !recoveredCheck && <p role="alert" className="pt-2 text-sm text-danger-text">{manualError.message}</p>}
                       </li>
                     )
                   })}
@@ -394,9 +411,13 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
           </details>}
         </>
       )}
-      <SentinelModal open={selectedCheck !== null} onClose={() => setSelectedCheck(null)} closeDisabled={busy} title="Record follow-up" subtitle={selectedCheck ? `${selectedCheck.guardName} · ${selectedCheck.siteName}` : undefined}>
+      <SentinelModal open={selectedCheck !== null} onClose={() => {
+        setSelectedCheck(null)
+        setSaveError('')
+      }} closeDisabled={busy} title="Record follow-up" subtitle={selectedCheck ? `${selectedCheck.guardName} · ${selectedCheck.siteName}` : undefined}>
         <form onSubmit={submitFollowUp} className="space-y-3">
           {saveError && <p role="alert" className="text-sm text-danger-text">{saveError}</p>}
+          {followUpUnavailable && !saveError && <p role="status" className="text-sm text-warning-text">This post check no longer needs follow-up. Close this dialog to return to the queue.</p>}
           <fieldset className="space-y-3" disabled={busy}>
             <legend className="sr-only">Follow-up details</legend>
             <label className="block text-sm font-medium text-text-primary">Contact method
@@ -412,7 +433,7 @@ export default function PostCheckOperations({ followUpOnly = false, onAvailabili
             <label className="block text-sm font-medium text-text-primary">Notes (optional)
               <textarea className="soc-form-control mt-1 block w-full" rows={3} maxLength={1000} value={followUp.notes} onChange={(event) => setFollowUp({ ...followUp, notes: event.target.value })} />
             </label>
-            <button type="submit" className="soc-btn soc-btn-primary min-h-11 w-full px-3">{busy ? 'Saving…' : 'Save follow-up'}</button>
+            <button type="submit" disabled={followUpUnavailable} className="soc-btn soc-btn-primary min-h-11 w-full px-3 disabled:opacity-50">{busy ? 'Saving…' : 'Save follow-up'}</button>
           </fieldset>
         </form>
       </SentinelModal>
